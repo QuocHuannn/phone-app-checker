@@ -273,9 +273,14 @@ describe('concurrent writers', () => {
     let reads = 0;
     let torn = 0;
     while (running) {
-      const text = readFileSync(out, 'utf8');
-      reads += 1;
-      if (!expected.has(text)) torn += 1;
+      try {
+        const text = readFileSync(out, 'utf8');
+        reads += 1;
+        if (!expected.has(text)) torn += 1;
+      } catch (error) {
+        // Windows lets nobody open a file in the moment in which another one takes its place.
+        if (process.platform !== 'win32' || (error as NodeJS.ErrnoException).code !== 'EPERM') throw error;
+      }
       await new Promise<void>((resolve) => setImmediate(resolve));
     }
     for (const result of await Promise.all(exits)) expect(result, result.stderr).toMatchObject({ code: 0 });

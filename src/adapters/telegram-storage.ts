@@ -12,20 +12,27 @@ const BUSY_TIMEOUT_MS = 5_000;
  */
 export class NodeSqliteDriver extends BaseSqliteStorageDriver {
   private readonly file: string;
+  private open: DatabaseSync | undefined;
 
   constructor(file: string) {
     super();
     this.file = file;
   }
 
+  /** Give the file back at once, whatever the client still wants from it: for a process that is ending. */
+  closeFile(): void {
+    if (this.open?.isOpen === true) this.open.close();
+  }
+
   override _createDatabase(): ISqliteDatabase {
     const db = new DatabaseSync(this.file, { timeout: BUSY_TIMEOUT_MS });
+    this.open = db;
     db.exec('PRAGMA journal_mode = WAL');
     return {
       // mtcute binds only what SQLite stores: numbers, strings, byte arrays and null.
       prepare: (sql) => db.prepare(sql) as ReturnType<ISqliteDatabase['prepare']>,
       exec: (sql) => db.exec(sql),
-      close: () => db.close(),
+      close: () => this.closeFile(),
       transaction: ((fn: (...args: unknown[]) => unknown) =>
         (...args: unknown[]) => {
           db.exec('BEGIN');
@@ -59,15 +66,19 @@ const nonPersistentPeers = {
 };
 
 class PrivateSessionStorage extends BaseSqliteStorage {
+  readonly closeFile: () => void;
+
   constructor(file: string) {
-    super(new NodeSqliteDriver(file));
+    const driver = new NodeSqliteDriver(file);
+    super(driver);
+    this.closeFile = () => driver.closeFile();
     // `peers` is a readonly field set by the base constructor; replace it before first use.
     Object.defineProperty(this, 'peers', { value: nonPersistentPeers, enumerable: true });
   }
 }
 
 /** Session storage that persists credentials only, never peer (customer profile) data. */
-export function createSessionStorage(file: string): BaseSqliteStorage {
+export function createSessionStorage(file: string): PrivateSessionStorage {
   return new PrivateSessionStorage(file);
 }
 

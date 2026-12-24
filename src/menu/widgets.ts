@@ -490,6 +490,26 @@ function runPanel<V, R>(
 /** Nobody has read a screen that has been there for a shorter time than this. */
 const UNREAD_MS = 500;
 
+/**
+ * Tells an Enter meant for this screen from one meant for the screen before: pressed twice, several times in a row or held
+ * down, it counts only after a pause.
+ */
+class EnterPause {
+  private quietSince = performance.now();
+
+  /** The screen is there from now on. */
+  start(): void {
+    this.quietSince = performance.now();
+  }
+
+  isTooEarly(): boolean {
+    const now = performance.now();
+    const isEarly = now - this.quietSince < UNREAD_MS;
+    if (isEarly) this.quietSince = now;
+    return isEarly;
+  }
+}
+
 /** What the user chose in a panel: the row or action, and the row key when one was pressed instead of Enter. */
 export interface PanelResult<V> {
   value: V;
@@ -501,7 +521,7 @@ export interface PanelOptions<V> {
   focus?: V;
   /** The panel takes files: what a dropped or pasted text (or, in a numbered list, a typed one) means. Absent: such text is ignored. */
   fromText?: (text: string) => V;
-  /** Enter starts something that cannot be taken back: it takes no key before it can have been read. */
+  /** Enter starts something that cannot be taken back: it does not count before the panel can have been read. */
   unhurried?: boolean;
   /**
    * Called once the panel is on screen, with what puts a newer one in its place: for facts that are found out while the
@@ -518,19 +538,18 @@ export async function showPanel<V>(menu: MenuContext, panel: Panel<V>, { focus, 
   if (!canSelect(menu.host.io, menu.ui)) return askPanel(menu, panel, fromText);
   let current = panel;
   const view = { focus: firstFocus(panel, focus) };
-  let openedAt = 0;
+  const pause = new EnterPause();
   return runPanel<V, PanelResult<V>>(menu, () => current, view, {
     enter: (choice) => {
       if (choice === undefined) return { result: undefined };
       if (choice.off !== undefined) return undefined;
-      // Who pressed Enter twice on the screen before meant that one.
-      if (unhurried === true && performance.now() - openedAt < UNREAD_MS) return undefined;
+      if (unhurried === true && pause.isTooEarly()) return undefined;
       return { result: { value: choice.value }, ...(choice.label === undefined ? {} : { echo: choice.label }) };
     },
     key: (key, { value }) => ({ result: { value, key } }),
     ...(fromText === undefined ? {} : { text: (text: string) => ({ result: { value: fromText(text) } }) }),
     open: (redraw) => {
-      openedAt = performance.now();
+      pause.start();
       onOpen?.((next) => {
         view.focus = firstFocus(next, choicesOf(current)[view.focus]?.value);
         current = next;
@@ -574,6 +593,8 @@ export interface PickManyOptions<V> {
   ticked: readonly V[];
   /** What to say when the user finishes with nothing ticked. */
   required: string;
+  /** As in `PanelOptions`. */
+  unhurried?: boolean;
 }
 
 /**
@@ -581,13 +602,16 @@ export interface PickManyOptions<V> {
  * with none. `undefined`: the user goes back. `panelOf` is called again after every tick, so the lines around the
  * table can follow the choice.
  */
-export async function pickMany<V>(menu: MenuContext, panelOf: (ticked: readonly V[]) => Omit<Panel<V>, 'actions'>, { ticked: initial, required }: PickManyOptions<V>): Promise<V[] | undefined> {
+export async function pickMany<V>(menu: MenuContext, panelOf: (ticked: readonly V[]) => Omit<Panel<V>, 'actions'>, { ticked: initial, required, unhurried }: PickManyOptions<V>): Promise<V[] | undefined> {
   const ticked = new Set(initial);
   const valuesOf = (): V[] => choicesOf(panelOf([...ticked])).flatMap(({ value }) => (ticked.has(value) ? [value] : []));
   if (!canSelect(menu.host.io, menu.ui)) return askMany(menu, panelOf([...ticked]), ticked, required);
   const view: PanelView<V> & { focus: number } = { focus: firstFocus(panelOf([...ticked])), ticked };
+  const pause = new EnterPause();
   return runPanel<V, V[]>(menu, () => panelOf([...ticked]), view, {
+    open: () => pause.start(),
     enter: () => {
+      if (unhurried === true && pause.isTooEarly()) return undefined;
       const values = valuesOf();
       if (values.length > 0) return { result: values };
       view.problem = required;

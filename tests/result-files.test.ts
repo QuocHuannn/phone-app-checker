@@ -1,9 +1,9 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readPhoneFile } from '../src/input.ts';
-import { openRunHistory } from '../src/history.ts';
+import { openRunHistory, type RunEntry, type RunInput } from '../src/history.ts';
 import { unfinishedRun } from '../src/job.ts';
 import { describeTarget } from '../src/result-target.ts';
 import { RateLimited } from '../src/types.ts';
@@ -93,12 +93,71 @@ describe('a CSV result that is already there', () => {
     expect(existsSync(at('r-2.xlsx'))).toBe(true);
   });
 
+  it('a workbook nobody has a record of is not replaced', async () => {
+    const other = at('other.csv');
+    writeFileSync(other, 'phone\n0987654321\n');
+    await check(other, at('r.xlsx'));
+    rmSync(join(env.dataDir, 'runs.json'));
+    const before = readFileSync(at('r.xlsx'));
+    await check(list, at('r.xlsx'));
+    expect(readFileSync(at('r.xlsx')).equals(before)).toBe(true);
+    expect(existsSync(at('r-2.xlsx'))).toBe(true);
+  });
+
+  it('of other people stays when nobody has a record of it', async () => {
+    const other = at('other.csv');
+    writeFileSync(other, 'phone\n0987654321\n');
+    await check(other, out);
+    rmSync(join(env.dataDir, 'runs.json'));
+    const before = readFileSync(out);
+    await check(list, out);
+    expect(readFileSync(out).equals(before)).toBe(true);
+    expect(existsSync(at('report-2.csv'))).toBe(true);
+  });
+
+  it('is renewed together with its workbook by a rebuild with a relative path, also when somebody left the list', async () => {
+    const book = relative(process.cwd(), at('r.xlsx'));
+    await env.run(['report', list, '--out', book, '--with-csv']);
+    writeFileSync(list, 'phone,name\n0912345678,Chi\n');
+    await env.run(['report', list, '--out', book, '--with-csv']);
+    expect(readFileSync(at('r.csv'), 'utf8')).not.toContain(DIGITS);
+    expect(existsSync(at('r-2.csv'))).toBe(false);
+  });
+
+  it('beside a workbook that was moved away stays when the list of the same name has other people now', async () => {
+    await check(list, at('month.xlsx'), '--with-csv');
+    renameSync(at('month.xlsx'), at('archive.xlsx'));
+    const before = readFileSync(at('month.csv'));
+    writeFileSync(list, 'phone,name\n0987654321,New\n');
+    await check(list, at('month.xlsx'), '--with-csv');
+    expect(readFileSync(at('month.csv')).equals(before)).toBe(true);
+    expect(existsSync(at('month-2.csv'))).toBe(true);
+    // The two files of one result are renewed together, also when somebody left the list.
+    writeFileSync(list, 'phone,name\n0987654322,Newer\n');
+    await check(list, at('month.xlsx'), '--with-csv');
+    expect(existsSync(at('month-3.csv'))).toBe(false);
+  });
+
   it('is judged the same way for the menu', async () => {
     const facts = async () => describeTarget(out, { path: list, input: await readPhoneFile(list, { defaultRegion: 'VN' }), dataDir: env.dataDir, defaultRegion: 'VN' });
     await check(list, out);
     expect((await facts()).state).toBe('update');
     appendFileSync(out, 'my note\n');
     expect((await facts()).state).toBe('edited');
+  });
+
+  it('a run that ended before it wrote its result proves nothing for the menu', async () => {
+    const book = at('r.xlsx');
+    const facts = async () => describeTarget(book, { path: list, input: await readPhoneFile(list, { defaultRegion: 'VN' }), dataDir: env.dataDir, defaultRegion: 'VN' });
+    await check(list, book);
+    expect((await facts()).state).toBe('update');
+    // The people in the result left the list, and the next check was cut off by a power cut.
+    writeFileSync(list, 'phone,name\n0987654321,New\n');
+    const { size, mtimeMs } = statSync(list);
+    const history = openRunHistory(env.dataDir);
+    const { reportStamp: _none, ...run } = history?.list()[0] as RunEntry;
+    history?.add({ ...run, id: 'cut-off', state: 'running', input: { ...(run.input as RunInput), size, mtimeMs } });
+    expect((await facts()).state).toBe('other_list');
   });
 });
 
@@ -188,6 +247,11 @@ describe('a job with a throttled batch', () => {
     await run('unknown', false);
     // Unknown is an answer: some numbers never get another one.
     expect(openRunHistory(env.dataDir)?.list()[0]?.state).toBe('finished');
+    // Not one of an earlier check, though: this time nobody answered.
+    env.now += 40 * 86_400_000;
+    batches = 1;
+    await run('yes', true);
+    expect(unfinishedRun(env.dataDir)).toBeDefined();
   });
 });
 

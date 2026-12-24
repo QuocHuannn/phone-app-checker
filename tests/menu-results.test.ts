@@ -158,6 +158,17 @@ describe('the closing screen', () => {
     expect(text).not.toContain('Làm tiếp ngay bây giờ');
   });
 
+  it('after a stop with one app at its limit and another with room, going on now is offered', () => {
+    const roomy = app('telegram', { yes: 1, notFound: 0, unknown: 115, asked: 1, left: 115, reasons: [{ kind: 'stopped' }] });
+    const text = textOf(panelOf(outcomeOf([roomy, CAPPED], 'stopped'), { canContinue: true }));
+    expect(text).toContain('Bấm C ở màn hình chính để làm tiếp');
+    expect(text).toContain('Làm tiếp ngay bây giờ');
+    // An app whose only account needs the user first has no work that could go on now.
+    const locked = app('telegram', { left: 115, unknown: 115, reasons: [{ kind: 'no_accounts' }] });
+    const accounts = [account('telegram', 'disabled'), account('zalo', 'ready')];
+    expect(textOf(panelOf(outcomeOf([locked, CAPPED], 'stopped'), { canContinue: true, accounts }))).toContain('Từ 25/12 00:00, bấm C');
+  });
+
   it('a finished run is a plain success: how long it took, no reasons, nothing left to do', () => {
     const text = textOf(panelOf(outcomeOf([app('telegram')], 'complete')));
     expect(text).toContain('[ok] Xong: đã tra đủ 116 lượt (13 phút)');

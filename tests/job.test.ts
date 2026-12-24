@@ -168,7 +168,8 @@ describe('the record of a run', () => {
     expect(runs()[0]?.input).toMatchObject({ column: 1 });
     writeFileSync(list, 'Hotline 0283 822 1234,n\n0912345678,x\n');
     await check('--column', '1');
-    expect(readFileSync(join(data, 'runs.json'), 'utf8')).not.toContain('822');
+    // Longer than three digits, which a time or a random ID can have by chance.
+    expect(readFileSync(join(data, 'runs.json'), 'utf8')).not.toMatch(/283\D?822|822\D?1234/);
     // Not as a hash either: all the numbers there are could be tried against one.
     expect(runs()[0]?.input).not.toHaveProperty('titleMark');
     // Any other title that is not kept as text has a hash, with a salt of its own each time.
@@ -229,6 +230,28 @@ describe('the record of a run', () => {
     await check('--max-age', '0');
     expect(runs().map(({ state }) => state)).toEqual(['finished', 'stopped']);
     expect(unfinishedRun(data)).toBeUndefined();
+  });
+
+  it('is not offered again when the list was checked later with a consent column: going on would ask who said no', async () => {
+    writeFileSync(list, ['phone,agreed', `${phone(1)},yes`, `${phone(2)},no`, `${phone(3)},yes`].join('\n'));
+    configure({ dailyCap: 1 });
+    await check();
+    configure({ dailyCap: 1000 });
+    await check('--consent-column', 'agreed');
+    expect(runs().map(({ state }) => state)).toEqual(['finished', 'stopped']);
+    expect(unfinishedRun(data)).toBeUndefined();
+  });
+
+  it('that the user gives up is not offered again and keeps its place', async () => {
+    writeList(60);
+    await check();
+    const given = runs()[0]?.id ?? '';
+    const history = openRunHistory(data);
+    history?.add({ at: now + DAY, csv: join(dir, 'other.csv'), apps: ['zalo'], rows: 1, report: join(dir, 'other-result.csv'), log: '' });
+    history?.finish(given);
+    expect(runs().find(({ id }) => id === given)?.state).toBe('finished');
+    expect(runs().at(-1)?.id).toBe(given);
+    expect(unfinishedRun(data)?.run.id).not.toBe(given);
   });
 });
 

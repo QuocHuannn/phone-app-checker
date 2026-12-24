@@ -353,11 +353,7 @@ export function hostData(source: DataSource, lang: () => Lang): HostData {
       const run = openRunHistory(source.loadConfig().dataDir)?.list().find(({ csv }) => csv === path);
       return run?.input === undefined ? undefined : { input: choiceOf(path, run.input), source: run.input };
     },
-    dropJob: (id) => {
-      const history = openRunHistory(source.loadConfig().dataDir);
-      const run = history?.list().find((entry) => entry.id === id);
-      if (run !== undefined) history?.add({ ...run, state: 'finished' });
-    },
+    dropJob: (id) => openRunHistory(source.loadConfig().dataDir)?.finish(id),
     sheets: async (path) => listSheets(path, source.loadConfig().defaultRegion),
     columns: async ({ path, sheet }) => readColumns(path, { sheet, defaultRegion: source.loadConfig().defaultRegion }),
     findPerson: async (number) => {

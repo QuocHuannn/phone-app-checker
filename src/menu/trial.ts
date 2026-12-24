@@ -304,7 +304,7 @@ async function tryFile(menu: MenuContext, cfg: Config, list: ChosenList): Promis
   const panelOf = (ticked: readonly App[]): Panel<App> => trialPlanPanel({ path: choice.path, people: people.length, invalidRows, consent: parsed.consent, withheld: parsed.kinds.no_consent, apps, ticked }, ui, tr, menu.now());
   const usable = apps.filter((app) => whyOff(app, tr) === undefined);
   if (usable.length === 0) return showNoneToAsk(menu, cfg, panelOf([]), apps, list);
-  const picked = await pickMany(menu, panelOf, { ticked: usable.filter(({ enabled }) => enabled).map(({ app }) => app), required: tr('appsPickNone') });
+  const picked = await pickMany(menu, panelOf, { ticked: usable.filter(({ enabled }) => enabled).map(({ app }) => app), required: tr('appsPickNone'), unhurried: true });
   if (picked === undefined) return undefined;
 
   let askAgain = false;

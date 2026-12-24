@@ -489,10 +489,15 @@ describe('1 - where the report goes', () => {
     ['another file', { csv: '/elsewhere/customers.csv', column: 2 }, true],
     ['another phone column', { column: 3 }, true],
     ['the same file and column', { column: 2 }, false],
+    ['another file, before columns were recorded', { csv: '/elsewhere/customers.csv' }, true],
     ['the same file, before columns were recorded', {}, false],
-  ])('with every number in the list, history naming %s decides', async (_name, run, asks) => {
+  ])('with every number in the list, history naming %s decides', async (_name, source: { csv?: string; column?: number }, asks) => {
     writeFileSync(OLD(), report('+84901234567'));
-    openRunHistory(join(dir, 'data'))?.add({ at: 1, csv: CSV_PATH(), apps: ['telegram'], rows: 2, report: OLD(), log: '', ...run });
+    const history = openRunHistory(join(dir, 'data'));
+    const { csv = CSV_PATH(), column } = source;
+    history?.add({ at: 1, csv, apps: ['telegram'], rows: 2, report: OLD(), log: '', ...source });
+    // Since columns are recorded, so is every result file.
+    if (column !== undefined) history?.wrote({ path: OLD(), at: 1, csv, column });
     const f = fixture(['1', CSV_PATH(), '5', OLD(), ...(asks ? ['b', 'b', 'b'] : ['1']), '0'], { accounts: { telegram: ['a'] } });
     await runMenu(f.host);
     expect(f.flat().includes('is the result of another list')).toBe(asks);

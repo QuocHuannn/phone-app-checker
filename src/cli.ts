@@ -518,13 +518,13 @@ export function createProgram(deps: CliDeps = {}): Command {
   }
 
   /** The same answers as a CSV beside the workbook, for other programs. The workbook is the result, so a failure here is only said. */
-  function writeCompanion(workbook: string, { input, rows, csv }: Pick<Result, 'input' | 'rows' | 'csv'>, target: ReportTarget, dataDir: string, tr: Translator): string | undefined {
+  function writeCompanion(workbook: string, { input, rows, csv }: Pick<Result, 'input' | 'rows' | 'csv'>, target: ReportTarget & { isNew: boolean }, dataDir: string, tr: Translator): string | undefined {
     const path = `${workbook.slice(0, -'.xlsx'.length)}.csv`;
     try {
       let written: string;
       try {
         // Even with --force: that was about the workbook.
-        written = writeReport(placeResult(path, { path: csv, input, dataDir }), rows, { ...target, force: false });
+        written = writeReport(placeResult(path, { path: csv, input, dataDir }, { isCompanion: target.isNew }), rows, { ...target, force: false });
       } catch (error) {
         if (!(error instanceof ReportTargetError)) throw error;
         written = writeReport(freeSibling(path), rows, { ...target, force: false });
@@ -835,8 +835,9 @@ export function createProgram(deps: CliDeps = {}): Command {
           input.withheld,
         );
         const summary = summarize(rows);
+        const hadReport = existsSync(options.out);
         const report = resolve(writeCheckedReport(options.out, { input, rows, summary, apps: covered, csv }, target, cfg.dataDir, tr));
-        const companion = options.withCsv === true && isWorkbookPath(report) ? writeCompanion(report, { input, rows, csv }, target, cfg.dataDir, tr) : undefined;
+        const companion = options.withCsv === true && isWorkbookPath(report) ? writeCompanion(report, { input, rows, csv }, { ...target, isNew: !hadReport || resolve(report) !== resolve(options.out) }, cfg.dataDir, tr) : undefined;
         const kept = covered.filter((app) => !apps.includes(app));
         if (kept.length > 0) say(tr('cliKeptApps', { apps: kept.join(', ') }));
         printSummary(cfg, summary, {
@@ -920,8 +921,9 @@ export function createProgram(deps: CliDeps = {}): Command {
         if (isWorkbookPath(options.out)) checkWorkbookSize(input, covered);
         const rows = buildReport(store, input.entries, covered, { now: now(), maxAgeMs }, undefined, input.withheld);
         const summary = summarize(rows);
+        const hadReport = existsSync(options.out);
         const report = writeResult(options.out, { input, rows, summary, apps: covered, csv }, target, cfg.dataDir, tr);
-        const companion = options.withCsv === true && isWorkbookPath(report) ? writeCompanion(report, { input, rows, csv }, target, cfg.dataDir, tr) : undefined;
+        const companion = options.withCsv === true && isWorkbookPath(report) ? writeCompanion(report, { input, rows, csv }, { ...target, isNew: !hadReport || resolve(report) !== resolve(options.out) }, cfg.dataDir, tr) : undefined;
         printSummary(cfg, summary, { apps: covered });
         deps.onOutcome?.(rebuildOutcome(summary, covered, companion === undefined ? [report] : [report, companion]));
         announceReport(cfg, {

@@ -72,50 +72,45 @@ export const en = {
   checkInterrupted: ({ path }: { path: string }) =>
     `Stopped midway. Report (incomplete): ${path}. Run again with the same CSV file to continue; the results already collected are kept.`,
 
-  // 2 - login.
-  appNotSetUp: 'not set up',
-  appLoggedIn: ({ count, names }: { count: number; names: string }) =>
-    `logged in: ${count} ${count === 1 ? 'account' : 'accounts'} (${names})`,
-  loginAppsHeader: 'Apps:',
-  loginAppPrompt: ({ max }: { max: number }) => `Log in to which app? (number 1-${max}, b = back): `,
-  loginUnknown: ({ input, max }: { input: string; max: number }) => `Did not understand "${input}". Type a number from 1 to ${max}.`,
-  askAccountPrompt: ({ name }: { name: string }) => `Account name (Enter = ${name}, b = back): `,
+  // Login.
   accountNameInvalid: 'Use only letters without accents, digits, "-" or "_" (up to 32 characters, starting with a letter or digit).',
   accountExists: ({ account, app }: { account: string; app: string }) =>
-    `Account "${account}" of ${app} already exists. Logging in again replaces the old login session.`,
+    `The ${app} account "${account}" is already logged in on this computer. Logging in again replaces that login.`,
   loginAgainConfirm: 'Log in again anyway?',
   loginDone: ({ app, account }: { app: string; account: string }) => `Logged in ${app} (account ${account}).`,
-  loginNextStep: 'Next step: choose 1 ("Check a CSV file") to look up phone numbers with this account.',
-  hintTelegram: 'Telegram will ask for: your phone number (+84...), the login code (not shown while you type) and the two-step password if you have one.',
-  hintViber: 'Viber needs an Android phone connected by USB cable (see docs/viber-setup.md).',
-  hintLine: 'LINE will guide you on the screen (see docs/line-setup.md).',
-  hintThreema: 'Threema will ask for: your Gateway ID (starts with *, 8 characters) and its secret (not shown while you type). See docs/threema-setup.md.',
-  hintMatrix: 'Matrix will ask for: your homeserver (Enter = matrix.org), your username and your password (not shown while you type). The password is used once and never saved. See docs/matrix-setup.md.',
+  hintViber:
+    'You need: an Android phone connected by USB cable, with root access and Viber already activated on it. Setting it up takes some technical skill (see docs/viber-setup.md).',
+  hintLine: 'You need: the phone where you use LINE. You scan a QR code with it, then type the PIN shown here on the phone (see docs/line-setup.md).',
+  hintThreema:
+    'You need: an account at gateway.threema.ch, a paid service of Threema. Have its Gateway ID (8 characters, starts with *) and its API secret ready; a personal Threema ID does not work (see docs/threema-setup.md).',
+  hintMatrix:
+    'You need: the username and password of a Matrix account, and the address of its server (usually matrix.org). The password is used once and never saved. An account without a password of its own does not work (see docs/matrix-setup.md).',
 
-  // 2 - choosing how to log in.
-  loginMethodPrompt: ({ max }: { max: number }) => `Choose 1-${max} (Enter = 1; b = back): `,
+  // Choosing how to log in.
   loginMethodInvalid: ({ max }: { max: number }) => `Please type a number from 1 to ${max}.`,
-  loginFailed: ({ app, account }: { app: string; account: string }) =>
-    `Login of ${app} (account ${account}) did not finish and nothing was saved. You are back in the menu: choose 2 to try again.`,
   whatsappMethodIntro: 'How do you want to link WhatsApp?',
   whatsappMethodCode: 'Link with your phone number: type an 8-character code on your phone (recommended)',
   whatsappMethodQr: 'Scan a QR code with your phone',
   whatsappMethodCodeDetail: 'On the phone: WhatsApp > Settings > Linked devices > Link with phone number',
-  whatsappMethodQrDetail: ({ need }: { need: string }) => `Needs a window of at least ${need}`,
   whatsappPhonePrompt: 'Phone number of the WhatsApp account you are linking, with country code (for example +84901234567; b = back): ',
   whatsappPhoneInvalid: 'This does not look like a valid phone number. Include the country code, for example +84901234567.',
   telegramMethodIntro: 'How do you want to log in to Telegram?',
-  telegramMethodQr: 'Scan a QR code with the Telegram app on your phone (default)',
+  telegramMethodQr: 'Scan a QR code with the Telegram app on your phone',
   telegramMethodCode: 'Type the login code Telegram sends, using your phone number',
-  hintTelegramQr:
-    'Telegram will show a QR code: on your phone open Telegram > Settings > Devices > Link Desktop Device, then scan it. A two-step password, if you have one, is asked after scanning (not shown while you type).',
+  hintTelegram: 'Telegram will ask for: your phone number (+84...), the login code (not shown while you type) and the two-step password if you have one.',
+  hintTelegramQr: 'On the phone: Telegram > Settings > Devices > Link Desktop Device. A two-step password, if you have one, is asked after scanning.',
 
-  // 2 - Telegram api_id / api_hash, asked once.
-  telegramIntro: 'Telegram needs an api_id and an api_hash (obtained once, free):',
-  telegramStep1: '1) Open https://my.telegram.org/apps and sign in with the phone number of the account used for checking.',
-  telegramStep2: '2) Create an "application" (any name), then copy the api_id (a number) and the api_hash (32 letters and digits).',
-  telegramStep3: 'Type them below. They are saved in the config file, which only you can read.',
-  telegramSecretNote: 'The api_hash is a secret: it is not shown while you type or anywhere else; do not send it to anyone or paste it into a chat.',
+  // Telegram api_id / api_hash, asked once.
+  tgStepKeys: 'Get your two Telegram codes (only once)',
+  telegramIntro: 'Telegram asks every program that logs in for two codes of your own: api_id and api_hash. They are free, and you get them only once.',
+  telegramStep1: '1) Open https://my.telegram.org/apps and sign in with the phone number of the account that will do the lookups.',
+  telegramStep2:
+    '2) Fill in the form: App title and Short name can be anything (for example "Checker" and "checker1"), Platform: Other, leave the rest empty, then click "Create application".',
+  telegramStep3: '3) The page then shows your api_id (a number) and your api_hash (32 letters and digits). Copy both here.',
+  tgOpenPrompt: 'Open https://my.telegram.org/apps in your browser now?',
+  tgOpened: 'Opened in your browser. Come back to this window when you have both codes.',
+  tgOpenFailed: 'Could not open the browser. Open the address above by hand.',
+  telegramSecretNote: 'Both codes stay on this computer. The api_hash is a secret: it is not shown while you type; never send it to anyone.',
   telegramApiIdPrompt: 'api_id (digits only; b = back): ',
   telegramApiIdInvalid: 'The api_id is a number made of digits only, for example 1234567.',
   telegramApiHashPrompt: 'api_hash (32 characters 0-9 and a-f, hidden while you type; b = back): ',
@@ -124,27 +119,14 @@ export const en = {
   telegramApiHashLooksLikeId: 'That looks like the api_id (the short number). The api_hash is the long 32-character code shown below it.',
   telegramApiHashLength: ({ count }: { count: number }) =>
     `The api_hash you typed has ${count} characters; it needs exactly 32 (0-9 and a-f). Copy it again, with nothing before or after it.`,
-  telegramHashAccepted: ({ count }: { count: number }) => `api_hash accepted (${count} characters, kept hidden).`,
-  telegramCredentialsSaved: ({ path }: { path: string }) => `api_id and api_hash saved in ${path} (the api_hash is not shown).`,
+  telegramCredentialsSaved: 'Your api_id and api_hash are saved. You will not be asked for them again.',
   telegramSaveFailed: ({ reason }: { reason: string }) => `Could not save the api_id / api_hash: ${reason}`,
-
-  // 2 - Telegram login in three steps.
-  stepLabel: ({ n, m }: { n: number; m: number }) => `Step ${n}/${m}`,
-  tgStepKeys: 'Get your free Telegram API keys (one-time)',
-  tgStepSave: 'Save the keys',
-  tgStepSignIn: 'Scan the QR code (or enter phone + code)',
-  tgWhyKeys:
-    'Why keys? Telegram requires them from every program that logs in to Telegram. The QR code appears in Step 3, right after the keys are saved.',
-  tgKeysFound: 'API keys found: steps 1 and 2 are already done.',
-  tgFormFields:
-    'In the form: App title and Short name can be anything (for example "Checker" and "checker1"); Platform: Other; leave the other fields empty; then click "Create application".',
-  tgOpenPrompt: 'Open https://my.telegram.org/apps in your browser now?',
-  tgOpened: 'Opened in your browser. Come back to this window when you have both values.',
-  tgOpenFailed: 'Could not open the browser. Open the address above by hand.',
-  tgBackHint: 'Type b at any question here to go back.',
   telegramLinked: ({ who }: { who: string }) => `Telegram account linked: ${who}.`,
-  loginStepAccount: 'Name this account',
-  loginStepLink: 'Link the account',
+
+  // The header of every login step.
+  stepLabel: ({ n, m }: { n: number; m: number }) => `Step ${n}/${m}`,
+  loginStepAccount: ({ app }: { app: string }) => `Name the ${app} account`,
+  loginStepLink: ({ app }: { app: string }) => `Log in to ${app}`,
 
   // 2 - Telegram refused something (mtcute / Telegram error codes in plain words).
   telegramErrFlood: ({ wait }: { wait: string }) =>
@@ -266,7 +248,6 @@ export const en = {
   keyHintTick: 'Space ticks',
   keyHintDone: 'Enter done',
   keyHintLogInAgain: 'log in again',
-  keyHintAddAccount: 'add an account',
   keyHintEndRest: 'end the rest',
   // The same for a numbered list, where every answer is typed and ends with Enter.
   keyPromptPick: 'Type the number or letter in front of a line',
@@ -282,7 +263,7 @@ export const en = {
   dayAndTime: ({ day, month, time }: { day: number; month: number; time: string }) =>
     `${String(day).padStart(2, '0')} ${MONTHS[month - 1] ?? month} ${time}`,
   bannerAccounts: 'Accounts ready:',
-  emptyAccounts: 'No account is logged in yet. Choose "Log in an app account" first, then come back here.',
+  emptyAccounts: 'No account is logged in yet. You need at least one to look up phone numbers.',
   loginPickApp: 'Log in to which app?',
   reportSavedTo: ({ path }: { path: string }) => `Report saved to ${path}`,
   finalNextOpen: 'Next: open the file with Excel or Numbers (double-click it).',
@@ -409,13 +390,8 @@ export const en = {
   guidePage: ({ n, m }: { n: number; m: number }) => `Guide and warnings · page ${n} of ${m}`,
   guideNext: 'Enter = next page · b back',
   qrGateTooSmall: ({ cols, rows, needCols, needRows }: { cols: number; rows: number; needCols: number; needRows: number }) =>
-    `This window is ${cols} x ${rows}; the code needs ${needCols} x ${needRows}.`,
-  qrGateEnlarge: 'Enlarge the window (drag a corner), or press Cmd+minus once to shrink the text.',
-  qrGateAltWhatsapp: 'use the pairing code instead',
-  qrGateAltTelegram: 'use the phone-number code instead',
-  qrGatePrompt: ({ alt }: { alt: string }) =>
-    `Enlarge the window, then press Enter to try again${alt === '' ? '' : `, or type c to ${alt}`} (b = back): `,
-  tgLoginTitle: 'Log in to Telegram',
+    `The window is ${cols} columns wide and ${rows} lines high. The QR code needs at least ${needCols} columns and ${needRows} lines.`,
+  qrGateEnlarge: 'Make the window bigger by dragging a corner, or choose a smaller text size for this window.',
 
   // v0.2.0: live run dashboard, run log, summary, --plain flag.
   dashTitle: ({ file, numbers }: { file: string; numbers: number }) => `Checking ${file} · ${numbers} numbers`,
@@ -589,12 +565,8 @@ export const en = {
   cliReportNotWritten: ({ reason }: { reason: string }) =>
     `The report could not be written: ${reason}. The answers are saved: run the same check again, or rebuild the report.`,
   finalResumeAt: ({ time }: { time: string }) => `More numbers can be checked from ${time}.`,
-  resetRestingWhy: ({ app, account, time, left }: { app: string; account: string; time: string; left: string }) =>
-    `${app} account "${account}" is resting until ${time} (${left} left): the app asked it to slow down, or its last lookups failed. Ending the rest early can get the account banned.`,
-  resetDisabledWhy: ({ app, account, reason }: { app: string; account: string; reason: string }) =>
-    `${app} account "${account}" is disabled: ${reason}. Clearing the flag here does not unlock it: check the app on the phone, then log in again.`,
-  resetLoginInstead: 'Log in again now?',
-  resetConfirm: 'Use this account again right away anyway?',
+  resetRestingWhy: ({ time, left }: { time: string; left: string }) =>
+    `The account rests until ${time} (${left} left), because the app asked it to slow down or its last lookups failed.`,
   previewOtherPhones: ({ list }: { list: string }) =>
     `This file has other phone columns: ${list}. Make sure this is the column of the people who agreed; type a number to switch.`,
   cliOtherPhones: ({ list }: { list: string }) =>
@@ -730,6 +702,85 @@ export const en = {
     `${app} itself still lists this computer. Open ${app} on the phone, find the list of linked devices or active sessions, and remove this computer there.`,
   acctLoginResting: ({ time }: { time: string }) =>
     `This account still has to rest until ${time}: logging in again does not change that the app asked it to slow down, or that its last lookups failed.`,
+  // Accounts screen.
+  acctColName: 'NAME',
+  acctColToday: 'TODAY',
+  acctColState: 'STATE',
+  acctAdd: 'Add an account',
+  acctBack: 'Go back',
+  acctKeyRemove: 'remove',
+  acctRestUntil: ({ clock, left }: { clock: string; left: string }) => `resting until ${clock} (${left} left)`,
+  acctStateSignedOut: 'logged out',
+  acctStateBlocked: 'blocked',
+  acctStateLimited: 'restricted',
+  acctStateTaken: 'in use elsewhere',
+  acctStateOutdated: 'needs an update',
+  acctStateNoCredit: 'out of credit',
+  acctStateNewTerms: 'new terms to accept',
+  acctStateNoLogin: 'login missing',
+  acctRoomToday: ({ count, time }: { count: number; time: string }) => `It can look up ${count} more today. The daily limit starts over at ${time}.`,
+  acctUsedUp: ({ time }: { time: string }) => `Today's limit is used up. It can go on from ${time}.`,
+  acctRestWhy: 'The app asked this account to slow down, or its last lookups failed.',
+  acctRestWait: 'You do not have to do anything: it can be used again when the rest is over.',
+  acctWhySignedOut: ({ app }: { app: string }) => `${app} has logged this account out.`,
+  acctWhyBlocked: ({ app }: { app: string }) => `${app} has blocked or restricted this account.`,
+  acctWhyLimited: ({ app }: { app: string }) => `${app} has restricted this account because it looked up too many people.`,
+  acctWhyTaken: ({ app }: { app: string }) => `Another program or computer is using this ${app} login.`,
+  acctWhyOutdated: ({ app }: { app: string }) => `${app} no longer accepts this version of the program.`,
+  acctWhyNoCredit: 'The credit of this Threema Gateway account is used up.',
+  acctWhyNewTerms: 'The Matrix lookup service has new terms that you have to accept first.',
+  acctWhyUnknown: ({ app }: { app: string }) => `${app} no longer lets this account look up numbers.`,
+  acctWhyNoLogin: 'The login of this account is no longer on this computer.',
+  acctNextPhone: ({ app }: { app: string }) => `Open ${app} on the phone to see why. If the account still works there, log in again; if not, remove it here.`,
+  acctNextLogin: 'Log in again to use it, or remove it if you no longer need it.',
+  acctNextLimited: 'Leave it alone for some days, then log in again. If you cannot wait, add another account.',
+  acctNextTaken: 'Close that program first, then log in again.',
+  acctNextOutdated: 'Install the newest version first, then log in again. Logging in before that does not help.',
+  acctNextNoCredit: 'Add credit at gateway.threema.ch, then log in again.',
+  acctNextNewTerms: 'Log in again to read and accept them.',
+  acctAppSaid: ({ text }: { text: string }) => `The app said: ${text}`,
+  acctRemoveTitle: ({ app, account }: { app: string; account: string }) => `Remove the ${app} account "${account}"?`,
+  acctRemoveDeletes: 'Deleted: the login of this account on this computer. To use it again you have to log in again.',
+  acctRemoveKeeps: 'Kept: all results so far. Your account in the app itself is not touched.',
+  acctRemoveCounted: ({ used, cap }: { used: number; cap: number }) =>
+    `The ${used} of ${cap} lookups used today still count if you log in again today under the same name.`,
+  acctRemoveNo: 'No, keep it',
+  acctRemoveYes: 'Yes, remove it',
+  acctRemovedTitle: ({ app, account }: { app: string; account: string }) => `The ${app} account "${account}" is removed`,
+  acctUnlinkAsk: ({ app }: { app: string }) => `One thing is left for you to do. ${app} still lists this computer; end that on the phone:`,
+  acctUnlinkTelegram: 'Telegram > Settings > Devices, choose this computer, then Terminate Session.',
+  acctUnlinkWhatsapp: 'WhatsApp > Settings > Linked devices, choose this computer, then Log out.',
+  acctUnlinkZalo: 'Zalo > Me > Settings > Account and security > Login devices, then log this computer out.',
+  acctUnlinkLine: 'LINE > Settings > Account > Devices, then log this computer out.',
+  acctRestTitle: ({ app, account }: { app: string; account: string }) => `End the rest of the ${app} account "${account}"?`,
+  acctRestRisk: 'Using it again too early can get the account blocked for good.',
+  acctRestInstead: 'If you are in a hurry, adding another account is safer.',
+  acctRestNo: 'No, let it rest',
+  acctRestYes: 'Yes, use it again now, I accept the risk',
+  acctRestEnded: ({ app, account }: { app: string; account: string }) => `The ${app} account "${account}" can be used again.`,
+  // Login wizard.
+  acctColHave: 'ACCOUNTS',
+  acctColNeeds: 'WHAT YOU NEED',
+  acctNeedPhone: ({ app }: { app: string }) => `the phone with ${app}`,
+  acctNeedViber: 'an Android phone with root access',
+  acctNeedThreema: 'a paid Threema Gateway account',
+  acctNeedMatrix: 'a Matrix username and password',
+  acctSpare: 'Use a spare account, not your main one: looking up many numbers can get an account restricted or blocked.',
+  acctNameHelp: 'The name only helps you tell your accounts apart in this program.',
+  acctNameAsk: 'Account name',
+  acctQrNeeds: ({ columns, rows }: { columns: number; rows: number }) => `This window is too small for the QR code: it needs ${columns} columns and ${rows} lines.`,
+  acctQrTitle: 'The QR code does not fit in this window',
+  acctQrRetry: 'The window is bigger now, show the QR code',
+  acctDoneTitle: ({ app, account }: { app: string; account: string }) => `The ${app} account "${account}" is logged in`,
+  acctDoneRoom: ({ count }: { count: number }) => `It is ready and can look up ${count} numbers today.`,
+  acctDoneRests: ({ time, left }: { time: string; left: string }) => `It still has to rest until ${time} (${left} left). After that it can be used again.`,
+  acctDoneOff: ({ app }: { app: string }) => `${app} is turned off in the settings, so a check does not choose it by itself.`,
+  acctDoneCheck: 'Check a phone list',
+  acctAddMore: 'Add another account',
+  acctDoneThen: 'Now back to what you were doing.',
+  acctFailTitle: ({ app, account }: { app: string; account: string }) => `The ${app} account "${account}" is not logged in`,
+  acctFailNothing: 'Nothing new was saved.',
+  acctFailRetry: 'Try again',
   // #endregion accounts
 
   // #region settings

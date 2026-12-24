@@ -55,32 +55,32 @@ async function walk(answers: string[], options: { loginWorks?: boolean } = {}) {
 
 describe('a login started because the check had no account', () => {
   it('goes on with the check, and from there back to the main menu', async () => {
-    const { runs, screen, count } = await walk(['1', 'y', 'zalo', '', csv, '', '', '0']);
+    const { runs, screen, count } = await walk(['1', 'y', '3', '', csv, '', '', '0']);
     expect(runs.map((args) => args[0])).toEqual(['login', 'check']);
     expect(runs[1]).toContain(csv);
     // The main menu only before and after; nobody is told to choose 1 again.
     expect(count(HOME)).toBe(2);
-    expect(screen).not.toContain('Next step: choose 1');
+    expect(screen).not.toContain('Check a phone list');
   });
 
   it('b at the check it returned to leads to the main menu, not to the login', async () => {
-    const { count } = await walk(['1', 'y', 'zalo', '', 'b', '0']);
+    const { count } = await walk(['1', 'y', '3', '', 'b', '0']);
     expect(count(HOME)).toBe(2);
     expect(count('Log in to which app?')).toBe(1);
   });
 
   it.each([
-    ['given up', ['1', 'y', '', '0'], true],
-    ['failed', ['1', 'y', 'zalo', '', '0'], false],
+    ['given up', ['1', 'y', 'b', '0'], true],
+    ['failed', ['1', 'y', '3', '', '0', '0'], false],
   ])('does not ask the same question again when the login was %s', async (_name, answers, loginWorks) => {
     const { count } = await walk(answers, { loginWorks });
     expect(count('No account is logged in yet, so nothing can be checked.')).toBe(1);
     expect(count(HOME)).toBe(2);
   });
 
-  it('a login from the main menu still names the next step and returns there', async () => {
-    const { screen, count } = await walk(['2', 'zalo', '', '0']);
-    expect(screen).toContain('Next step: choose 1');
+  it('a login from the main menu offers the next step and returns there', async () => {
+    const { screen, count } = await walk(['2', '3', '', '0', '0']);
+    expect(screen).toContain('1. Check a phone list');
     expect(count(HOME)).toBe(2);
   });
 });

@@ -21,9 +21,9 @@ afterEach(async () => {
 
 const vi = translator('vi');
 
-function start(columns: number, rows: number): Terminal {
+function start(columns: number, rows: number, ...args: string[]): Terminal {
   terminal = openTerminal({
-    ...offlineProgram('menu-child.ts', []),
+    ...offlineProgram('menu-child.ts', args),
     env: { HOME: dir, PATH: process.env.PATH ?? '', TERM: 'xterm-256color', LANG: 'vi_VN.UTF-8', PHONE_APP_CHECKER_HOME: join(dir, 'app'), NETWORK_LOG: join(dir, 'network.log') },
     cwd: dir,
     columns,
@@ -39,7 +39,10 @@ function expectClean({ said, screen }: Terminal, columns: number): void {
 }
 
 describe.skipIf(!pythonPty.available())('the first start in a real terminal, on a Vietnamese computer', () => {
-  it('80x24: language, welcome, guide to its end, main menu; the next start goes straight to the menu', async () => {
+  it('80x24, installed: language, welcome, guide to its end, main menu; the next start goes straight to the menu', async () => {
+    // The installer ends with this.
+    const doctor = start(80, 24, 'doctor');
+    expect(await doctor.exited).toBe(0);
     const first = start(80, 24);
     await first.play([
       { see: vi('languageLater'), press: 'enter' },

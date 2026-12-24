@@ -228,15 +228,24 @@ export function welcomePanel(tr: Translator): Panel<WelcomeChoice> {
   };
 }
 
+/** Whether something was recorded before. A database that cannot be read has been used; the main menu says what is wrong with it. */
+function hasRecords({ host }: MenuContext, cfg: Config): boolean {
+  try {
+    return host.readStore?.(cfg, (store) => !store.isEmpty()) === true;
+  } catch {
+    return true;
+  }
+}
+
 /**
  * The first start of an installed program: the language, unless somebody has already chosen one, then a welcome, once.
- * Gives the screens to open on top of the main menu. A program that was used before is recognised by an account or its
- * database. A source checkout (nowhere to save a language) belongs to a developer, who gets the menu right away.
+ * Gives the screens to open on top of the main menu. A program that was used before is recognised by an account or what is
+ * in its database. A source checkout (nowhere to save a language) belongs to a developer, who gets the menu right away.
  */
 export async function firstStart(menu: MenuContext, cfg: Config | undefined): Promise<Target[]> {
   if (cfg === undefined || menu.host.saveLanguage === undefined) return [];
   const flag = join(cfg.dataDir, WELCOMED_FILE);
-  if (existsSync(flag) || existsSync(join(cfg.dataDir, 'checker.db')) || loggedInApps(cfg).size > 0) return [];
+  if (existsSync(flag) || loggedInApps(cfg).size > 0 || hasRecords(menu, cfg)) return [];
   if (!isLanguageGiven(menu.host)) await askFirstLanguage(menu);
   try {
     mkdirSync(cfg.dataDir, { recursive: true, mode: 0o700 });

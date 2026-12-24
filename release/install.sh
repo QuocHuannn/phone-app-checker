@@ -661,7 +661,7 @@ main() {
   printf '    export PATH="$HOME/.local/bin:$PATH"\n'
   printf '  Bước tiếp theo / Next step: gõ  phone-app-checker  (không thêm gì khác) rồi Enter để mở menu; chọn số trong menu.\n'
   printf '    Type  phone-app-checker  alone and press Enter to open the menu (no commands to remember).\n'
-  printf '    Menu mặc định tiếng Anh; gõ L rồi Enter để đổi sang tiếng Việt / The menu is in English by default; type L then Enter to change the language.\n'
+  printf '    Lần mở đầu tiên sẽ hỏi ngôn ngữ; đổi sau bằng phím L / The first start asks for the language; press L to change it later.\n'
   printf '  Cấu hình / Config  : %s\n' "$data_home/checker.config.json"
   others=""
   for d in "$base"/*; do

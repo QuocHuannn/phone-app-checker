@@ -639,6 +639,11 @@ export class Store {
     return 'e164' in selection ? { where: 'e164 = ?', value: selection.e164 } : { where: `${time} < ?`, value: selection.before };
   }
 
+  /** Whether nothing was ever recorded. Opening makes the file, and `doctor` does so at the end of an installation. */
+  isEmpty(): boolean {
+    return [...PERSON_TABLES.map(({ table }) => table), 'accounts'].every((table) => this.stmt(`SELECT 1 FROM ${table} LIMIT 1`).get() === undefined);
+  }
+
   private count(from: string, values: (string | number)[]): number {
     const row = this.stmt(`SELECT COUNT(*) AS n FROM ${from}`).get(...values);
     return Number(row?.n ?? 0);

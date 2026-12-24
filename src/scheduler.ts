@@ -1,4 +1,4 @@
-import { translator, type Translator } from './i18n/index.ts';
+import { translator, type Lang, type Translator } from './i18n/index.ts';
 import { APP_SCOPE } from './adapters/index.ts';
 import type { AppConfig, Config } from './config.ts';
 import type { AccountProgress, ProgressEvent } from './progress.ts';
@@ -162,6 +162,8 @@ export interface SchedulerOptions {
   logDetail?: (message: string) => void;
   /** Message lookup for run log lines and `describeRun` (default: English). */
   tr?: Translator;
+  /** Language of the reasons an adapter gives for a throttled or disabled account (default: English). */
+  lang?: Lang;
 }
 
 /**
@@ -493,6 +495,7 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
       pacing,
       options: pacing.options,
       log: (message) => log(`${name}: ${redactPhones(message)}`),
+      lang: options.lang,
     });
     try {
       return await within(opening, openMs, `the session did not open within ${formatDuration(openMs)}`);

@@ -51,7 +51,7 @@ export interface AdapterContext {
   /** App-specific options from config `apps.<app>` (e.g. Telegram apiId). */
   options: Record<string, unknown>;
   log: (message: string) => void;
-  /** Language of the login instructions and prompts (default: English). Only `login` reads it. */
+  /** Language of login instructions and of the reasons shown for a throttled or disabled account (default: English). */
   lang?: Lang;
   /** What the person chose for this login (menu choices or command-line flags). Only `login` reads it. */
   loginChoice?: LoginChoice;

@@ -48,7 +48,7 @@ import {
 } from './report.ts';
 import { plural } from './plural.ts';
 import { describeRun, runChecks, type SchedulerOptions } from './scheduler.ts';
-import { ensureDataDirectory, localDay, Store } from './store.ts';
+import { ensureDataDirectory, refreshDay, Store } from './store.ts';
 import { APPS, redactPhones, terminalSafe, type Adapter, type App, type LoginMethod, type PhoneNumber } from './types.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -554,6 +554,7 @@ export function createProgram(deps: CliDeps = {}): Command {
           log: say,
           ...(runLog === undefined ? {} : { logDetail: fileLine }),
           tr,
+          lang: loginLanguage(undefined),
           onProgress: (event) => {
             recordAccounts(event);
             progress?.update(event);
@@ -659,7 +660,6 @@ export function createProgram(deps: CliDeps = {}): Command {
       const cfg = config();
       const store = Store.open(cfg.dataDir);
       try {
-        const today = localDay(now());
         const tr = translator(loginLanguage(undefined));
         const header = [tr('cliColApp'), tr('cliColAccount'), tr('cliColState'), tr('cliColUsedToday'), tr('cliColBatchTime')];
         const lines: string[][] = [];
@@ -671,14 +671,13 @@ export function createProgram(deps: CliDeps = {}): Command {
             ...recorded.filter((a) => a.app === app).map((a) => a.name),
           ]);
           for (const name of [...names].sort()) {
-            const state = store.getAccount(app, name);
-            const used = state.day === today ? state.usedToday : 0;
+            const state = refreshDay(store.getAccount(app, name), now());
             let status = tr('cliAccountReady');
             if (!withSession.includes(name)) status = tr('cliAccountNoSession');
             else if (state.disabledReason !== null) status = tr('cliAccountDisabled', { reason: state.disabledReason });
             else if (state.cooldownUntil > now()) status = tr('cliAccountCooling', { time: new Date(state.cooldownUntil).toLocaleString('sv-SE') });
             const took = (ms: number | null) => (ms === null ? '-' : `${(ms / 1000).toFixed(1)}s`);
-            lines.push([app, name, status, `${used}/${cfg.apps[app].dailyCap}`, `${took(state.avgBatchMs)} / ${took(state.lastBatchMs)}`]);
+            lines.push([app, name, status, `${state.usedToday}/${cfg.apps[app].dailyCap}`, `${took(state.avgBatchMs)} / ${took(state.lastBatchMs)}`]);
           }
         }
         if (lines.length === 0) {

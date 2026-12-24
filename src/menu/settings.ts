@@ -1,11 +1,10 @@
 import type { Config } from '../config.ts';
 import { LANGS, LANGUAGE_NAMES, parseLang, type Lang, type MessageKey } from '../i18n/index.ts';
-import { askVisible } from '../prompt.ts';
 import { canSelect, selectMenu, type SelectItem } from '../select.ts';
 import { createUi, resolveTheme, THEME_MODES, type ThemeMode, type UiStream } from '../ui.ts';
 import { configOrReport, errorText, recentsFor, shown, t, type MenuContext } from './context.ts';
 import { back, go, type Nav } from './nav.ts';
-import { BACK_CHAR, backHint, confirm, pickRow } from './prompts.ts';
+import { askLine, backHint, confirm, pickRow } from './prompts.ts';
 
 /** The translated name of each `theme` preference value, for the Settings row. */
 const THEME_LABEL: Record<ThemeMode, MessageKey> = {
@@ -48,8 +47,8 @@ export async function languageScreen(menu: MenuContext): Promise<Nav> {
   say(t(menu, 'languageHeader'));
   LANGS.forEach((code, index) => say(`  ${index + 1}. ${LANGUAGE_NAMES[code]}${code === menu.lang ? ' *' : ''}`));
   for (;;) {
-    const answer = (await askVisible(t(menu, 'languagePrompt', { max: LANGS.length }), host.io)).trim();
-    if (answer === '') return back;
+    const answer = await askLine(menu, t(menu, 'languagePrompt', { max: LANGS.length }));
+    if (answer === undefined || answer === '') return back;
     const picked =
       (/^\d+$/.test(answer) ? LANGS[Number(answer) - 1] : undefined) ??
       parseLang(answer) ??
@@ -139,8 +138,8 @@ export async function settingsScreen(menu: MenuContext): Promise<Nav> {
       menu.say(slot >= 0 ? `  ${slot + 1}. ${row.label}` : `  - ${row.label}`);
       if (row.detail !== undefined && slot >= 0) menu.say(`     ${row.detail}`);
     });
-    const answer = (await askVisible(t(menu, 'settingsPrompt', { max: enabled.length }), menu.host.io)).trim();
-    if (answer === '' || BACK_CHAR.test(answer)) return back;
+    const answer = await askLine(menu, t(menu, 'settingsPrompt', { max: enabled.length }));
+    if (answer === undefined || answer === '') return back;
     const picked = /^\d+$/.test(answer) ? enabled[Number(answer) - 1] : undefined;
     if (picked === undefined) {
       menu.say(t(menu, 'loginMethodInvalid', { max: enabled.length }));

@@ -139,7 +139,7 @@ describe('catalogs', () => {
         telegramErrGeneric: ['docs/telegram-setup.md'],
         keyHintNavigate: ['↑↓'],
         keyHintSelect: ['Enter'],
-        keyHintBack: ['Esc', 'q', 'b'],
+        keyHintBack: ['Esc', 'b'],
         keyHintQuit: ['q'],
         settingsPrompt: ['Enter'],
         finalNextOpen: ['Excel', 'Numbers'],

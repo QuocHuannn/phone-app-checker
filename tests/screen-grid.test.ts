@@ -159,6 +159,33 @@ describe('screenGrid: sequences split across feed() calls', () => {
   });
 });
 
+describe('a window resized while a list is open', () => {
+  it('is drawn again at the new width, without leaving rows of the old one behind', async () => {
+    const items: SelectItem<string>[] = [
+      { value: 'a', label: `first ${'word '.repeat(10)}end` },
+      { value: 'b', label: 'second' },
+    ];
+    const { tty, pump, start } = openMenu({ columns: 80, rows: 12, items });
+    const pending = start();
+    // A terminal wraps what is on screen when it gets narrower: the 76-column row takes two rows of 40, then 24 become free.
+    const narrow = screenGrid({ columns: 40, rows: 12 });
+    narrow.feed(tty.screen());
+    const drawn = tty.screen().length;
+    Object.assign(tty.io.output, { columns: 40 });
+    tty.io.output.emit('resize');
+    narrow.feed(tty.screen().slice(drawn));
+    const text = narrow.text().filter((line) => line !== '');
+    expect(text[0]).toBe('Main menu');
+    expect(text.filter((line) => line === 'Main menu')).toHaveLength(1);
+    expect(text.at(-1)).toBe(HINT);
+    for (const line of text) expect(displayWidth(line)).toBeLessThan(40);
+    await tty.send('q');
+    await pending;
+    expect(tty.io.output.listenerCount('resize')).toBe(0);
+    pump();
+  });
+});
+
 describe('screenGrid with selectMenu', () => {
   it.each([{ columns: 40, rows: 8 }, { columns: 80, rows: 24 }])(
     'shows a picked item as a single echo row and leaves no list behind ($columns x $rows)',

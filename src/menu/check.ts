@@ -1,6 +1,5 @@
 import type { Config } from '../config.ts';
-import { askVisible } from '../prompt.ts';
-import { canSelect, selectMany, type SelectItem } from '../select.ts';
+import { canSelect } from '../select.ts';
 import type { App } from '../types.ts';
 import { closeRun } from './closing.ts';
 import { configOrReport, recentsFor, runCommand, shown, t, type MenuContext } from './context.ts';
@@ -8,7 +7,8 @@ import { loggedInApps } from './data.ts';
 import { inputArgs, pickCsvAndPreview } from './input.ts';
 import { back, go, replace, type Nav } from './nav.ts';
 import { askReportPath } from './output.ts';
-import { BACK_CHAR, confirm } from './prompts.ts';
+import { askLine, confirm } from './prompts.ts';
+import { pickMany } from './widgets.ts';
 
 /**
  * Pick apps by number or name ("1,3", "telegram zalo") out of `available`; Enter = `preselected`.
@@ -39,22 +39,8 @@ async function chooseApps(menu: MenuContext, cfg: Config, logged: Map<App, strin
   const names = (app: App): string => (logged.get(app) ?? []).map(shown).join(', ');
   const off = (app: App): string => (cfg.apps[app].enabled ? '' : ` · ${t(menu, 'appsOff')}`);
   if (canSelect(menu.host.io, menu.ui)) {
-    const items: SelectItem<App>[] = available.map((app) => ({
-      value: app,
-      label: app,
-      detail: `${names(app)}${off(app)}`,
-    }));
-    for (;;) {
-      const result = await selectMany(menu.host.io, menu.ui, {
-        title: t(menu, 'appsTitle'),
-        items,
-        checked: enabled,
-        hint: t(menu, 'appsHint'),
-      });
-      if (!result.picked) return undefined;
-      if (result.values.length > 0) return result.values;
-      menu.say(t(menu, 'appsPickNone'));
-    }
+    const rows = available.map((app) => ({ value: app, cells: [app, `${names(app)}${off(app)}`] }));
+    return pickMany(menu, () => ({ title: t(menu, 'appsTitle'), rows }), { ticked: enabled, required: t(menu, 'appsPickNone') });
   }
   menu.say(t(menu, 'appsLoggedInHeader'));
   available.forEach((app, index) => {
@@ -67,8 +53,8 @@ async function chooseApps(menu: MenuContext, cfg: Config, logged: Map<App, strin
         ? t(menu, 'appsChooseNumbers')
         : t(menu, 'appsChoosePromptOn', { apps: enabled.join(', ') });
   for (;;) {
-    const answer = await askVisible(question, menu.host.io);
-    if (BACK_CHAR.test(answer.trim())) return undefined;
+    const answer = await askLine(menu, question);
+    if (answer === undefined) return undefined;
     const picked = parseAppSelection(menu, answer, available, enabled);
     if (typeof picked === 'string') menu.say(picked);
     else if (picked.length > 0) return picked;

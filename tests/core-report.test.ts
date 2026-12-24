@@ -212,7 +212,7 @@ describe('summary', () => {
   it('rich tier: status colours and a bold TOTAL line, same text once stripped', () => {
     const { store, entries } = fixture();
     const summary = summarize(buildReport(store, entries, ['telegram', 'whatsapp', 'zalo'], FRESH));
-    const rich = formatSummary(summary, createUi({ isTTY: true, columns: 100, rows: 30 }, { TERM: 'xterm-256color' }));
+    const rich = formatSummary(summary, createUi({ isTTY: true, columns: 100, rows: 30 }, { TERM: 'xterm-256color' }, 'dark'));
     expect(rich).toContain(`${ESC}[1m${ESC}[32m`); // yes header: bold + green
     expect(rich).toContain(`${ESC}[31m`); // invalid column red
     expect(rich).toContain(`${ESC}[1mTOTAL${ESC}[22m`);

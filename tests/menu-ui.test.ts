@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '../src/config.ts';
 import { saveTelegramCredentials } from '../src/config-write.ts';
+import { translator } from '../src/i18n/index.ts';
 import { runMenu, type CommandResult, type MenuHost } from '../src/menu.ts';
 import { TELEGRAM_APPS_URL } from '../src/open-url.ts';
 import { openRecentFiles } from '../src/recent.ts';
@@ -17,7 +18,7 @@ import { screenGrid } from './helpers/screen-grid.ts';
 const ESC = '\u001b';
 const UP = `${ESC}[A`;
 const DOWN = `${ESC}[B`;
-const RICH_ENV = { TERM: 'xterm-256color' };
+const RICH_ENV = { TERM: 'xterm-256color', COLORFGBG: '7;0' };
 const HASH = '0123456789abcdef0123456789abcdef';
 const EN = ['--lang', 'en'];
 const CSV = 'name,phone\nAn,0901234567\n';
@@ -170,12 +171,12 @@ describe('rich main menu (arrow keys on a real terminal)', () => {
     const done = runMenu(host);
     let at = await answer(tty, 'q quit', `${DOWN}${DOWN}\r`);
     at = await until(tty, '› View logged-in accounts', at);
-    at = await until(tty, 'r reset cooldown', at);
+    at = await until(tty, 'Enter log in again', at);
     await tty.send('b');
     at = await until(tty, 'Accounts ready:', at);
     await answer(tty, 'q quit', 'q', at);
     expect(await done).toBe(0);
-    expect(runs).toEqual([['accounts']]);
+    expect(runs).toEqual([]);
     expect(view(tty)).toContain('Goodbye.');
   });
 
@@ -353,7 +354,7 @@ describe('settings', () => {
     const { host } = build(tty.io, { accounts: { telegram: ['a'] }, saveTheme: (theme) => void saved.push(theme) });
     const done = runMenu(host);
     let at = await answer(tty, 'q quit', '7');
-    at = await until(tty, 'Esc, q or b back', at);
+    at = await until(tty, 'Esc or b back', at);
     for (const row of ['Theme: Auto', 'Language: English', 'Remember recent files: on', 'Data folder:', 'Config file:']) {
       expect(view(tty)).toContain(row);
     }
@@ -410,7 +411,7 @@ describe('login screens on a rich terminal', () => {
     const screen = view(tty);
     expect(screen).toContain('1 telegram: logged in: 2 accounts (a, b)');
     expect(screen).toContain('2 whatsapp: not set up');
-    expect(screen).toContain('Esc, q or b back');
+    expect(screen).toContain('Esc or b back');
     await tty.send(ESC);
     await quitFrom(tty, at);
     await done;
@@ -449,7 +450,7 @@ describe('login screens on a rich terminal', () => {
     const done = runMenu(host);
     let at = await answer(tty, 'q quit', '2');
     at = await answer(tty, 'Log in to which app?', '1', at);
-    const offered = await until(tty, 'in your browser now? (y/N; y = yes, n = no): ', at);
+    const offered = await until(tty, 'in your browser now? (y/N; y = yes, n = no · Esc or b back): ', at);
     const beforeFirstQuestion = view(tty).slice(at, offered);
     expect(beforeFirstQuestion).toContain('Log in to Telegram');
     expect(beforeFirstQuestion).toContain('Step 1/3 - Get your free Telegram API keys (one-time)');
@@ -473,7 +474,7 @@ describe('Telegram keys: steps 1 and 2 (text mode on a terminal: the browser off
     expect(screen).not.toContain(HASH);
     expect(screen).not.toContain(HASH.toUpperCase());
   };
-  const OFFER = 'in your browser now? (y/N; y = yes, n = no): ';
+  const OFFER = 'in your browser now? (y/N; y = yes, n = no · Esc or b back): ';
 
   it('prints the address and the form guide, offers to open it (default no), and opens exactly that address only after a yes', async () => {
     const tty = fakeTty({ columns: 110 });
@@ -566,7 +567,7 @@ describe('Telegram keys: steps 1 and 2 (text mode on a terminal: the browser off
     const terminal = scriptedTerminal(['2', '1', 'n', 'tg1', 'b', '0'], true);
     const { host, opened } = build(terminal.io, { env: {} });
     await runMenu(host);
-    expect(terminal.screen().replace(/\s+/g, ' ')).toContain('Open https://my.telegram.org/apps in your browser now? (y/N; y = yes, n = no): ');
+    expect(terminal.screen().replace(/\s+/g, ' ')).toContain('Open https://my.telegram.org/apps in your browser now? (y/N; y = yes, n = no · Esc or b back): ');
     expect(opened).toEqual([]);
     expect(terminal.remaining()).toEqual([]);
   });
@@ -785,13 +786,35 @@ describe('the file step: recent files, preview, app checklist', () => {
     const done = runMenu(host);
     let at = await answer(tty, 'q quit', '1');
     at = await answer(tty, 'Choose the phone list (CSV)', 'c', at);
-    at = await answer(tty, 'Clear the recent files and stop remembering them? (y/N; y = yes, n = no): ', 'y\r', at);
+    at = await answer(tty, 'Clear the recent files and stop remembering them? (y/N; y = yes, n = no · Esc or b back): ', 'y\r', at);
     at = await until(tty, 'Recent files cleared; remembering is now off.', at);
     at = await answer(tty, 'CSV file (b = back): ', 'b\r', at);
     await quitFrom(tty, at);
     await done;
     expect(runs).toEqual([]);
     expect(JSON.parse(readFileSync(join(dir, 'data', 'recent-files.json'), 'utf8'))).toEqual({ enabled: false, files: [] });
+  });
+
+  it('a file dropped on the list is taken as the file, whatever letters its path has; one that is not there is explained', async () => {
+    seed('a.csv');
+    const dropped = join(work, 'clear 1.csv');
+    writeFileSync(dropped, CSV);
+    const tty = fakeTty({ columns: 100 });
+    const { host, runs } = build(tty.io, { accounts: { telegram: ['x'] } });
+    const done = runMenu(host);
+    let at = await answer(tty, 'q quit', '1');
+    at = await answer(tty, 'Choose the phone list (CSV)', `${dropped.replaceAll(' ', '\\ ')} `, at);
+    // The list waits a moment for the rest of a long path.
+    await vi.waitFor(() => expect(view(tty).slice(at)).toContain('clear 1.csv · phone column "phone"'));
+    at = await answer(tty, 'Use this file? (Enter = continue, b = pick another): ', 'b\r', at);
+    at = await answer(tty, 'Choose the phone list (CSV)', '/nowhere/b.csv', at);
+    await vi.waitFor(() => expect(view(tty).slice(at)).toContain('File not found: /nowhere/b.csv'));
+    at = await answer(tty, 'CSV file (b = back): ', ESC, at);
+    await vi.waitFor(() => expect(view(tty).slice(at)).toContain('Accounts ready:'));
+    await quitFrom(tty, at);
+    await done;
+    expect(runs).toEqual([]);
+    expect(view(tty)).not.toContain('stop remembering them?');
   });
 
   it('Esc at the list goes back to the menu without asking for a path', async () => {
@@ -884,7 +907,7 @@ describe('the file step: recent files, preview, app checklist', () => {
     await done;
   });
 
-  it('Enter with nothing ticked asks again instead of starting an empty run', async () => {
+  it('Enter with nothing ticked says so and leaves everything unticked', async () => {
     const csv = join(work, 'customers.csv');
     writeFileSync(csv, CSV);
     const tty = fakeTty({ columns: 100 });
@@ -894,13 +917,12 @@ describe('the file step: recent files, preview, app checklist', () => {
     at = await until(tty, 'Which apps?', at);
     await tty.send(` ${DOWN} \r`); // untick both, then Enter
     at = await until(tty, 'Tick at least one app with the space bar.', at);
-    at = await until(tty, 'Which apps?', at);
-    await tty.send('\r'); // the list is back with everything ticked
+    await tty.send(' \r'); // only the highlighted row is ticked again
     at = await answer(tty, 'Report file (Enter = ', '\r', at);
     await quitFrom(tty, at);
     await done;
     expect(runs).toHaveLength(1);
-    expect(runs[0]?.[4]).toBe('telegram,whatsapp');
+    expect(runs[0]?.[4]).toBe('whatsapp');
   });
 
   it('b at the checklist goes back without running anything', async () => {
@@ -1019,24 +1041,24 @@ describe('accounts view with actions', () => {
     record(host, [{ app: 'telegram', name: 'b', cooldownUntil: NOW + 6 * HOUR }]);
     const done = runMenu(host);
     let at = await answer(tty, 'q quit', '3');
-    at = await until(tty, 'r reset cooldown · l log in again · b back', at);
-    expect(view(tty)).toContain('telegram: a');
-    expect(view(tty)).toContain('telegram: b');
+    at = await until(tty, 'Enter log in again · l add an account · Esc or b back', at);
+    expect(view(tty)).toMatch(/❯ telegram a +0\/200 ✔ ready/);
+    expect(view(tty)).toMatch(/telegram b +0\/200 ◷ resting until/);
     await tty.send(DOWN);
+    at = await until(tty, 'l add an account · r end the rest · Esc or b back', at);
     await tty.send('r');
     at = await until(tty, 'telegram account "b" is resting until', at);
-    at = await until(tty, '(6 h 00 min left): the app asked it to slow down', at);
-    at = await answer(tty, 'Use this account again right away anyway? (y/N; y = yes, n = no): ', '\r', at);
-    at = await until(tty, 'r reset cooldown', at);
-    expect(runs).toEqual([['accounts']]);
+    at = await until(tty, '(6 h left): the app asked it to slow down', at);
+    at = await answer(tty, 'Use this account again right away anyway? (y/N; y = yes, n = no · Esc or b back): ', '\r', at);
+    // The same account is highlighted when the table comes back.
+    at = await until(tty, 'r end the rest', at);
+    expect(runs).toEqual([]);
 
-    await tty.send(DOWN);
     await tty.send('r');
     at = await answer(tty, 'Use this account again right away anyway?', 'y\r', at);
-    // The table is printed again after the reset: the first one still says "resting".
-    await settle(() => runs.length === 3);
-    expect(runs).toEqual([['accounts'], ['account-reset', 'telegram', 'b'], ['accounts']]);
-    at = await until(tty, 'r reset cooldown', at);
+    await settle(() => runs.length === 1);
+    expect(runs).toEqual([['account-reset', 'telegram', 'b']]);
+    at = await until(tty, 'r end the rest', at);
     await tty.send('b');
     await quitFrom(tty, at);
     await done;
@@ -1048,28 +1070,31 @@ describe('accounts view with actions', () => {
     record(host, [{ app: 'zalo', name: 'z', disabledReason: 'USER_DEACTIVATED_BAN' }]);
     const done = runMenu(host);
     let at = await answer(tty, 'q quit', '3');
-    at = await answer(tty, 'r reset cooldown', 'r', at);
+    at = await answer(tty, 'r end the rest', 'r', at);
     at = await until(tty, 'zalo account "z" is disabled: USER_DEACTIVATED_BAN.', at);
-    at = await answer(tty, 'Log in again now? (Y/n; y = yes, n = no): ', '\r', at);
-    await settle(() => runs.length === 2);
-    expect(runs[1]).toEqual(['login', 'zalo', '--account', 'z', ...EN]);
+    // Going back answers nothing: neither the login nor the question behind it.
+    at = await answer(tty, 'Log in again now? (Y/n; y = yes, n = no · Esc or b back): ', 'b\r', at);
+    at = await answer(tty, 'r end the rest', 'r', at);
+    expect(view(tty)).not.toContain('Use this account again right away anyway?');
+    at = await answer(tty, 'Log in again now? (Y/n; y = yes, n = no · Esc or b back): ', '\r', at);
+    await settle(() => runs.length === 1);
+    expect(runs[0]).toEqual(['login', 'zalo', '--account', 'z', ...EN]);
     await quitFrom(tty, at);
     await done;
   });
 
-  it('r on an account in good order has nothing to clear', async () => {
+  it('r is neither offered nor does anything on an account in good order', async () => {
     const tty = fakeTty({ columns: 100 });
     const { host, runs } = build(tty.io, { accounts: { telegram: ['a'] } });
     record(host, []);
     const done = runMenu(host);
     let at = await answer(tty, 'q quit', '3');
-    at = await answer(tty, 'r reset cooldown', 'r', at);
-    at = await until(tty, 'telegram account "a" is neither resting nor disabled', at);
-    at = await until(tty, 'r reset cooldown', at);
+    at = await answer(tty, 'Enter log in again · l add an account · Esc or b back', 'r', at);
     await tty.send('b');
     await quitFrom(tty, at);
     await done;
-    expect(runs).toEqual([['accounts']]);
+    expect(view(tty)).not.toContain('anyway?');
+    expect(runs).toEqual([]);
   });
 
   it('the home screen shows resting and disabled accounts as such, not as ready', async () => {
@@ -1086,7 +1111,7 @@ describe('accounts view with actions', () => {
     await until(tty, 'q quit');
     const screen = view(tty).replaceAll('│ ', '');
     expect(screen).toContain('✔ telegram 1 account (1 resting, 1 disabled)');
-    expect(screen).toContain(`◷ whatsapp resting until ${formatLocalTime(NOW + 2 * HOUR, NOW)}`);
+    expect(screen).toContain(`◷ whatsapp resting until ${formatLocalTime(NOW + 2 * HOUR, translator(), NOW)}`);
     expect(screen).toContain('✖ zalo not usable');
     expect(screen).toContain('✔ line 1 account');
     await tty.send('0');
@@ -1098,10 +1123,10 @@ describe('accounts view with actions', () => {
     const { host, runs } = build(tty.io, { accounts: { zalo: ['z'] } });
     const done = runMenu(host);
     let at = await answer(tty, 'q quit', '3');
-    at = await answer(tty, 'r reset cooldown', '\r', at);
-    at = await answer(tty, 'Log in again anyway? (y/N; y = yes, n = no): ', 'y\r', at);
-    await settle(() => runs.length === 2);
-    expect(runs[1]).toEqual(['login', 'zalo', '--account', 'z', ...EN]);
+    at = await answer(tty, 'Enter log in again', '\r', at);
+    at = await answer(tty, 'Log in again anyway? (y/N; y = yes, n = no · Esc or b back): ', 'y\r', at);
+    await settle(() => runs.length === 1);
+    expect(runs[0]).toEqual(['login', 'zalo', '--account', 'z', ...EN]);
     await quitFrom(tty, at);
     await done;
   });
@@ -1111,10 +1136,10 @@ describe('accounts view with actions', () => {
     const { host, runs } = build(tty.io, { accounts: { zalo: ['z'] } });
     const done = runMenu(host);
     let at = await answer(tty, 'q quit', '3');
-    at = await answer(tty, 'r reset cooldown', 'l', at);
+    at = await answer(tty, 'l add an account', 'l', at);
     at = await answer(tty, 'Account name (Enter = default, b = back): ', 'z2\r', at);
-    await settle(() => runs.length === 2);
-    expect(runs[1]).toEqual(['login', 'zalo', '--account', 'z2', ...EN]);
+    await settle(() => runs.length === 1);
+    expect(runs[0]).toEqual(['login', 'zalo', '--account', 'z2', ...EN]);
     await quitFrom(tty, at);
     await done;
   });

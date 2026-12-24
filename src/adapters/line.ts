@@ -1,10 +1,9 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Writable } from 'node:stream';
-import { createInterface } from 'node:readline/promises';
 import { BaseClient } from '@evex/linejs/base';
 import { FileStorage } from '@evex/linejs/storage';
 import { translator, type Translator } from '../i18n/index.ts';
+import { askHidden, askVisible } from '../prompt.ts';
 import { QrScreen } from '../qr.ts';
 import {
   AccountBanned,
@@ -169,28 +168,12 @@ function loadAuth(ctx: AdapterContext): SavedAuth {
   return { authToken, device };
 }
 
-/** Prompt on the terminal; `hidden` suppresses echo (passwords). */
-async function prompt(question: string, hidden = false): Promise<string> {
+/** Ask one of the login details; `ask` decides whether the answer is shown. */
+async function prompt(ask: (question: string) => Promise<string>, question: string): Promise<string> {
   if (!process.stdin.isTTY) {
     throw new Error(`LINE login needs an interactive terminal (stdin is not a TTY). See ${SETUP_DOC}.`);
   }
-  let muted = false;
-  const output = new Writable({
-    write(chunk, encoding, callback) {
-      if (!muted) process.stdout.write(chunk, encoding);
-      callback();
-    },
-  });
-  const rl = createInterface({ input: process.stdin, output, terminal: true });
-  try {
-    const pending = rl.question(question);
-    muted = hidden;
-    const answer = await pending;
-    if (hidden) process.stdout.write('\n');
-    return answer.trim();
-  } finally {
-    rl.close();
-  }
+  return (await ask(question)).trim();
 }
 
 /**
@@ -365,7 +348,7 @@ export const lineAdapter: Adapter = {
 
     const credentials =
       mode === 'password'
-        ? { email: await prompt(say('lineEmailPrompt')), password: await prompt(say('linePasswordPrompt'), true) }
+        ? { email: await prompt(askVisible, say('lineEmailPrompt')), password: await prompt(askHidden, say('linePasswordPrompt')) }
         : undefined;
 
     let saved = false;

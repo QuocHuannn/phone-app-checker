@@ -2,12 +2,11 @@ import { accessSync, constants, lstatSync, mkdirSync } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
 import type { Config } from '../config.ts';
 import { openRunHistory, readReportRows } from '../history.ts';
-import { askVisible } from '../prompt.ts';
 import { checkReportFolder, checkReportTarget, freeSibling, isPriorReport, ReportTargetError } from '../report.ts';
 import { safeStat } from '../safe-stat.ts';
 import { shown, t, type MenuContext } from './context.ts';
 import { normalizeDroppedPath, type ChosenInput } from './input.ts';
-import { BACK_CHAR, confirm } from './prompts.ts';
+import { askLine, confirm } from './prompts.ts';
 
 /** Default report name: that of the phone list, so two lists in one folder never share a report. */
 const reportNameFor = (csv: string): string => `${basename(csv, extname(csv))}-report.csv`;
@@ -80,8 +79,8 @@ export async function askReportPath(menu: MenuContext, cfg: Config, input: Chose
   const { host, say } = menu;
   let fallback = defaultReportPath(input.path, host.cwd);
   for (;;) {
-    const answer = (await askVisible(t(menu, 'askReportPrompt', { path: shown(fallback) }), host.io)).trim();
-    if (BACK_CHAR.test(answer)) return undefined;
+    const answer = await askLine(menu, t(menu, 'askReportPrompt', { path: shown(fallback) }));
+    if (answer === undefined) return undefined;
     let out = normalizeDroppedPath(answer, host.homeDir, host.cwd) ?? fallback;
     if (safeStat(out)?.isDirectory() === true) out = join(out, reportNameFor(input.path));
     if (!(await reportPathUsable(menu, cfg, input.path, out))) continue;

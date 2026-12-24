@@ -30,7 +30,7 @@ import { openUrl, revealPath } from './open-url.ts';
 import { checkOutcome, rebuildOutcome, type RunOutcome } from './outcome.ts';
 import { validNumbers } from './plan.ts';
 import { ProgressRenderer, type ProgressEvent } from './progress.ts';
-import type { PromptIo } from './prompt.ts';
+import { PromptCancelled, type PromptIo } from './prompt.ts';
 import { createUi, displayWidth, formatLocalTime, PLAIN_ENV, PLAIN_UI, resolveTheme, THEME_MODES, type DrawStream, type ResolvedTheme, type ThemeMode, type Ui, type UiStream } from './ui.ts';
 import { userMessage } from './user-error.ts';
 import {
@@ -647,7 +647,7 @@ export function createProgram(deps: CliDeps = {}): Command {
         deps.services?.notifyCheckEnded({ state, done: total - inconclusive, total }, tr);
         deps.onOutcome?.(checkOutcome(summaries, summary, { state, reports: [report], durationMs: now() - startedAt }));
         const notes = run.banner.filter((line) => line.startsWith('  ')).map((line) => line.slice(2));
-        if (run.resumeAt !== undefined) notes.push(tr('finalResumeAt', { time: formatLocalTime(run.resumeAt, now()) }));
+        if (run.resumeAt !== undefined) notes.push(tr('finalResumeAt', { time: formatLocalTime(run.resumeAt, tr, now()) }));
         announceReport(cfg, {
           path: report,
           inconclusive,
@@ -730,7 +730,7 @@ export function createProgram(deps: CliDeps = {}): Command {
             let status = tr('cliAccountReady');
             if (!withSession.includes(name)) status = tr('cliAccountNoSession');
             else if (state.disabledReason !== null) status = tr('cliAccountDisabled', { reason: terminalSafe(state.disabledReason, 300) });
-            else if (state.cooldownUntil > now()) status = tr('cliAccountCooling', { time: new Date(state.cooldownUntil).toLocaleString('sv-SE') });
+            else if (state.cooldownUntil > now()) status = tr('cliAccountCooling', { time: formatLocalTime(state.cooldownUntil, tr, now()) });
             const took = (ms: number | null) => (ms === null ? '-' : `${(ms / 1000).toFixed(1)}s`);
             lines.push([app, name, status, `${state.usedToday}/${cfg.apps[app].dailyCap}`, `${took(state.avgBatchMs)} / ${took(state.lastBatchMs)}`]);
           }
@@ -819,6 +819,8 @@ async function execute(argv: string[], deps: CliDeps, lang?: Lang): Promise<{ co
     await createProgram(deps).parseAsync(argv, { from: 'node' });
     return { code: process.exitCode === undefined ? 0 : Number(process.exitCode) };
   } catch (error) {
+    // Ctrl+C, Esc or `b` at a question of the command: the person asked for it, so it is not a failure.
+    if (error instanceof PromptCancelled) return { code: 130 };
     // Messages can quote customer-controlled text (a CSV title or record): no escape sequences or bidi controls reach the terminal.
     return { code: 1, error: redactPhones(terminalSafe(userMessage(error, lang ?? 'en'), 4000, true)) };
   }

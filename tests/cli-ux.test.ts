@@ -8,7 +8,7 @@ import { stripAnsi } from '../src/ui.ts';
 
 const NOW = Date.UTC(2026, 9, 8, 5, 0, 0);
 const ESC = '\u001b';
-const RICH_ENV = { TERM: 'xterm-256color' };
+const RICH_ENV = { TERM: 'xterm-256color', COLORFGBG: '7;0' };
 const CSV = ['name,phone', 'An,0901234567', 'Binh,+65 9123 4567', 'Chi,abc', ''].join('\n');
 
 let dir: string;

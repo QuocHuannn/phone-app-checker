@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_APPS, type Config } from '../src/config.ts';
 import type { ProgressEvent } from '../src/progress.ts';
 import { describeRun, isFresh, MAX_BATCH_FAILURES, MAX_CONSECUTIVE_ERRORS, runChecks, type AppRunSummary } from '../src/scheduler.ts';
+import { translator } from '../src/i18n/index.ts';
 import { formatLocalTime } from '../src/ui.ts';
 import { nextLocalMidnight, Store } from '../src/store.ts';
 import {
@@ -798,7 +799,7 @@ describe('attempted vs conclusive vs inconclusive, and the INCOMPLETE banner', (
     });
     const text = banner(summaries);
     expect(text).toContain('cooldown');
-    expect(text).toContain(`Next resume: ${formatLocalTime(NOON + 10_000, NOON)}`);
+    expect(text).toContain(`Next resume: ${formatLocalTime(NOON + 10_000, translator(), NOON)}`);
   });
 
   it('daily cap with --no-wait: daily cap reason, resume at local midnight', async () => {
@@ -814,7 +815,7 @@ describe('attempted vs conclusive vs inconclusive, and the INCOMPLETE banner', (
       resumeAt: nextLocalMidnight(NOON),
     });
     expect(banner(summaries)).toContain('daily cap');
-    expect(banner(summaries)).toContain(`Next resume: ${formatLocalTime(nextLocalMidnight(NOON), NOON)}`);
+    expect(banner(summaries)).toContain(`Next resume: ${formatLocalTime(nextLocalMidnight(NOON), translator(), NOON)}`);
   });
 
   it('unexpected errors are counted and named', async () => {

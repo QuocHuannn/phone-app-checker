@@ -180,9 +180,9 @@ describe('telegram login()', () => {
     fake.startAnswers.length = 0;
     await telegramAdapter.login(ctx());
     expect(fake.startAnswers).toEqual([
-      'phone:visible:Telegram phone number (international format, for example +84901234567): ',
-      'code:hidden:Login code sent by Telegram (not shown while you type): ',
-      'password:hidden:Two-step verification password (not shown while you type): ',
+      'phone:visible:Telegram phone number (international format, for example +84901234567; b = back): ',
+      'code:hidden:Login code sent by Telegram (not shown while you type; b = back): ',
+      'password:hidden:Two-step verification password (not shown while you type; b = back): ',
     ]);
     expect(fake.instances[0]?.destroyed).toBe(true);
     // The success line ("Logged in ...") is printed once by the login command, not by each adapter.
@@ -192,7 +192,7 @@ describe('telegram login()', () => {
   it('asks in the language it was given', async () => {
     fake.startAnswers.length = 0;
     await telegramAdapter.login({ ...ctx(), lang: 'vi' });
-    expect(fake.startAnswers[0]).toBe('phone:visible:Số điện thoại Telegram (dạng quốc tế, ví dụ +84901234567): ');
+    expect(fake.startAnswers[0]).toBe('phone:visible:Số điện thoại Telegram (dạng quốc tế, ví dụ +84901234567; b = quay lại): ');
     expect(logs.join('\n')).not.toContain('đã đăng nhập');
   });
 
@@ -219,7 +219,7 @@ describe('telegram login()', () => {
       fake.qrPassword = true;
       fake.startAnswers.length = 0;
       await telegramAdapter.login(qr());
-      expect(fake.startAnswers).toEqual(['password:hidden:Two-step verification password (not shown while you type): ']);
+      expect(fake.startAnswers).toEqual(['password:hidden:Two-step verification password (not shown while you type; b = back): ']);
     });
 
     it('gives up with a clear message when nobody scans in time', async () => {
@@ -317,7 +317,7 @@ describe('telegram login()', () => {
 
     it('speaks the language of the login', async () => {
       const failure = await refuse(tl.RpcError.fromTl({ errorCode: 420, errorMessage: 'FLOOD_WAIT_30' }), 'vi');
-      expect(failure.message).toBe('Telegram yêu cầu bạn đợi 30 s trước khi thử lại (quá nhiều lần thử). Tài khoản của bạn không có vấn đề gì; hãy thử lại sau.');
+      expect(failure.message).toBe('Telegram yêu cầu bạn đợi 30 giây trước khi thử lại (quá nhiều lần thử). Tài khoản của bạn không có vấn đề gì; hãy thử lại sau.');
     });
 
     it('leaves errors that are not Telegram refusals alone', async () => {

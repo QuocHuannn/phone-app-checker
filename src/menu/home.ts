@@ -1,15 +1,15 @@
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Config } from '../config.ts';
-import { LANGUAGE_LABEL, LANGUAGE_NAMES, translate, type Lang } from '../i18n/index.ts';
+import { LANGUAGE_LABEL, LANGUAGE_NAMES, translate, translator, type Lang } from '../i18n/index.ts';
 import { writePrivateFileAtomic } from '../private-file.ts';
-import { askVisible } from '../prompt.ts';
 import { canSelect, selectMenu, type SelectItem } from '../select.ts';
 import { APPS, terminalSafe, type App } from '../types.ts';
 import { box, formatLocalTime, strip, type BoxLine, type Ui } from '../ui.ts';
 import { errorText, shown, t, type MenuContext } from './context.ts';
 import { loggedInApps, type AccountView } from './data.ts';
 import { go, quit, type Nav } from './nav.ts';
+import { askLine } from './prompts.ts';
 
 const APP_TITLE = 'Phone App Checker';
 
@@ -63,7 +63,7 @@ function statusStrip(ui: Ui, lang: Lang, accounts: readonly AccountView[], now: 
     const more = others.length === 0 ? '' : ` (${others.join(', ')})`;
     if (ready > 0) return `${ui.icons.ready} ${app} ${translate(lang, 'accountsWord', { count: ready })}${more}`;
     if (restingUntil.length === 0) return `${ui.icons.fail} ${app} ${translate(lang, 'dashDisabled')}`;
-    const clock = formatLocalTime(Math.min(...restingUntil), now);
+    const clock = formatLocalTime(Math.min(...restingUntil), translator(lang), now);
     return `${ui.icons.waiting} ${app} ${translate(lang, 'progressRestingUntil', { clock })}${more}`;
   };
   return strip(ui, APPS.map(entry));
@@ -157,10 +157,11 @@ async function readChoice(menu: MenuContext): Promise<string> {
       return result.picked ? result.value : '0';
     }
     showMenuRows(menu);
-    return (await askVisible(t(menu, 'menuPrompt'), host.io)).trim();
+  } else {
+    showMenu(menu);
   }
-  showMenu(menu);
-  return (await askVisible(t(menu, 'menuPrompt'), host.io)).trim();
+  // There is nothing behind the main menu, so going back from it only shows it again.
+  return (await askLine(menu, t(menu, 'menuPrompt'))) ?? '';
 }
 
 /** The main menu: asks until a row is chosen. */

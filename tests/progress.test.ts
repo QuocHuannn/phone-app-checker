@@ -4,7 +4,7 @@ import { DEFAULT_APPS } from '../src/config.ts';
 import type { AppWork } from '../src/estimate.ts';
 import { ProgressRenderer, type AccountProgress, type ProgressEvent } from '../src/progress.ts';
 import type { App, CheckStatus } from '../src/types.ts';
-import { createUi, displayWidth, PLAIN_UI, stripAnsi, type ResolvedTheme } from '../src/ui.ts';
+import { createUi, displayWidth, formatDuration, formatLocalTime, PLAIN_UI, stripAnsi, type ResolvedTheme } from '../src/ui.ts';
 import { screenGrid, type ScreenGrid } from './helpers/screen-grid.ts';
 
 const ESC = '';
@@ -145,7 +145,7 @@ describe('ProgressRenderer on a rich terminal (dashboard)', () => {
     expect(t.grid.text().filter((row) => row !== '')).toEqual([
       '╭─ Checking customers.csv ─────────────────────────────────────────────────────',
       '│ ███████████████░░░░░░░░░░░░░  54%  188 of 348 checks · running for 0 s',
-      '│ Earliest finish 27 Dec 00:19 (in 3 days, slowest: zalo)',
+      '│ Earliest finish 27 Dec 00:19 (in about 3 days, slowest: zalo)',
       '│',
       '│ APP          DONE  YES  NOT FOUND  UNKNOWN  NOW',
       '│ telegram   56/116   21         35        0  ○ next batch in 28 s',
@@ -163,7 +163,7 @@ describe('ProgressRenderer on a rich terminal (dashboard)', () => {
   });
 
   it('gives a pause, a limit set by the app, a rest after an error and the daily cap different words and icons', () => {
-    const t = setup({ mode: 'bar', columns: 90, rows: 24 });
+    const t = setup({ mode: 'bar', columns: 90, rows: 24, theme: 'dark' });
     const until = t.now() + 90 * MINUTE;
     t.renderer.update(
       event('telegram', 40, 40, undefined, [
@@ -187,12 +187,12 @@ describe('ProgressRenderer on a rich terminal (dashboard)', () => {
     t.renderer.finish();
   });
 
-  it('frame and header follow the theme, and a warning on a light one colours only its icon', () => {
+  it('frame and header follow the theme, and a warning on a light one is amber that can be read', () => {
     const limited = event('zalo', 10, 5, undefined, [acct('z', 'cooldown', { waitingUntil: MORNING + HOUR, waitingFor: 'limit' })]);
     const light = setup({ mode: 'bar', theme: 'light' });
     light.renderer.update(limited);
     const raw = light.writes.join('');
-    expect(raw).toContain(`${ESC}[33m⚠${ESC}[39m app limit until 11:43`);
+    expect(raw).toContain(`${ESC}[38;5;94m⚠ app limit until 11:43${ESC}[39m`);
     expect(raw).toContain(`${ESC}[34m│${ESC}[39m`);
     expect(raw).toMatch(/\[34mAPP /);
     expect(raw).not.toContain(`${ESC}[36m`);
@@ -213,10 +213,10 @@ describe('ProgressRenderer on a rich terminal (dashboard)', () => {
       // The first row of a taller frame would have scrolled away.
       expect(t.grid.text()[0], `${columns}x${rows}`).toMatch(/^╭─/);
       for (const done of ['56/116', '116/116', '16/116']) expect(screen).toContain(done);
-      expect(screen).toContain(tr('dashPacing', { left: '28 s' }));
-      expect(screen).toContain(tr('dashPacing', { left: '41 s' }));
+      expect(screen).toContain(tr('dashPacing', { left: formatDuration(28 * SECOND, tr) }));
+      expect(screen).toContain(tr('dashPacing', { left: formatDuration(41 * SECOND, tr) }));
       expect(screen).toContain(tr('dashDone'));
-      expect(screen).toContain('27 Dec 00:19');
+      expect(screen).toContain(formatLocalTime(new Date(2026, 11, 27, 0, 19).getTime(), tr, MORNING));
       expect(screen).toContain('whatsapp 184');
       const hasColumns = screen.includes(tr('dashColNotFound'));
       if (columns === 80) expect(hasColumns).toBe(true);
@@ -309,7 +309,7 @@ describe('ProgressRenderer on a rich terminal (dashboard)', () => {
     t.renderer.update(zalo(9_999, 1));
     t.draw();
     // 0.3.0 divided what was done by the seconds it took and said about 8 hours.
-    expect(t.screen()).toContain('in 333 days');
+    expect(t.screen()).toContain('in about 333 days');
     t.renderer.finish();
   });
 
@@ -443,7 +443,7 @@ describe('ProgressRenderer as lines', () => {
     t.advance(11 * SECOND);
     t.renderer.update(event('whatsapp', 116, 0, undefined, [acct('wa1', 'done', { roomToday: 184, ...counted(98, 18) })]));
     expect(t.lines).toEqual([
-      '10:43 progress 54% 188/348 | telegram 56/116, whatsapp 116/116, zalo 16/116 | running for 11 s | Earliest finish 27 Dec 00:19 (in 3 days, slowest: zalo)',
+      '10:43 progress 54% 188/348 | telegram 56/116, whatsapp 116/116, zalo 16/116 | running for 11 s | Earliest finish 27 Dec 00:19 (in about 3 days, slowest: zalo)',
       '  telegram 56/116 | yes 21 · not found 35 · unknown 0 | [ ] next batch in 17 s',
       '    tg1 46 | yes 18 · not found 28 · unknown 0 | [ ] next batch in 17 s',
       '    tg2 10 | yes 3 · not found 7 · unknown 0 | [!] app limit until 25 Dec 16:43',

@@ -16,31 +16,58 @@ export class PromptCancelled extends Error {
   }
 }
 
-/** Ask a question whose answer may be shown on screen (e.g. the account's own phone number). */
+/**
+ * The person wants to go back: Esc, or `b` as the whole answer. These two mean the same at every prompt and in every
+ * list, so no caller has to look for them. A command that does not handle it ends like one that was cancelled.
+ */
+export class PromptBack extends PromptCancelled {
+  constructor() {
+    super();
+    this.name = 'PromptBack';
+  }
+}
+
+const BACK_ANSWER = /^\s*b\s*$/i;
+
+/** How long to wait for the rest of an arrow key's bytes before a lone ESC counts as the Esc key. */
+const ESC_WAIT_MS = 50;
+
+/** Ask a question whose answer may be shown on screen (e.g. the account's own phone number). Rejects with {@link PromptBack} on Esc or a lone `b`. */
 export function askVisible(question: string, io: PromptIo = defaultIo()): Promise<string> {
   const { promise, resolve, reject } = Promise.withResolvers<string>();
-  const rl = createInterface({ input: io.input, output: io.output, terminal: io.input.isTTY === true });
-  let answered = false;
-  rl.once('SIGINT', () => {
+  const { input, output } = io;
+  const rl = createInterface({ input, output, terminal: input.isTTY === true, escapeCodeTimeout: ESC_WAIT_MS });
+  let ended = false;
+  const finish = (outcome: { value: string } | { error: Error }): void => {
+    if (ended) return;
+    ended = true;
+    input.off('keypress', onKeypress);
     rl.close();
-    reject(new PromptCancelled());
-  });
-  rl.once('close', () => {
-    if (!answered) reject(new PromptCancelled());
-  });
-  rl.question(question, (answer) => {
-    answered = true;
-    rl.close();
-    resolve(answer);
-  });
+    if ('error' in outcome) reject(outcome.error);
+    else resolve(outcome.value);
+  };
+  // readline reports key presses only while it drives a terminal; a piped answer can still be a lone `b`.
+  const onKeypress = (_text: string | undefined, key: { name?: string }): void => {
+    if (key.name !== 'escape') return;
+    output.write('\n');
+    finish({ error: new PromptBack() });
+  };
+  input.on('keypress', onKeypress);
+  rl.once('SIGINT', () => finish({ error: new PromptCancelled() }));
+  rl.once('close', () => finish({ error: new PromptCancelled() }));
+  rl.question(question, (answer) => finish(BACK_ANSWER.test(answer) ? { error: new PromptBack() } : { value: answer }));
   return promise;
 }
+
+/** What a terminal sends besides text: arrow and function keys, and the marks around a paste. */
+export const KEY_SEQUENCES = /\u001b\[[0-?]*[ -/]*[@-~]|\u001bO./g;
 
 /**
  * Ask for a secret (login code, two-step password) without echoing it. On a terminal the input is
  * read in raw mode and nothing but the prompt is written (or, with `options.mask`, one mask character per
  * typed character, so a paste visibly arrived without showing it); the terminal is restored on success,
  * Ctrl-C/Ctrl-D, stream errors and early end of input. Non-terminal input is read as one line.
+ * Rejects with {@link PromptBack} on Esc or a lone `b`.
  */
 export function askHidden(question: string, io: PromptIo = defaultIo(), options: { mask?: string } = {}): Promise<string> {
   const { input, output } = io;
@@ -72,8 +99,10 @@ export function askHidden(question: string, io: PromptIo = defaultIo(), options:
   const onError = (error: Error): void => finish({ error });
   const onEnd = (): void => finish({ error: new PromptCancelled() });
   const onData = (chunk: Buffer | string): void => {
-    for (const char of chunk.toString('utf8')) {
-      if (char === '\r' || char === '\n') return finish({ value: secret });
+    const text = chunk.toString('utf8').replace(KEY_SEQUENCES, '');
+    if (text === '\u001b') return finish({ error: new PromptBack() });
+    for (const char of text) {
+      if (char === '\r' || char === '\n') return finish(BACK_ANSWER.test(secret) ? { error: new PromptBack() } : { value: secret });
       if (char === '\u0003' || char === '\u0004') return finish({ error: new PromptCancelled() });
       if (char === '\u007f' || char === '\b') {
         if (secret.length > 0 && options.mask !== undefined) output.write('\b \b');

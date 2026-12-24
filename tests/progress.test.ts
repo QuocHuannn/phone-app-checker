@@ -324,6 +324,34 @@ describe('ProgressRenderer on a rich terminal (dashboard)', () => {
     expect(t.writes.length).toBe(count);
   });
 
+  it('never draws after finish(): the summary of an interrupted run stays on screen under the last log lines', () => {
+    const t = setup({ mode: 'bar', columns: 80, rows: 24 });
+    const print = (text: string) => t.grid.feed(`${text}\n`);
+    const say = t.renderer.wrapLog(print);
+    t.renderer.update(event('telegram', 40, 20, undefined, [acct('a', 'working', { counts: { ...ALL_STATUSES, yes: 20 } })]));
+    say('Interrupt received: finishing the current batch');
+    t.draw();
+    expect(t.screen()).toContain('of 40 checks');
+
+    // What `check` prints at the end of a run: messages through the wrapped log, the summary straight to the screen.
+    t.renderer.finish();
+    say('telegram: needed 40, attempted 20 (interrupted)');
+    print('app        yes  not_found  unknown');
+    print('telegram    12          8       20');
+    print('Report written to report.csv');
+    say('INCOMPLETE: 20 of 40 checks have no answer');
+    t.renderer.update(event('telegram', 40, 20));
+    t.advance(5000);
+    expect(t.grid.text().filter((row) => row !== '')).toEqual([
+      'Interrupt received: finishing the current batch',
+      'telegram: needed 40, attempted 20 (interrupted)',
+      'app        yes  not_found  unknown',
+      'telegram    12          8       20',
+      'Report written to report.csv',
+      'INCOMPLETE: 20 of 40 checks have no answer',
+    ]);
+  });
+
   it('draws nothing while there is nothing to check', () => {
     const t = setup({ mode: 'bar' });
     t.renderer.update(event('zalo', 0, 0));

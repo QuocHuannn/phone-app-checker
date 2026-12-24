@@ -1,4 +1,4 @@
-import { chmodSync, closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync } from 'node:fs';
+import { chmodSync, closeSync, constants, fchmodSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { assertSafeAppRoot } from './paths.ts';
@@ -7,6 +7,11 @@ import type { App, CheckStatus } from './types.ts';
 export interface StoredResult {
   status: CheckStatus;
   checkedAt: number;
+  /**
+   * Set when an upgrade found the answer untrustworthy: it is never fresh, whatever its age, so the number is
+   * asked again, and until then it still shows as an old (stale) answer. Absent on every other result.
+   */
+  needsRecheck?: true;
 }
 
 export interface AccountState {
@@ -19,7 +24,7 @@ export interface AccountState {
   /** Local calendar day (YYYY-MM-DD) that usedToday refers to. */
   day: string;
   usedToday: number;
-  /** Epoch ms before which the next batch must not start (minIntervalMs + jitter). */
+  /** Epoch ms before which the next batch must not start: minIntervalMs after a lookup starts, minIntervalMs + jitter after it ends. */
   nextAllowedAt: number;
   /** Wall time of the most recent completed batch, null until one finishes. */
   lastBatchMs: number | null;
@@ -29,7 +34,9 @@ export interface AccountState {
   batchesDone: number;
 }
 
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 export function localDay(ms: number): string {
   const d = new Date(ms);
@@ -41,6 +48,39 @@ export function localDay(ms: number): string {
 export function nextLocalMidnight(ms: number): number {
   const d = new Date(ms);
   return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
+}
+
+/**
+ * `state` as of `now`. Usage starts over only when the local day moves forward: after a flight west, or with the
+ * clock set back, the day looks earlier but the numbers already sent still count. A day further ahead than any
+ * time zone change explains (two days) was written by a wrong clock: its usage is moved to today, because the
+ * account would otherwise stay at its cap until that day really comes.
+ */
+export function refreshDay(state: AccountState, now: number): AccountState {
+  const today = localDay(now);
+  if (state.day === today) return state;
+  if (state.day < today) return { ...state, day: today, usedToday: 0 };
+  return state.day > localDay(now + 2 * DAY_MS) ? { ...state, day: today } : state;
+}
+
+/** Epoch ms at which the account's current usage stops counting: the first local midnight that starts a later day. */
+export function usageResetAt(state: AccountState, now: number): number {
+  const { day } = refreshDay(state, now);
+  let at = nextLocalMidnight(now);
+  while (localDay(at) <= day) at = nextLocalMidnight(at);
+  return at;
+}
+
+interface ResultRow {
+  status: CheckStatus;
+  checked_at: number;
+  needs_recheck: number;
+}
+
+function toResult(row: ResultRow): StoredResult {
+  const result: StoredResult = { status: row.status, checkedAt: row.checked_at };
+  if (row.needs_recheck !== 0) result.needsRecheck = true;
+  return result;
 }
 
 interface AccountRow {
@@ -74,11 +114,12 @@ function toState(row: AccountRow): AccountState {
 /** Open flag that refuses to follow a symlink in the last path component (POSIX only). */
 const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
 
+const linkError = (path: string): Error =>
+  new Error(`${path} is a symbolic link or not a directory; refusing to use it. Point dataDir at a real directory.`);
+
 function describeOpenError(path: string, error: unknown): Error {
   const code = (error as NodeJS.ErrnoException).code;
-  if (code === 'ELOOP' || code === 'ENOTDIR') {
-    return new Error(`${path} is a symbolic link or not a directory; refusing to use it. Point dataDir at a real directory.`);
-  }
+  if (code === 'ELOOP' || code === 'ENOTDIR') return linkError(path);
   return error instanceof Error ? error : new Error(String(error));
 }
 
@@ -126,35 +167,74 @@ export function ensureDataDirectory(dir: string): void {
 /**
  * Make `path` a private (0600), owned regular file: created exclusively before SQLite touches it,
  * repaired when it already exists. Never follows a symlink. `create: false` leaves absent files alone.
+ *
+ * An existing file is looked at and repaired by path, never opened: closing any descriptor of a file drops
+ * every POSIX lock this process holds on it, SQLite's included. Another process would then take the database
+ * for unused, and reset its WAL index or delete its WAL under a run that is still writing. (Checking by path is
+ * safe because only this user can change anything in the data directory.)
  */
 function ensurePrivateFile(path: string, create: boolean): void {
-  let fd: number;
-  try {
-    fd = openSync(path, constants.O_RDONLY | NOFOLLOW);
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === 'ENOENT') {
-      if (!create) return;
-      try {
-        closeSync(openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | NOFOLLOW, 0o600));
-      } catch (createError) {
-        throw describeOpenError(path, createError);
-      }
-      return;
+  const stat = lstatSync(path, { throwIfNoEntry: false });
+  if (stat === undefined) {
+    if (!create) return;
+    try {
+      closeSync(openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | NOFOLLOW, 0o600));
+    } catch (error) {
+      throw describeOpenError(path, error);
     }
-    throw describeOpenError(path, error);
+    return;
   }
-  try {
-    const stat = fstatSync(fd);
-    if (!stat.isFile()) throw new Error(`${path} is not a regular file`);
-    assertOwnedByUs(path, stat.uid);
-    if ((stat.mode & 0o777) !== 0o600) fchmodSync(fd, 0o600);
-  } finally {
-    closeSync(fd);
-  }
+  if (stat.isSymbolicLink()) throw linkError(path);
+  if (!stat.isFile()) throw new Error(`${path} is not a regular file`);
+  assertOwnedByUs(path, stat.uid);
+  if ((stat.mode & 0o777) !== 0o600) chmodSync(path, 0o600);
 }
 
 const SIDECAR_SUFFIXES = ['-wal', '-shm', '-journal'] as const;
+
+/** Backups one database can accumulate; past that, the names belong to something else. */
+const MAX_BACKUPS = 99;
+
+/** Create the first free `<path>.v<version>.bak` (`.v3-2.bak`, ...), mode 0600, empty. Never follows or reuses an existing file. */
+function createBackupFile(path: string, version: number): string {
+  for (let suffix = 1; suffix <= MAX_BACKUPS; suffix += 1) {
+    const backup = suffix === 1 ? `${path}.v${version}.bak` : `${path}.v${version}-${suffix}.bak`;
+    try {
+      closeSync(openSync(backup, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | NOFOLLOW, 0o600));
+      return backup;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
+  }
+  throw new Error(`${MAX_BACKUPS} backups of ${path} already exist; remove some before it can be upgraded`);
+}
+
+/**
+ * Copy the last committed state of the database (its WAL included) into a backup next to it. The caller holds
+ * the write lock, so nothing can change in between; the copy is read over a second connection because SQLite
+ * refuses VACUUM inside a transaction. On any error the unfinished copy is removed and the upgrade must not run.
+ */
+function backupDatabase(path: string, version: number): void {
+  const backup = createBackupFile(path, version);
+  try {
+    const source = new DatabaseSync(path, { readOnly: true });
+    try {
+      source.prepare('VACUUM INTO ?').run(backup);
+    } finally {
+      source.close();
+    }
+    // SQLite does not flush the copy itself, and the upgrade right after it is flushed.
+    const fd = openSync(backup, constants.O_RDWR | NOFOLLOW);
+    try {
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+  } catch (error) {
+    unlinkSync(backup);
+    throw error;
+  }
+}
 
 export class Store {
   readonly db: DatabaseSync;
@@ -178,7 +258,7 @@ export class Store {
       // header, which a database from a newer version must not see.
       this.assertSupportedVersion();
       this.db.exec('PRAGMA journal_mode = WAL');
-      this.migrate();
+      this.migrate(path);
     } catch (error) {
       // Do not leave a handle (and its file locks) behind when the file is unusable.
       this.db.close();
@@ -204,7 +284,6 @@ export class Store {
     }
     try {
       for (const suffix of SIDECAR_SUFFIXES) ensurePrivateFile(path + suffix, false);
-      chmodSync(path, 0o600);
     } catch (error) {
       store.close();
       throw error;
@@ -217,25 +296,32 @@ export class Store {
     return row?.user_version ?? 0;
   }
 
-  private assertSupportedVersion(): void {
+  private assertSupportedVersion(): number {
     const version = this.schemaVersion();
     if (version > SCHEMA_VERSION) {
       throw new Error(`Database was written by a newer version (schema ${version}, supported ${SCHEMA_VERSION})`);
     }
+    return version;
   }
 
   /**
-   * Version ladder: bumping `SCHEMA_VERSION` means adding one `version < N` block here — one
-   * transaction each, never an ad-hoc ALTER elsewhere — and each block stamps its own number.
+   * Version ladder: bumping `SCHEMA_VERSION` means adding one `version < N` block here, never an
+   * ad-hoc ALTER elsewhere; each block stamps its own number. The whole climb is one transaction, and
+   * an existing database is copied to `<path>.v<version>.bak` first.
    * Step 1 creates the tables the first release shipped; step 2 adds `failed_checks`, the table
    * a v1 database (which already has results + accounts) gained; step 3 adds per-account batch
-   * latency columns (phase 5's dispatcher measures them).
+   * latency columns; step 4 adds `needs_recheck` and sets it for every WhatsApp `not_found`, because
+   * versions up to 0.3.0 also stored that when WhatsApp gave no answer at all, and `unanswered_at`.
    */
-  private migrate(): void {
-    const version = this.schemaVersion();
-    if (version === SCHEMA_VERSION) return;
-    if (version < 1) {
-      this.transaction(() => {
+  private migrate(path: string): void {
+    // Looked at first without the lock: opening an up-to-date database must not wait for a running check.
+    if (this.schemaVersion() === SCHEMA_VERSION) return;
+    this.transaction(() => {
+      // Read again under the write lock: another process may have upgraded the file in the meantime.
+      const version = this.assertSupportedVersion();
+      if (version === SCHEMA_VERSION) return;
+      if (version > 0) backupDatabase(path, version);
+      if (version < 1) {
         this.db.exec(`
           CREATE TABLE IF NOT EXISTS results (
             e164 TEXT NOT NULL,
@@ -256,10 +342,8 @@ export class Store {
           );
           PRAGMA user_version = 1;
         `);
-      });
-    }
-    if (version < 2) {
-      this.transaction(() => {
+      }
+      if (version < 2) {
         this.db.exec(`
           CREATE TABLE IF NOT EXISTS failed_checks (
             e164 TEXT NOT NULL,
@@ -270,18 +354,24 @@ export class Store {
           );
           PRAGMA user_version = 2;
         `);
-      });
-    }
-    if (version < 3) {
-      this.transaction(() => {
+      }
+      if (version < 3) {
         this.db.exec(`
           ALTER TABLE accounts ADD COLUMN last_batch_ms REAL;
           ALTER TABLE accounts ADD COLUMN avg_batch_ms REAL;
           ALTER TABLE accounts ADD COLUMN batches_done INTEGER NOT NULL DEFAULT 0;
           PRAGMA user_version = 3;
         `);
-      });
-    }
+      }
+      if (version < 4) {
+        this.db.exec(`
+          ALTER TABLE results ADD COLUMN needs_recheck INTEGER NOT NULL DEFAULT 0;
+          ALTER TABLE results ADD COLUMN unanswered_at INTEGER;
+          UPDATE results SET needs_recheck = 1 WHERE app = 'whatsapp' AND status = 'not_found';
+          PRAGMA user_version = 4;
+        `);
+      }
+    });
   }
 
   /** Run `fn` atomically. Re-entrant: nested calls join the outer transaction. */
@@ -305,35 +395,48 @@ export class Store {
 
   /** Every stored result of one app, keyed by E.164. */
   allResults(app: App): Map<string, StoredResult> {
-    const rows = this.stmt('SELECT e164, status, checked_at FROM results WHERE app = ?').all(app) as unknown as {
+    const rows = this.stmt('SELECT e164, status, checked_at, needs_recheck FROM results WHERE app = ?').all(app) as unknown as (ResultRow & {
       e164: string;
-      status: CheckStatus;
-      checked_at: number;
-    }[];
+    })[];
     const map = new Map<string, StoredResult>();
-    for (const row of rows) map.set(row.e164, { status: row.status, checkedAt: row.checked_at });
+    for (const row of rows) map.set(row.e164, toResult(row));
     return map;
   }
 
   getResult(e164: string, app: App): StoredResult | undefined {
-    const row = this.stmt('SELECT status, checked_at FROM results WHERE e164 = ? AND app = ?').get(e164, app) as unknown as
-      | { status: CheckStatus; checked_at: number }
+    const row = this.stmt('SELECT status, checked_at, needs_recheck FROM results WHERE e164 = ? AND app = ?').get(e164, app) as unknown as
+      | ResultRow
       | undefined;
-    return row ? { status: row.status, checkedAt: row.checked_at } : undefined;
+    return row ? toResult(row) : undefined;
   }
 
-  /** Upsert a batch of results in one transaction. */
+  /**
+   * When a kept yes/not_found was last asked again and came back `unknown`, by E.164; only numbers for which
+   * that happened since their answer. The answer's own `checkedAt` does not move then, so without this an old
+   * answer that cannot be refreshed would always look like the number tried longest ago.
+   */
+  unansweredSince(app: App): Map<string, number> {
+    const rows = this.stmt('SELECT e164, unanswered_at FROM results WHERE app = ? AND unanswered_at IS NOT NULL').all(app) as unknown as {
+      e164: string;
+      unanswered_at: number;
+    }[];
+    return new Map(rows.map((row) => [row.e164, row.unanswered_at]));
+  }
+
+  /** Upsert a batch of results in one transaction. An `unknown` leaves an earlier yes/not_found (and its re-check mark) alone. */
   saveResults(app: App, results: Map<string, CheckStatus>, checkedAt: number): void {
     if (results.size === 0) return;
     const stmt = this.stmt(
       `INSERT INTO results (e164, app, status, checked_at) VALUES (?, ?, ?, ?)
-       ON CONFLICT (e164, app) DO UPDATE SET status = excluded.status, checked_at = excluded.checked_at
+       ON CONFLICT (e164, app) DO UPDATE SET status = excluded.status, checked_at = excluded.checked_at, needs_recheck = 0, unanswered_at = NULL
        WHERE excluded.status <> 'unknown' OR results.status = 'unknown'`,
     );
+    const kept = this.stmt('UPDATE results SET unanswered_at = ? WHERE e164 = ? AND app = ?');
     const answered = this.stmt('DELETE FROM failed_checks WHERE e164 = ? AND app = ?');
     this.transaction(() => {
       for (const [e164, status] of results) {
-        stmt.run(e164, app, status, checkedAt);
+        // No row changed: an earlier yes/not_found stays, and only the attempt is noted.
+        if (Number(stmt.run(e164, app, status, checkedAt).changes) === 0) kept.run(checkedAt, e164, app);
         // Any answer, even `unknown`, proves the number itself does not break the check.
         answered.run(e164, app);
       }

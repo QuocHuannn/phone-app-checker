@@ -168,10 +168,18 @@ export class ProgressRenderer {
     }
   }
 
-  /** `log` that keeps the dashboard intact: the frame is erased, the message written, the frame drawn again. Other modes: `log` itself. */
+  /**
+   * `log` that keeps the dashboard intact: the frame is erased, the message written, the frame drawn again.
+   * Other modes, and every message after `finish()`: `log` itself. A frame drawn then would stay on screen and
+   * the next message would erase as many rows of whatever was printed below it (the run's summary).
+   */
   wrapLog(log: (message: string) => void): (message: string) => void {
     if (this.options.mode !== 'bar') return log;
     return (message) => {
+      if (this.finished) {
+        log(message);
+        return;
+      }
       this.erase();
       log(message);
       this.draw();

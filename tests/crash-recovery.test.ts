@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { LOCK_FILE, RECLAIM_FILE } from '../src/lock.ts';
-import { Store } from '../src/store.ts';
+import { Store, type AccountState } from '../src/store.ts';
 import { APPS, type App } from '../src/types.ts';
 import { Prng } from './helpers/prng.ts';
 import { COLS, REPORT_HEADER } from './helpers/report-rows.ts';
@@ -44,7 +44,7 @@ interface Workspace {
   numbers: string[];
 }
 
-function workspace(count: number, seed = 1): Workspace {
+function workspace(count: number, seed = 1, minIntervalMs = 0): Workspace {
   const dir = mkdtempSync(join(tmpdir(), 'checker-crash-'));
   dirs.push(dir);
   const prng = new Prng(seed);
@@ -53,7 +53,7 @@ function workspace(count: number, seed = 1): Workspace {
   const csv = join(dir, 'customers.csv');
   writeFileSync(csv, ['name,phone', ...[...numbers].map((n, i) => `Khách ${i},${n}`), ''].join('\n'));
   const dataDir = join(dir, 'data');
-  const pacing = { enabled: true, batchSize: 5, dailyCap: 100_000, minIntervalMs: 0, jitterMs: 0 };
+  const pacing = { enabled: true, batchSize: 5, dailyCap: 100_000, minIntervalMs, jitterMs: 0 };
   const config = join(dir, 'config.json');
   writeFileSync(
     config,
@@ -135,6 +135,16 @@ function committed(ws: Workspace): Record<App, Map<string, string>> {
       out[app] = new Map([...store.allResults(app)].map(([e164, result]) => [e164, result.status]));
     }
     return out;
+  } finally {
+    store.close();
+  }
+}
+
+/** The stored state of every account under test. */
+function accountStates(ws: Workspace): AccountState[] {
+  const store = Store.open(ws.dataDir);
+  try {
+    return APPS_UNDER_TEST.map((app) => store.getAccount(app, 'a'));
   } finally {
     store.close();
   }
@@ -245,6 +255,26 @@ describe('real process: SIGKILL at random points, then rerun', () => {
   }, 180_000);
 });
 
+describe('real process: killed inside a lookup', () => {
+  it('the numbers already sent stay charged and the account stays paced', async () => {
+    const minIntervalMs = 3_600_000;
+    const ws = workspace(30, 1, minIntervalMs);
+    const startedAt = Date.now();
+    // Every app is inside its first lookup when the process dies, so nothing was committed.
+    const running = start(ws, checkArgs(ws, join(ws.dir, 'report.csv')), { CRASH_HOLD_FILE: join(ws.dir, 'never') });
+    expect(await running.waitForCall(APPS_UNDER_TEST.length)).toBe(true);
+    running.child.kill('SIGKILL');
+    expect((await running.exited).signal).toBe('SIGKILL');
+
+    const stored = committed(ws);
+    for (const state of accountStates(ws)) {
+      expect(stored[state.app].size).toBe(0);
+      expect(state.usedToday, state.app).toBe(5);
+      expect(state.nextAllowedAt, state.app).toBeGreaterThanOrEqual(startedAt + minIntervalMs);
+    }
+  }, 60_000);
+});
+
 describe('real process: locking', () => {
   it('a second check on the same data directory is refused while the first runs, and the first finishes undisturbed', async () => {
     const ws = workspace(120);
@@ -319,7 +349,8 @@ describe('real process: signals', () => {
     const ws = workspace(150);
     const out = join(ws.dir, 'report.csv');
     const hold = join(ws.dir, 'release');
-    const running = start(ws, checkArgs(ws, out), { CRASH_HOLD_FILE: hold, CRASH_HOLD_AFTER: '3' });
+    const log = join(ws.dir, 'sent.log');
+    const running = start(ws, checkArgs(ws, out), { CRASH_HOLD_FILE: hold, CRASH_HOLD_AFTER: '3', CRASH_SENT_LOG: log });
     expect(await running.waitForCall(3)).toBe(true);
     running.child.kill('SIGINT');
     await untilStderr(running, 'Interrupt received'); // the first interrupt was handled: a second one now means "quit"
@@ -328,6 +359,10 @@ describe('real process: signals', () => {
     expect(exit.code).toBe(130);
     expect(existsSync(join(ws.dataDir, LOCK_FILE))).toBe(false);
     committed(ws);
+    // Every number a platform received is charged, the unanswered ones included.
+    for (const state of accountStates(ws)) {
+      expect(state.usedToday, state.app).toBe(sentLines(log).filter((line) => line.startsWith(`${state.app} `)).length);
+    }
   }, 60_000);
 });
 

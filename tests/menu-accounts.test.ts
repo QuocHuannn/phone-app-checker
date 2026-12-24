@@ -710,4 +710,18 @@ describe('the login wizard in a window', () => {
     expect(piped.screen).not.toContain('To stop this login');
     expect(piped.given[0]?.stop).toBeUndefined();
   });
+
+  it('Ctrl+C leaves the login from the moment the screen names it, before the login itself is loaded', async () => {
+    const listeners = process.listenerCount('SIGINT');
+    let isStopped: boolean | undefined;
+    await walk(go('login', { app: 'viber' }), [''], {
+      login: async ({ stop }) => {
+        process.emit('SIGINT');
+        isStopped = stop?.signal.aborted;
+        return { code: 130 };
+      },
+    }, true);
+    expect(isStopped).toBe(true);
+    expect(process.listenerCount('SIGINT')).toBe(listeners);
+  });
 });

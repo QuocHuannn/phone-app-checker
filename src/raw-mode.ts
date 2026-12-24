@@ -1,3 +1,6 @@
+import { isatty } from 'node:tty';
+import { IS_WINDOWS } from './platform.ts';
+
 /** The part of a terminal's input that matters here; `process.stdin` is one. */
 export interface RawInput {
   isRaw?: boolean;
@@ -22,4 +25,9 @@ export function leaveRawModeLate(input: RawInput, proc: { once(event: 'exit', li
   };
   // Nothing that waits runs any more then, and the console would stay raw for the shell.
   proc.once('exit', () => input.isRaw === true && set(false));
+}
+
+/** Get the console of this process ready for questions and screens. Call once, before the first of them. */
+export function prepareConsole(): void {
+  if (IS_WINDOWS && isatty(0)) leaveRawModeLate(process.stdin);
 }

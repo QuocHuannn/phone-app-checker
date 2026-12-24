@@ -3,7 +3,6 @@ import { closeSync, constants, existsSync, openSync, readdirSync, unlinkSync, wr
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
-import { isatty } from 'node:tty';
 import { Command, InvalidArgumentError, Option } from 'commander';
 import { loadAdapter as defaultLoadAdapter } from './adapters/index.ts';
 import { clearDiscardedLogins, discardLogin, finishAccountRemovals, LISTS_DEVICES } from './accounts.ts';
@@ -38,10 +37,10 @@ import { notifyCheckEnded, watchDisabledAccounts, type CheckOutcome } from './no
 import { canOpenFiles, openFile, openUrl, revealPath } from './open-url.ts';
 import { checkOutcome, rebuildOutcome, type RunOutcome } from './outcome.ts';
 import { planRun, storedWithoutConsent, withEmptyStore } from './plan.ts';
-import { IS_WINDOWS, limitAfterWindowClosed } from './platform.ts';
+import { limitAfterWindowClosed } from './platform.ts';
 import { ProgressRenderer, type ProgressEvent } from './progress.ts';
 import { PromptCancelled, type PromptIo } from './prompt.ts';
-import { leaveRawModeLate } from './raw-mode.ts';
+import { prepareConsole } from './raw-mode.ts';
 import { isOpenInSpreadsheet } from './replace-file.ts';
 import { checkWorkbookSize, writeResultWorkbook } from './result-workbook.ts';
 import { createUi, displayWidth, formatLocalTime, PLAIN_ENV, PLAIN_UI, resolveTheme, THEME_MODES, type DrawStream, type ResolvedTheme, type ThemeMode, type Ui, type UiStream } from './ui.ts';
@@ -1229,7 +1228,7 @@ function menuArguments(args: string[]): { langFlag?: string; themeFlag?: ThemeMo
 
 /** Run the CLI; resolves with the process exit code. No arguments (or only `--lang <code>`) on a terminal opens the menu. */
 export async function main(argv: string[], deps: CliDeps = {}): Promise<number> {
-  if (IS_WINDOWS && deps.terminal === undefined && isatty(0)) leaveRawModeLate(process.stdin);
+  if (deps.terminal === undefined) prepareConsole();
   const terminal = deps.terminal ?? { input: process.stdin, output: process.stdout };
   const env = deps.env ?? process.env;
   if (argv.slice(2).includes('--plain')) env[PLAIN_ENV] = '1';

@@ -153,30 +153,34 @@ jobs:
         run: |
           macos="dist/phone-app-checker-${VERSION}-macos-arm64.tar.gz"
           windows="dist/phone-app-checker-${VERSION}-windows-x64.zip"
-          checksums="$RUNNER_TEMP/checksums.txt"
+          files=("$macos" "$macos.sha256" "$windows" "$windows.sha256")
+          block="$RUNNER_TEMP/checksum-block.md"
           notes="$RUNNER_TEMP/notes.md"
           {
-            cat .github/release-template.md
-            printf '## What is in %s\n\n' "$TAG"
-            cat dist/changelog-section.md
-            printf '\n<!-- checksums -->\n### SHA-256\n\n```\n'
-            cat "$checksums"
+            printf '<!-- checksums -->\n### SHA-256\n\n```\n'
+            cat "$RUNNER_TEMP/checksums.txt"
             printf '```\n'
-          } > "$notes"
+          } > "$block"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --verify-tag --title "phone-app-checker ${VERSION}" --notes-file "$notes"
+            {
+              cat .github/release-template.md
+              printf '## What is in %s\n\n' "$TAG"
+              cat dist/changelog-section.md
+              printf '\n'
+              cat "$block"
+            } > "$notes"
+            # With the files: gh uploads them to a draft and publishes that only when all of them are there.
+            gh release create "$TAG" "${files[@]}" --verify-tag --title "phone-app-checker ${VERSION}" --notes-file "$notes"
+            exit 0
           fi
-          gh release upload "$TAG" "$macos" "$macos.sha256" "$windows" "$windows.sha256" --clobber
-          body="$(gh release view "$TAG" --json body --jq .body)"
-          case "$body" in
-            *"<!-- checksums -->"*) ;;
-            *)
-              # A release that existed before this run keeps its text; only the checksum block is appended.
-              {
-                printf '%s\n\n<!-- checksums -->\n### SHA-256\n\n```\n' "$body"
-                cat "$checksums"
-                printf '```\n'
-              } > "$RUNNER_TEMP/notes-existing.md"
-              gh release edit "$TAG" --notes-file "$RUNNER_TEMP/notes-existing.md"
-              ;;
-          esac
+          # A release that existed before this run keeps its text, but the checksums are always those of the files beside it.
+          gh release upload "$TAG" "${files[@]}" --clobber
+          gh release view "$TAG" --json body --jq .body | tr -d '\r' | awk '
+            /^<!-- checksums -->$/ { skip = 1; fences = 0; next }
+            skip { if (/^```$/ && ++fences == 2) skip = 0; next }
+            { print }' > "$notes"
+          {
+            printf '\n'
+            cat "$block"
+          } >> "$notes"
+          gh release edit "$TAG" --notes-file "$notes"

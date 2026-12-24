@@ -109,7 +109,7 @@ export function registerTrial(program: Command, context: CommandContext): void {
               line: log,
               now,
               tr,
-              title: tr('dashTitle', { file: basename(file), numbers: numbers.length }),
+              title: tr('dashTitle', { file: shownPath(basename(file)), numbers: numbers.length }),
               stopHint: tr('trialHintStop'),
             });
       const { store, lock } = context.openLockedStore(cfg.dataDir);

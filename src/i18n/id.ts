@@ -709,6 +709,9 @@ export const id = {
   xlsxNoteOld: 'Jawaban lama berasal dari pemeriksaan sebelumnya dan mungkin sudah berubah.',
 
   resultSuffix: 'hasil',
+  reportKept: ({ path, moved }) => `${path} adalah hasil dari daftar atau kolom lain, atau sudah diubah seseorang, jadi dibiarkan. Hasilnya ada di ${moved}`,
+  listEncoding:
+    'Huruf dalam file ini disimpan dengan cara lama, sehingga nama akan menjadi salah. Buka di Excel, simpan sebagai "Excel Workbook (.xlsx)" atau "CSV UTF-8", lalu gunakan file itu.',
   // #endregion excel
 
   // #region consent

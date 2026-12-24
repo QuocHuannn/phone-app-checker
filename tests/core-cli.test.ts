@@ -171,7 +171,9 @@ describe('check', () => {
     await run(['check', env.csv, '--out', env.out, '--apps', 'telegram']);
     expect(readFileSync(env.out, 'utf8').split('\n')[1]).toContain('0901234567,+84901234567,VN,yes');
     await run(['check', env.csv, '--out', env.out, '--apps', 'telegram', '--column', 'second']);
-    expect(readFileSync(env.out, 'utf8').split('\n')[1]).toContain('0912345678,+84912345678,VN,yes');
+    // Other people: the result of the first column is not replaced by theirs.
+    expect(readFileSync(env.out, 'utf8').split('\n')[1]).toContain('+84901234567');
+    expect(readFileSync(join(env.dir, 'report-2.csv'), 'utf8').split('\n')[1]).toContain('0912345678,+84912345678,VN,yes');
   });
 
   describe('terminal output of untrusted CSV titles', () => {
@@ -778,7 +780,7 @@ describe('answers a report already had', () => {
     await run(['check', env.csv, '--out', env.out, '--apps', 'zalo']);
     writeFileSync(env.out, `\uFEFF${readFileSync(env.out, 'utf8').replaceAll('\n', '\r\n')}`);
     await run(['check', env.csv, '--out', env.out, '--apps', 'telegram']);
-    expect(statuses()).toMatchObject({ telegram: 'yes', zalo: 'yes' });
+    expect(statuses(join(env.dir, 'report-2.csv'))).toMatchObject({ telegram: 'yes', zalo: 'yes' });
   });
 
   it('stay when the report is rebuilt for another app', async () => {

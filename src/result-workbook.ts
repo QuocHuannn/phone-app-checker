@@ -50,9 +50,12 @@ export interface ResultWorkbook {
   now: number;
 }
 
-/** The title of the first column this program adds, in every language it may have been written in. */
-export function resultColumnTitles(): ReadonlySet<string> {
-  return new Set(LANGS.map((lang) => CATALOGS[lang].xlsxNumber));
+/** The titles of the columns this program adds: the first, the last and all of them, in every language they may have been written in. */
+export function resultTitles(): Record<'first' | 'last' | 'all', ReadonlySet<string>> {
+  const titles = (key: 'xlsxNumber' | 'xlsxConsent' | 'xlsxCheckedAt'): string[] => LANGS.map((lang) => CATALOGS[lang][key]);
+  const first = titles('xlsxNumber');
+  const last = titles('xlsxCheckedAt');
+  return { first: new Set(first), last: new Set(last), all: new Set([...first, ...titles('xlsxConsent'), ...Object.values(APP_NAMES), ...last]) };
 }
 
 function tableOf(input: ParsedInput): SourceTable {

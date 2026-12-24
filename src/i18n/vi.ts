@@ -710,6 +710,9 @@ export const vi = {
   xlsxNoteOld: 'Kết quả cũ là từ lần kiểm tra trước, đến nay có thể đã khác.',
 
   resultSuffix: 'ket-qua',
+  reportKept: ({ path, moved }) => `${path} là kết quả của danh sách hoặc cột khác, hoặc đã có người sửa, nên được giữ nguyên. Kết quả nằm ở ${moved}`,
+  listEncoding:
+    'File này lưu chữ theo kiểu cũ nên tên có dấu sẽ bị sai. Hãy mở bằng Excel, lưu lại thành "Excel Workbook (.xlsx)" hoặc "CSV UTF-8" rồi dùng file đó.',
   // #endregion excel
 
   // #region consent

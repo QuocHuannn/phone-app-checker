@@ -777,6 +777,10 @@ export const en = {
   xlsxNoteUnknown: '"Unclear" means that there is no answer yet: check the same list again to ask for it.',
   xlsxNoteOld: 'Old answers are from an earlier check and may have changed since.',
 
+  reportKept: ({ path, moved }: { path: string; moved: string }) =>
+    `${path} is the result of another list or column, or somebody changed it, so it was left alone. The result is in ${moved}`,
+  listEncoding:
+    'The letters in this file are stored in an old way, and names would come out wrong. Open it in Excel, save it as "Excel Workbook (.xlsx)" or "CSV UTF-8", and use that file.',
   // #endregion excel
 
   // #region consent

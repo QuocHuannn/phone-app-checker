@@ -30,7 +30,11 @@ export interface JobClock {
   now: number;
 }
 
-/** How far the job is, per app. A number that was asked about and stayed unknown was tried. */
+/**
+ * How far the job is, per app. A number was tried when, since the job started, the app gave an answer for it (unknown is one)
+ * or its lookup failed. One that was sent and got no answer because the app limited the account, the program was stopped or
+ * the power went was not tried: nobody knows anything about it yet, so the job stays open for it.
+ */
 export function jobProgress(
   store: Store,
   apps: readonly App[],
@@ -48,7 +52,12 @@ export function jobProgress(
       if (status !== undefined) counts[status] += 1;
     }
     const pending = selectPending({ store, numbers: asked, maxAgeMs: jobMaxAge(maxAgeMs, startedAt, now), stored }, app, now);
-    const untried = pending.filter(({ e164 }) => Math.max(stored.get(e164)?.checkedAt ?? 0, unanswered.get(e164) ?? 0) < startedAt);
+    const failures = store.failedChecks(app);
+    const untried = pending.filter(({ e164 }) => {
+      if ((stored.get(e164)?.checkedAt ?? 0) >= startedAt) return false;
+      // An older answer that a new lookup could not replace is an answer all the same.
+      return (unanswered.get(e164) ?? 0) < startedAt || !(stored.has(e164) || failures.has(e164));
+    });
     progress[app] = { needed: asked.length, tried: asked.length - untried.length, yes: counts.yes, notFound: counts.not_found, unknown: counts.unknown };
   }
   return progress;
@@ -56,8 +65,8 @@ export function jobProgress(
 
 /**
  * A job is finished when every number was tried once on the apps in `usable`, those with an account: on the others there is
- * nothing to go on with. Numbers that stayed unknown do not keep it open: some never get an answer, and checking the list
- * again asks them anyway.
+ * nothing to go on with. Numbers that stayed unknown do not keep it open (`jobProgress` says what counts as tried): some
+ * never get an answer, and checking the list again asks them anyway.
  */
 export function isFinished(progress: Partial<Record<App, AppProgress>>, usable: readonly App[]): boolean {
   return usable.length > 0 && usable.every((app) => (progress[app]?.tried ?? 0) >= (progress[app]?.needed ?? 0));

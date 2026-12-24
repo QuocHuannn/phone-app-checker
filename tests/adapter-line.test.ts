@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as LinejsBase from '@evex/linejs/base';
 import { lineAdapter } from '../src/adapters/line.ts';
 import { PromptCancelled } from '../src/prompt.ts';
+import { QrScreen } from '../src/qr.ts';
 import { AccountBanned, RateLimited, type AdapterContext, type PhoneNumber } from '../src/types.ts';
 
 interface FakeStorage {
@@ -472,4 +473,27 @@ describe('leaving a line login', () => {
     expect(savedAuth()).toMatchObject({ authToken: 'token-7' });
     expect(said).toEqual([]);
   });
+});
+
+it('nothing LINE sends reaches the terminal with control characters; the QR code still holds the address as it is', async () => {
+  const evil = '\u001b]0;X\u0007\u001b[2J\u202e';
+  const shown: string[] = [];
+  const show = vi.spyOn(QrScreen.prototype, 'show').mockImplementation((source, heading) => void shown.push(source as string, heading ?? ''));
+  fake.duringQr = (emit) => {
+    emit('qrcall', `https://line.me/R/au/q/abc${evil}`);
+    emit('pincall', `12${evil}34`);
+  };
+  fake.followUpError = talkError(`CODE${evil}`, `because${evil}of`);
+  const logs: string[] = [];
+  await lineAdapter.login({ ...ctx(), log: (message) => logs.push(message) });
+  show.mockRestore();
+  expect(shown[0]).toBe(`https://line.me/R/au/q/abc${evil}`);
+  expect(shown[1]).toContain('https://line.me/R/au/q/abc');
+  expect(logs.join('\n')).toMatch(/12\s+34[\s\S]*CODE[\s\S]*because/);
+  expect(`${shown[1]}${logs.join('')}`).not.toMatch(/[\u001b\u0007\u202e]/);
+
+  fake.duringQr = undefined;
+  fake.issued = undefined;
+  fake.loginError = talkError(`CODE${evil}`, `${evil}secret 09012${evil}`);
+  await expect(lineAdapter.login(ctx())).rejects.toThrow(/^[^\u001b\u0007\u202e]*$/);
 });

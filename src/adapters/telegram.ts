@@ -1,5 +1,7 @@
+import { existsSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { chmod, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { MtTimeoutError, NodePlatform, TelegramClient, tl, type ConnectionState, type User } from '@mtcute/node';
 import {
   AccountBanned,
@@ -13,7 +15,7 @@ import {
   type PhoneNumber,
   type Session,
 } from '../types.ts';
-import { askHidden, askVisible } from '../prompt.ts';
+import { askHidden, askVisible, PromptCancelled } from '../prompt.ts';
 import { UserError } from '../user-error.ts';
 import { assertNotStopped, untilStopped } from './login-stop.ts';
 import { translator, type Translator } from '../i18n/index.ts';
@@ -44,6 +46,8 @@ const LOOKUP_SPACING_MS = 3_000;
  */
 
 const SESSION_FILE = 'session.sqlite';
+/** A login is made in a file of its own, which becomes the session only once it is complete. */
+const LOGIN_FILE = 'login.sqlite';
 const E164 = /^\+\d{6,15}$/;
 
 /**
@@ -134,9 +138,47 @@ class SilenceGuard {
   }
 }
 
-function createClient(ctx: AdapterContext): TelegramClient {
+/** Remove a login that did not become the session. Best effort: a file that is still in use is removed the next time. */
+function removeLogin(dir: string): void {
+  for (const end of ['', '-wal', '-shm', '-journal']) {
+    try {
+      rmSync(join(dir, `${LOGIN_FILE}${end}`), { force: true });
+    } catch {
+      // Windows keeps a file that a client has open.
+    }
+  }
+}
+
+/** Put what SQLite keeps beside `file` into it: the file alone is then the whole session. */
+function closeJournal(file: string): void {
+  const db = new DatabaseSync(file);
+  try {
+    db.exec('PRAGMA journal_mode = DELETE');
+  } finally {
+    db.close();
+  }
+}
+
+/** Make the finished login the session of the account, in one step: until then the earlier session is the one that counts. */
+function useLogin(dir: string): void {
+  const session = join(dir, SESSION_FILE);
+  closeJournal(join(dir, LOGIN_FILE));
+  // SQLite would apply a journal of the earlier session to the new one. It goes into the earlier file first, so that this
+  // one is still complete if the program ends here.
+  try {
+    if (existsSync(session)) closeJournal(session);
+  } catch {
+    // An earlier session that cannot be read is of no use to anybody.
+  }
+  for (const end of ['-wal', '-shm']) rmSync(`${session}${end}`, { force: true });
+  renameSync(join(dir, LOGIN_FILE), session);
+}
+
+function createClient(ctx: AdapterContext, name: string): TelegramClient {
   const { apiId, apiHash } = readTelegramCredentials(ctx.options);
-  const file = join(ctx.accountDir, SESSION_FILE);
+  const file = join(ctx.accountDir, name);
+  // Of a program that was killed during a login: nothing else can be there, a login and a check never run at the same time.
+  removeLogin(ctx.accountDir);
   // Sessions written by earlier versions may hold cached customer profiles; purge them first.
   let purged: number;
   try {
@@ -378,7 +420,7 @@ export const telegramAdapter: Adapter = {
 
   async login(ctx) {
     const say = translator(ctx.lang);
-    const client = createClient(ctx);
+    const client = createClient(ctx, LOGIN_FILE);
     const screen = new QrScreen({ lang: ctx.lang, write: ctx.log, waiting: say(ctx.signal === undefined ? 'spinWaitingScan' : 'spinWaitingLeave') });
     // "Connecting..." until Telegram answers with the first QR code or asks for something; never written to a pipe or a log.
     const connecting = new Spinner(process.stderr, createUi(process.stderr, process.env), say('spinConnecting')).start();
@@ -396,7 +438,12 @@ export const telegramAdapter: Adapter = {
       guard.expectAnswer();
       return answer;
     };
+    // Ctrl+C on the command line ends the program without coming back here.
+    const discard = (): void => removeLogin(ctx.accountDir);
+    process.once('exit', discard);
     try {
+      // SQLite gives the files beside this one the same mode.
+      writeFileSync(join(ctx.accountDir, LOGIN_FILE), '', { mode: 0o600, flag: 'wx' });
       // The login code and the two-step password are secrets: never echoed to the terminal.
       const password = () =>
         ask(() => {
@@ -409,6 +456,9 @@ export const telegramAdapter: Adapter = {
       };
       let user: User | undefined;
       try {
+        // Opens the file. Not given up half-way: a client that is destroyed before that would open it afterwards.
+        await client.prepare();
+        assertNotStopped(ctx.signal);
         if (ctx.loginChoice?.method === 'qr') {
           user = await guard.watch(() => untilStopped(ctx.signal, loginWithQr(client, ctx, screen, password, invalidCodeCallback, onAnswer)));
         } else {
@@ -423,22 +473,32 @@ export const telegramAdapter: Adapter = {
         }
       } catch (error) {
         connecting.stop();
+        screen.clear();
+        await destroyClient(client);
         throw friendlyLoginError(error, say);
       }
       connecting.stop();
       screen.clear();
+      try {
+        // Closing the client is what writes the last of the session.
+        await withinLimit(client.destroy(), CLEANUP_TIMEOUT_MS);
+        assertNotStopped(ctx.signal);
+        useLogin(ctx.accountDir);
+      } catch (error) {
+        if (error instanceof PromptCancelled) throw error;
+        throw new UserError('errLoginNotSaved', [], { cause: error });
+      }
       const who = describeLinkedUser(user);
       if (who !== undefined) ctx.log(say('telegramLinked', { who }));
     } finally {
       connecting.stop();
-      screen.clear();
-      await destroyClient(client);
-      await restrictSessionFiles(ctx.accountDir);
+      process.off('exit', discard);
+      discard();
     }
   },
 
   async open(ctx) {
-    const client = createClient(ctx);
+    const client = createClient(ctx, SESSION_FILE);
     try {
       await withinLimit(client.connect(), ANSWER_TIMEOUT_MS);
       // Cheapest authenticated call; fails with AUTH_KEY_UNREGISTERED when the session is dead

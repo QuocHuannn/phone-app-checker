@@ -579,7 +579,7 @@ class WhatsAppSession implements Session {
     if (throttled) throw new RateLimited(say('whatsappErrThrottled'), undefined, out);
     if (empty) throw new RateLimited(say('whatsappErrNoAnswers', { count: queried.size }));
     if (failed !== undefined) {
-      const message = Number(failed) >= 500 ? say('whatsappErrServer', { code: failed }) : say('whatsappErrGeneric', { reason: failed });
+      const message = Number(failed) >= 500 ? say('whatsappErrServer', { code: failed }) : say('whatsappErrGeneric', { reason: terminalSafe(failed, 60) });
       if (out.size === 0) throw new WhatsAppError(message, undefined);
       // Only RateLimited can hand over answers. The rest is the one an ordinary error gets, and the reason is
       // logged because the scheduler does not print it for this signal.

@@ -1,4 +1,4 @@
-import { existsSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { chmod, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -15,6 +15,7 @@ import {
   type Session,
 } from '../types.ts';
 import { askHidden, askVisible, PromptCancelled } from '../prompt.ts';
+import { replaceFile, writeAll } from '../replace-file.ts';
 import { UserError } from '../user-error.ts';
 import { assertNotStopped, untilStopped } from './login-stop.ts';
 import { translator, type Translator } from '../i18n/index.ts';
@@ -177,7 +178,10 @@ function useLogin(dir: string): void {
     // An earlier session that cannot be read is of no use to anybody.
   }
   for (const end of ['-wal', '-shm']) rmSync(`${session}${end}`, { force: true });
-  renameSync(join(dir, LOGIN_FILE), session);
+  // A copy and not a rename: `replaceFile` waits for a virus scanner that holds the file for a moment (Windows). Whoever
+  // called deletes the login file.
+  const login = readFileSync(join(dir, LOGIN_FILE));
+  replaceFile(session, (fd) => writeAll(fd, login));
 }
 
 function createClient(ctx: AdapterContext, name: string): TelegramClient {

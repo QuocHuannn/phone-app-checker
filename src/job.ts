@@ -200,15 +200,17 @@ export interface UnfinishedRun {
  * The newest job that is not finished, for "continue". A list that was checked again later counts, app by app, by its newest
  * job: a check of one app does not finish the others. One with another phone or consent column replaces the earlier ones for
  * every app, also for those it left out: who starts over that way has found the first choice to be wrong, and going on with
- * it would ask people who said no. `hasAccount`: whether an app can be asked now; without an account there is nothing to go
- * on with, unless no app of the job has one.
+ * it would ask people who said no. The same holds for a job that counted unclear answers as a yes: whether the newer check
+ * still did cannot be told from their marks. `hasAccount`: whether an app can be asked now; without an account there is
+ * nothing to go on with, unless no app of the job has one.
  */
 export function unfinishedRun(dataDir: string, hasAccount: (app: App) => boolean = () => true): UnfinishedRun | undefined {
   const runs = openRunHistory(dataDir)?.list() ?? [];
   for (const [n, run] of runs.entries()) {
     if (run.id === undefined || run.state === 'finished' || isRunning(run, dataDir)) continue;
     const newer = runs.slice(0, n).filter((other) => other.csv === run.csv && other.input?.sheet === run.input?.sheet);
-    const own = run.apps.filter((app) => !newer.some((other) => other.apps.includes(app) || !sameChoices(other.input, run.input)));
+    if (newer.some((other) => !sameChoices(other.input, run.input) || run.input?.consentYesMarks !== undefined)) continue;
+    const own = run.apps.filter((app) => !newer.some((other) => other.apps.includes(app)));
     if (own.length === 0) continue;
     const usable = own.filter(hasAccount);
     const interrupted = run.state === 'running';

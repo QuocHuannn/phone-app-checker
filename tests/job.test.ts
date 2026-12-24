@@ -256,6 +256,16 @@ describe('the record of a run', () => {
     expect(unfinishedRun(data)).toBeUndefined();
   });
 
+  it('is not offered either when it counted an unclear answer as a yes and the list was checked again since, maybe without it', async () => {
+    writeFileSync(list, ['phone,agreed', `${phone(1)},yes`, `${phone(2)},maybe`, `${phone(3)},yes`].join('\n'));
+    mkdirSync(join(data, 'sessions', 'telegram', 'a'), { recursive: true });
+    configure({ dailyCap: 1 });
+    await check('--apps', 'telegram,zalo', '--consent-column', 'agreed', '--consent-yes', 'maybe');
+    expect(unfinishedRun(data)?.apps).toEqual(['telegram', 'zalo']);
+    await check('--apps', 'telegram', '--consent-column', 'agreed');
+    expect(unfinishedRun(data)).toBeUndefined();
+  });
+
   it('that the user gives up is not offered again and keeps its place', async () => {
     writeList(60);
     await check();

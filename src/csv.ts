@@ -23,6 +23,18 @@ export interface ParsedInput {
   rows: number;
   /** Rows dropped because the same E.164 (or the same invalid text) appeared earlier. */
   duplicates: number;
+  /** Title of every column as written in the file, '' for each column of a headerless one: what `column` can name. */
+  titles: string[];
+}
+
+/** No phone column was found, or the wanted one does not exist; `titles` lets the caller offer the columns there are. */
+export class PhoneColumnError extends Error {
+  readonly titles: string[];
+  constructor(message: string, titles: string[]) {
+    super(message);
+    this.name = 'PhoneColumnError';
+    this.titles = titles;
+  }
 }
 
 export interface ParseOptions {
@@ -31,9 +43,22 @@ export interface ParseOptions {
   defaultRegion: string;
 }
 
-/** Header words that identify a phone column, matched on lower-cased, accent-stripped text. */
-const HEADER_HINT =
-  /\b(phone|mobile|tel|telephone|cell|cellphone|msisdn|gsm|sdt|sodt|zalo|whatsapp|viber|threema|matrix)\b|dien thoai|di dong/;
+/**
+ * Titles that suggest a phone column, matched on lower-cased, accent-stripped text; the first match counts. The weight
+ * multiplies the number of cells that parse as phone numbers, so the cells decide and the title settles close calls: a
+ * column called just "Phone" beats "Referrer phone", and an app's name is a weak hint (that column often says yes or no).
+ * `phone` marks titles that name a phone number outright; only those are trusted when no cell parses.
+ */
+const HEADER_HINT: readonly { title: RegExp; weight: number; phone: boolean }[] = [
+  {
+    title: /^(so )?(phone|mobile|mobile phone|tel|telephone|cell|cellphone|cell phone|msisdn|gsm|sdt|sodt|dt|dien thoai|di dong|dien thoai di dong)( no| number)?$/,
+    weight: 1,
+    phone: true,
+  },
+  { title: /^(so )?(lien he|lien lac|contact)( no| number)?$/, weight: 0.9, phone: false },
+  { title: /\b(phone|mobile|tel|telephone|cell|cellphone|msisdn|gsm|sdt|sodt|so dt)\b|dien thoai|di dong/, weight: 0.8, phone: true },
+  { title: /\b(lien he|lien lac|contact|zalo|whatsapp|viber|threema|matrix)\b/, weight: 0.5, phone: false },
+];
 
 /** Rows sampled when guessing the phone column from content. */
 const SAMPLE_ROWS = 200;
@@ -46,6 +71,22 @@ function normalizeHeader(text: string): string {
     .replace(/đ/g, 'd')
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
+}
+
+function headerHint(title: string): (typeof HEADER_HINT)[number] | undefined {
+  // "ĐT" abbreviates "điện thoại", but without its bar it is a common abbreviation of other words: expand it first.
+  const text = normalizeHeader(title.normalize('NFC').replace(/(?<!\p{L})đt(?!\p{L})/giu, 'dien thoai'));
+  return HEADER_HINT.find((hint) => hint.title.test(text));
+}
+
+/** Excel's own first line naming the separator (`sep=;`): an instruction, not a row of the table. */
+const SEPARATOR_LINE = /^\uFEFF?"?sep=([^\r\n"])"?[;,\t ]*(?:\r\n|\r|\n|$)/i;
+
+/** The table text and its delimiter: the one a `sep=` line names (the line is dropped), else a sniffed one. */
+function splitSeparatorLine(text: string): { text: string; delimiter: string } {
+  const line = SEPARATOR_LINE.exec(text);
+  if (line === null) return { text, delimiter: sniffDelimiter(text) };
+  return { text: text.slice(line[0].length), delimiter: line[1] as string };
 }
 
 /** Non-empty lines examined when the first line alone cannot decide the delimiter. */
@@ -89,24 +130,46 @@ function sniffDelimiter(text: string): string {
   );
 }
 
-/** Column whose cells parse as valid phones most often in the sampled rows, or -1. */
-function bestPhoneColumn(rows: string[][], defaultRegion: string): number {
+/** Per column, how many cells of the sampled rows parse as valid phones (absent = none). */
+function countPhones(rows: string[][], defaultRegion: string): number[] {
   const counts: number[] = [];
   for (const row of rows.slice(0, SAMPLE_ROWS)) {
     row.forEach((cell, index) => {
       if (normalizePhone(cell, defaultRegion) !== null) counts[index] = (counts[index] ?? 0) + 1;
     });
   }
+  return counts;
+}
+
+/** Index of the highest score above zero (the first one on a tie), or -1. */
+function bestIndex(scores: number[]): number {
   let best = -1;
-  let bestCount = 0;
-  counts.forEach((count, index) => {
-    if (count > bestCount) {
+  let bestScore = 0;
+  scores.forEach((score, index) => {
+    if (score > bestScore) {
       best = index;
-      bestCount = count;
+      bestScore = score;
     }
   });
   return best;
 }
+
+/**
+ * The phone column of a file with a title row, or -1. Titled columns compete first (see `HEADER_HINT`). When none of
+ * them holds a number, a column titled "phone" is still the answer - its bad cells must be reported, not replaced by some
+ * other column of digits - and only a file without such a title is judged by its cells alone.
+ */
+function phoneColumn(titles: string[], rows: string[][], defaultRegion: string): number {
+  const counts = countPhones(rows, defaultRegion);
+  const hints = titles.map(headerHint);
+  const hinted = bestIndex(hints.map((hint, index) => (counts[index] ?? 0) * (hint?.weight ?? 0)));
+  if (hinted >= 0) return hinted;
+  const named = bestIndex(hints.map((hint) => (hint?.phone === true ? hint.weight : 0)));
+  return named >= 0 ? named : bestIndex(counts);
+}
+
+/** Digits and separators shaped like a calendar date (`2026-10-01`, `01/10/2026`): a common column title in exports. */
+const DATE_SHAPED = /^(?:(?:19|20)\d{2}[-./ ]\d{1,2}[-./ ]\d{1,2}|\d{1,2}[-./ ]\d{1,2}[-./ ](?:19|20)\d{2})$/;
 
 /** Columns shown in an error message; a binary file or a huge cell must not flood or garble the terminal. */
 const MAX_DESCRIBED_COLUMNS = 12;
@@ -184,7 +247,7 @@ class PhoneColumnBuilder {
   /** Digits and phone punctuation only, 7+ digits: a customer entry (maybe invalid), not a column title. */
   private looksLikePhone(cell: string | undefined): boolean {
     const text = (cell ?? '').trim();
-    return /^\+?[\d\s().-]+$/.test(text) && text.replace(/\D/g, '').length >= 7;
+    return /^\+?[\d\s().-]+$/.test(text) && text.replace(/\D/g, '').length >= 7 && !DATE_SHAPED.test(text);
   }
 
   /** Resolve the phone column as soon as the buffered records allow it; later rows stream through. */
@@ -207,32 +270,28 @@ class PhoneColumnBuilder {
         this.decideDone();
         return;
       }
-      this.pendingError = new Error(`Column "${wanted}" not found. Columns: ${describeColumns(first)}`);
+      this.pendingError = new PhoneColumnError(`Column "${wanted}" not found. Columns: ${describeColumns(first)}`, first);
       return;
     }
-    if (first.some((cell) => this.isPhone(cell)) || first.some((cell) => this.looksLikePhone(cell))) {
-      // bestPhoneColumn samples the first SAMPLE_ROWS rows; decide once that many are seen or the file ends.
+    // Digits that are no valid number do not make a row of titles data when another cell is titled "phone".
+    const titled = first.some((cell) => headerHint(cell)?.phone === true);
+    if (first.some((cell) => this.isPhone(cell)) || (!titled && first.some((cell) => this.looksLikePhone(cell)))) {
+      // The cells of the first SAMPLE_ROWS rows decide; wait until that many are seen or the file ends.
       if (!this.atEnd && this.buffered.length < SAMPLE_ROWS) return;
       this.hasHeader = false;
-      this.col = bestPhoneColumn(this.buffered, this.defaultRegion);
+      this.col = bestIndex(countPhones(this.buffered, this.defaultRegion));
       if (this.col < 0) this.col = first.findIndex((cell) => this.looksLikePhone(cell));
       this.decideDone();
       return;
     }
-    const hint = first.findIndex((h) => HEADER_HINT.test(normalizeHeader(h)));
-    if (hint >= 0) {
-      this.col = hint;
-      this.hasHeader = true;
-      this.decideDone();
-      return;
-    }
-    // The fallback samples the first SAMPLE_ROWS data rows: the header row plus that many buffered.
+    // The choice samples the first SAMPLE_ROWS data rows: the header row plus that many buffered.
     if (!this.atEnd && this.buffered.length < SAMPLE_ROWS + 1) return;
     this.hasHeader = true;
-    this.col = bestPhoneColumn(this.buffered.slice(1), this.defaultRegion);
+    this.col = phoneColumn(first, this.buffered.slice(1), this.defaultRegion);
     if (this.col < 0) {
-      this.pendingError = new Error(
+      this.pendingError = new PhoneColumnError(
         `Cannot find a phone column. Name its header "phone" (or use --column). Columns: ${describeColumns(first)}`,
+        first,
       );
       return;
     }
@@ -267,7 +326,8 @@ class PhoneColumnBuilder {
     if (!this.sawCell) throw new Error('CSV file is empty');
     if (this.pendingError !== undefined) throw this.pendingError;
     if (this.numericWanted !== undefined && this.numericWanted.value > this.maxWidth) {
-      throw new Error(`Column "${this.numericWanted.text}" not found. Columns: ${describeColumns(this.firstRow as string[])}`);
+      const first = this.firstRow as string[];
+      throw new PhoneColumnError(`Column "${this.numericWanted.text}" not found. Columns: ${describeColumns(first)}`, first);
     }
     return {
       entries: this.entries,
@@ -275,6 +335,7 @@ class PhoneColumnBuilder {
       hasHeader: this.hasHeader,
       rows: this.rows,
       duplicates: this.duplicates,
+      titles: this.hasHeader ? (this.firstRow ?? []) : Array.from({ length: this.maxWidth }, () => ''),
     };
   }
 }
@@ -283,9 +344,10 @@ class PhoneColumnBuilder {
 export function parsePhoneCsv(text: string, options: ParseOptions): ParsedInput {
   let rows: string[][];
   try {
-    rows = parse(text, {
+    const table = splitSeparatorLine(text);
+    rows = parse(table.text, {
       bom: true,
-      delimiter: sniffDelimiter(text),
+      delimiter: table.delimiter,
       skip_empty_lines: true,
       relax_column_count: true,
       relax_quotes: true,
@@ -413,8 +475,9 @@ export function readPhoneCsv(path: string, options: ParseOptions): ParsedInput {
       if (parser === undefined) {
         sniffed += text;
         if (sniffDelimiterReady(sniffed) || eof) {
-          parser = newParser(sniffDelimiter(sniffed));
-          feed(Buffer.from(sniffed, 'utf8'), false);
+          const table = splitSeparatorLine(sniffed);
+          parser = newParser(table.delimiter);
+          feed(Buffer.from(table.text, 'utf8'), false);
           sniffed = '';
         }
       } else {

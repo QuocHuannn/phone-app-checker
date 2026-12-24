@@ -38,7 +38,6 @@ export const en = {
   confirmRetry: 'Please type y (yes) or n (no).',
   answerYes: 'y, yes',
   answerNo: 'n, no',
-  cancelledNoOverwrite: 'Cancelled, no file was overwritten.',
 
   // Asking for the CSV and the report.
   askCsvIntro: 'Drag the CSV file from Finder into this window (or type its path), then press Enter.',
@@ -46,7 +45,7 @@ export const en = {
   askCsvHintBack: 'b = back',
   askCsvHintDefault: ({ path }: { path: string }) => `b = back · Enter = ${path}`,
   askReportPrompt: ({ path }: { path: string }) => `Report file (Enter = ${path}): `,
-  reportExists: ({ path }: { path: string }) => `File ${path} already exists. Overwrite`,
+  reportExists: ({ path }: { path: string }) => `File ${path} already exists and is not an earlier report of this phone list. Overwrite it and lose its contents`,
 
   // Choosing apps.
   appsLoggedInHeader: 'Logged-in apps:',
@@ -264,7 +263,7 @@ export const en = {
   finalNextOpen: 'Next: open the file with Excel or Numbers (double-click it).',
   finalNextFinder: ({ command }: { command: string }) => `To show it in Finder, type: ${command}`,
   finalIncomplete: ({ count }: { count: number }) =>
-    `INCOMPLETE: the report is NOT final. Numbers without a fresh answer: ${count}.`,
+    `INCOMPLETE: the report is NOT final. Lookups without a fresh answer: ${count}.`,
   finalIncompleteNext: 'Run the same check again with the same file to continue; finished numbers are not repeated.',
 
   // Shown while a login runs (QR codes, pairing codes, prompts).
@@ -535,4 +534,38 @@ export const en = {
   themeDark: 'Dark',
   themeLight: 'Light',
   themeHighContrast: 'High contrast',
+
+  // v0.4.0: report updates, column choice, history counts, account states.
+  homeRestingCount: ({ count }: { count: number }) => `${count} resting`,
+  homeDisabledCount: ({ count }: { count: number }) => `${count} disabled`,
+  homeConfigProblem: ({ reason }: { reason: string }) => `The configuration file cannot be used, so checks and logins will not work: ${reason}`,
+  previewColumns: ({ list }: { list: string }) => `Columns: ${list} (type a number to use another one)`,
+  previewPromptNone: 'No usable phone number in this column. Type the number of another column, or b = pick another file: ',
+  appsOff: 'turned off in the config',
+  appsChoosePromptOn: ({ apps }: { apps: string }) => `Check which apps? (Enter = ${apps}, or numbers separated by commas): `,
+  appsChooseNumbers: 'Check which apps? (numbers separated by commas): ',
+  reportPickAnother: 'Nothing was changed. Choose another name for the report.',
+  reportFolderMissing: ({ path }: { path: string }) => `The folder ${path} does not exist. Create it`,
+  reportFolderFailed: ({ path }: { path: string }) => `The folder ${path} could not be created. Choose another place for the report.`,
+  reportFolderReadOnly: ({ path }: { path: string }) => `The folder ${path} does not allow new files. Choose another place for the report.`,
+  reportIsInput: 'The report cannot replace the phone list itself. Choose another name.',
+  reportInDataFolder: 'The report cannot go in the data folder of this program. Choose another place.',
+  reportPathUnusable: ({ path }: { path: string }) => `This cannot be used as a report file: ${path}`,
+  historyReportChanged: 'The report file has changed since this run. The table above is the result of the run itself.',
+  historyFromFile: 'This run was recorded by an older version, so the table shows what its report file contains now.',
+  cliAccountNoSession: 'no session: log in again',
+  cliKeptApps: ({ apps }: { apps: string }) => `Not checked this time, but their saved answers stay in the report: ${apps}`,
+  cliReportMoved: ({ path, moved }: { path: string; moved: string }) =>
+    `${path} was changed while the check was running, so it was left alone. The report is in ${moved}`,
+  cliReportNotWritten: ({ reason }: { reason: string }) =>
+    `The report could not be written: ${reason}. The answers are saved: run the same check again, or rebuild the report.`,
+  finalResumeAt: ({ time }: { time: string }) => `More numbers can be checked from ${time}.`,
+  resetRestingWhy: ({ app, account, time, left }: { app: string; account: string; time: string; left: string }) =>
+    `${app} account "${account}" is resting until ${time} (${left} left): the app asked it to slow down, or its last lookups failed. Ending the rest early can get the account banned.`,
+  resetDisabledWhy: ({ app, account, reason }: { app: string; account: string; reason: string }) =>
+    `${app} account "${account}" is disabled: ${reason}. Clearing the flag here does not unlock it: check the app on the phone, then log in again.`,
+  resetLoginInstead: 'Log in again now?',
+  resetConfirm: 'Use this account again right away anyway?',
+  resetNothing: ({ app, account }: { app: string; account: string }) =>
+    `${app} account "${account}" is neither resting nor disabled; there is nothing to clear.`,
 };

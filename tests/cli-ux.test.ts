@@ -1,8 +1,8 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createProgram, type CliDeps } from '../src/cli.ts';
+import { createProgram, type CliDeps, type WrittenReport } from '../src/cli.ts';
 import { AccountBanned, type Adapter, type App, type CheckStatus } from '../src/types.ts';
 import { stripAnsi } from '../src/ui.ts';
 
@@ -18,7 +18,7 @@ let config: string;
 let logs: string[];
 let printed: string[];
 let screen: string[];
-let reports: { path: string; inconclusive: number }[];
+let reports: WrittenReport[];
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'checker-ux-'));
@@ -174,18 +174,26 @@ describe('check on a rich terminal', () => {
     const box = stripAnsi(logs.slice(logs.findIndex((line) => stripAnsi(line).startsWith('╭─'))).join('\n'));
     expect(box).toMatch(/^╭─ Đã lưu báo cáo vào /);
     expect(box).toContain('Excel hoặc Numbers');
-    expect(box).toContain('open -R');
+    // The temporary folder is too long for a command on one line, so the whole path is there to copy instead of a cut one.
+    expect(box).not.toContain('open -R');
+    expect(box.replaceAll('\n│ ', '')).toContain(out);
     expect(reports).toEqual([]);
   });
 
-  it('an incomplete run shows the INCOMPLETE banner in bold red and the warning inside the box', async () => {
+  it('an incomplete run says so once, in the closing box: bold red, counted in lookups, with the reasons', async () => {
     await run(['check', csv, '--out', out, '--no-wait'], { display: display(110), printDisplay: display(), env: RICH_ENV, onReport: (info) => reports.push(info) }, true);
-    const banner = logs.filter((line) => stripAnsi(line).startsWith('INCOMPLETE:'));
-    expect(banner).toHaveLength(1);
-    expect(banner[0]).toBe(`${ESC}[1m${ESC}[31m${stripAnsi(banner[0] ?? '')}${ESC}[39m${ESC}[22m`);
-    const box = stripAnsi(logs.join('\n')).replace(/\n│ /g, ' ');
-    expect(box).toContain('INCOMPLETE: the report is NOT final. Numbers without a fresh answer: 1.');
-    expect(reports).toEqual([{ path: out, inconclusive: 1 }]);
+    expect(logs.join('\n')).toMatch(/\u001b\[31m\u001b\[1m[^\n]*INCOMPLETE/);
+    const text = stripAnsi(logs.join('\n')).replace(/\n│ /g, ' ');
+    expect(text.match(/INCOMPLETE/g)).toHaveLength(1);
+    expect(text).toContain('INCOMPLETE: the report is NOT final. Lookups without a fresh answer: 1.');
+    expect(text).toContain('no_accounts: no usable zalo account');
+    expect(reports).toMatchObject([{ path: out, inconclusive: 1 }]);
+    // The per-app lines and the banner are kept for whoever reads the run log.
+    const log = readdirSync(join(dir, 'data')).find((name) => name.startsWith('check-')) as string;
+    const file = readFileSync(join(dir, 'data', log), 'utf8');
+    expect(file).toContain('INCOMPLETE: 1 of 3 checks');
+    expect(file).toContain('zalo: needed 1');
+    expect(logs.some((line) => line.includes('zalo: needed 1'))).toBe(false);
   });
 
   it('truncates nothing and wraps nothing wider than a 50-column window', async () => {
@@ -219,7 +227,7 @@ describe('the --theme flag and the theme config key', () => {
   });
 
   it('--plain wins over every theme: no ANSI anywhere', async () => {
-    await run(['check', csv, '--out', out, '--theme', 'high-contrast', '--plain'], { display: display(), printDisplay: display(), env: RICH_ENV });
+    await run(['check', csv, '--out', out, '--theme', 'high-contrast', '--plain'], { display: display(), printDisplay: display(), env: { ...RICH_ENV } }); // a copy: --plain is recorded in it
     expect([...logs, ...printed].join('\n')).not.toContain(ESC);
   });
 
@@ -239,6 +247,15 @@ describe('embedded (run from the menu) and the report command', () => {
     await run(['check', csv, '--out', out], { display: display(110), printDisplay: display(), env: RICH_ENV, embedded: true, onReport: (info) => reports.push(info) });
     expect(logs.some((line) => stripAnsi(line).startsWith('╭─'))).toBe(false);
     expect(reports).toEqual([{ path: out, inconclusive: 0 }]);
+  });
+
+  it('report: a report with unanswered lookups is not announced as a plain success', async () => {
+    await run(['check', csv, '--out', out, '--apps', 'telegram']);
+    logs.length = 0;
+    // Telegram has both numbers; Zalo never had its one Vietnamese number checked.
+    await run(['report', csv, '--out', join(dir, 'again.csv'), '--apps', 'telegram,zalo'], { display: display(110), env: RICH_ENV, onReport: (info) => reports.push(info) });
+    expect(reports).toEqual([{ path: join(dir, 'again.csv'), inconclusive: 1 }]);
+    expect(stripAnsi(logs.join('\n')).replace(/\n│ /g, ' ')).toContain('INCOMPLETE: the report is NOT final. Lookups without a fresh answer: 1.');
   });
 
   it('report: the same hook and box; an injected log stays plain', async () => {

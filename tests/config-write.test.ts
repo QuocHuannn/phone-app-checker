@@ -46,7 +46,8 @@ describe('saveTelegramCredentials', () => {
     expect(config.defaultRegion).toBe('SG');
     expect(config.apps.telegram.dailyCap).toBe(7);
     expect(readTelegramCredentials(config.apps.telegram.options, {})).toEqual({ apiId: 1234567, apiHash: HASH });
-    expect(readdirSync(dir)).toEqual(['checker.config.json']); // no temporary file left behind
+    // No temporary file left behind; the original, still in the first format, is kept.
+    expect(readdirSync(dir)).toEqual(['checker.config.json', 'checker.config.json.v1.bak']);
   });
 
   it('creates the file when it is missing, and tolerates a byte order mark', () => {
@@ -112,6 +113,32 @@ describe('saveTelegramCredentials', () => {
   });
 });
 
+describe('a config still in an older format', () => {
+  const OLD = `${JSON.stringify({ configVersion: 2, defaultRegion: 'SG' }, null, 2)}\n`;
+
+  it.each([
+    ['saveTheme', () => saveTheme(file, 'dark')],
+    ['saveTelegramCredentials', () => saveTelegramCredentials(file, 7, HASH)],
+  ])('%s keeps the original as a backup before writing the new format', (_name, save) => {
+    writeFileSync(file, OLD);
+    save();
+    expect(readFileSync(`${file}.v2.bak`, 'utf8')).toBe(OLD);
+    expect(statSync(`${file}.v2.bak`).mode & 0o777).toBe(0o600);
+    expect(loadConfig(file).defaultRegion).toBe('SG');
+    // The next save finds the current format: no second backup.
+    save();
+    expect(readdirSync(dir)).toEqual(['checker.config.json', 'checker.config.json.v2.bak']);
+  });
+
+  it('is left untouched when it is not valid', () => {
+    const invalid = JSON.stringify({ configVersion: 2, maxAgeDays: 'soon' });
+    writeFileSync(file, invalid);
+    expect(() => saveTheme(file, 'dark')).toThrow(/maxAgeDays/);
+    expect(readFileSync(file, 'utf8')).toBe(invalid);
+    expect(readdirSync(dir)).toEqual(['checker.config.json']);
+  });
+});
+
 describe('saveTheme', () => {
   it('writes the theme, keeps every other setting, and the file stays owner-only', () => {
     writeFileSync(file, JSON.stringify({ defaultRegion: 'SG', apps: { zalo: { enabled: false } } }));
@@ -120,7 +147,7 @@ describe('saveTheme', () => {
     expect(written).toEqual({ configVersion: CURRENT_CONFIG_VERSION, defaultRegion: 'SG', theme: 'light', apps: { zalo: { enabled: false } } });
     expect(statSync(file).mode & 0o777).toBe(0o600);
     expect(loadConfig(file).theme).toBe('light');
-    expect(readdirSync(dir)).toEqual(['checker.config.json']);
+    expect(readdirSync(dir)).toEqual(['checker.config.json', 'checker.config.json.v1.bak']);
   });
 
   it('creates the file when it is missing', () => {

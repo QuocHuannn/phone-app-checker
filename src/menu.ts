@@ -1,11 +1,11 @@
-import { accessSync, constants, existsSync, mkdirSync, statSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { accessSync, constants, existsSync, lstatSync, mkdirSync, statSync, type Stats } from 'node:fs';
+import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readTelegramCredentials } from './adapters/telegram-credentials.ts';
 import { assertAccountName, listAccountNames, type Config } from './config.ts';
 import { parseTelegramApiHash, parseTelegramApiId } from './config-write.ts';
-import { readPhoneCsv, type ParsedInput } from './csv.ts';
-import { openRunHistory, readReportRows, type RunEntry, type RunHistory } from './history.ts';
+import { PhoneColumnError, readPhoneCsv, safeLabel, type ParsedInput } from './csv.ts';
+import { openRunHistory, readReportRows, stampOf, summaryOf, type RunEntry } from './history.ts';
 import {
   LANGS,
   LANGUAGE_LABEL,
@@ -24,15 +24,28 @@ import { writePrivateFileAtomic } from './private-file.ts';
 import { askHidden, askVisible, PromptCancelled, type PromptIo } from './prompt.ts';
 import { qrWindowNeed, type QrStream } from './qr.ts';
 import { openRecentFiles, type RecentEntry, type RecentFiles } from './recent.ts';
-import { formatSummary, summarize } from './report.ts';
-import { APP_TITLE, banner, reportBox, statusStrip } from './screens.ts';
+import {
+  appsWithResults,
+  checkReportFolder,
+  checkReportTarget,
+  formatSummary,
+  freeSibling,
+  isPriorReport,
+  ReportTargetError,
+  summarize,
+  type ReportSummary,
+} from './report.ts';
+import { safeStat } from './safe-stat.ts';
+import { accountStanding, APP_TITLE, banner, reportBox, statusStrip, type AccountsView } from './screens.ts';
 import { canSelect, selectMany, selectMenu, type SelectItem, type SelectResult } from './select.ts';
+import type { AccountState, Store } from './store.ts';
 import { APPS, terminalSafe, type App, type LoginMethod } from './types.ts';
-import { box, createUi, resolveTheme, THEME_MODES, wrap, type ThemeMode, type Ui, type UiStream } from './ui.ts';
+import { box, createUi, formatDuration, formatLocalTime, resolveTheme, THEME_MODES, wrap, type ThemeMode, type Ui, type UiStream } from './ui.ts';
 
 /** Longest user-supplied text (code points) echoed back to the terminal. */
 const SHOWN_MAX = 512;
-const DEFAULT_REPORT_NAME = 'report.csv';
+/** Columns the preview lists; a file with more still takes any column's number. */
+const SHOWN_COLUMNS = 12;
 const DEFAULT_ACCOUNT = 'default';
 /** Typed exactly so means "back" in every text prompt of the menu. */
 const BACK_CHAR = /^b$/i;
@@ -57,8 +70,8 @@ const QR_MAX_MODULES: Record<App, number> = { telegram: 49, whatsapp: 61, zalo: 
 export interface CommandResult {
   code: number;
   error?: string;
-  /** Set when the command wrote a report: where, and how many numbers still lack a fresh answer. */
-  report?: { path: string; inconclusive: number };
+  /** Set when the command wrote a report: where, how many lookups still lack a fresh answer, and why. */
+  report?: { path: string; inconclusive: number; notes?: string[] };
 }
 
 /** Everything the menu needs from the CLI; tests pass fakes, `cli.ts` passes the real thing. */
@@ -75,6 +88,13 @@ export interface MenuHost {
   configFile: () => string;
   /** Save the Telegram api_id / api_hash in the config file (atomic, mode 600, other settings kept); throws on failure. */
   saveTelegramCredentials: (apiId: number, apiHash: string) => void;
+  /** Clock for account rests (default: the real one). */
+  now?: () => number;
+  /**
+   * Read from the results database; `undefined` when there is none yet or it cannot be opened. Absent: the menu knows
+   * accounts by their session folders only.
+   */
+  readStore?: <T>(cfg: Config, read: (store: Store) => T) => T | undefined;
   /** Run `phone-app-checker <args...>` exactly as typed on the command line; never throws. */
   run: (args: string[]) => Promise<CommandResult>;
   /** Language given with `--lang` (beats the environment and the saved choice). */
@@ -98,8 +118,8 @@ interface Menu {
   say: (text?: string) => void;
   /** Language the menu is shown in; the user can change it with `L`. */
   lang: Lang;
-  /** The last CSV and report used in this session (defaults for "view latest report"). */
-  last: { csv?: string; out?: string };
+  /** The last CSV used in this session (the default for "rebuild the report"). */
+  lastCsv?: string;
   /** Colours, icons and window size of the menu's output; plain (no ANSI) unless the output is a real terminal. */
   ui: Ui;
   /** The theme preference the menu draws with (`--theme`, then the config, then `auto`). */
@@ -167,7 +187,13 @@ export function normalizeDroppedPath(raw: string, homeDir: string, cwd: string):
 
 /** Why `path` cannot be used as the input CSV, or `undefined` when it is a readable regular file. */
 function inputProblem(menu: Menu, path: string): string | undefined {
-  const stat = statSync(path, { throwIfNoEntry: false });
+  let stat: Stats | undefined;
+  try {
+    stat = statSync(path, { throwIfNoEntry: false });
+  } catch (error) {
+    // A folder on the way may not be entered; anything else (a pasted text far too long for a path) is no file at all.
+    if ((error as NodeJS.ErrnoException).code === 'EACCES') return t(menu, 'fileNoPermission', { path: shown(path) });
+  }
   if (stat === undefined) return t(menu, 'fileNotFound', { path: shown(path) });
   if (!stat.isFile()) return t(menu, 'notAFile', { path: shown(path) });
   if (stat.size === 0) return t(menu, 'fileEmpty', { path: shown(path) });
@@ -218,11 +244,7 @@ function recentsFor(menu: Menu, cfg: Config): RecentFiles | null {
 
 /** A file that exists and can be stated; permission errors, ENOTDIR and link loops all read as absent. */
 function fileExists(path: string): boolean {
-  try {
-    return statSync(path, { throwIfNoEntry: false })?.isFile() === true;
-  } catch {
-    return false;
-  }
+  return safeStat(path)?.isFile() === true;
 }
 
 /** `2026-10-12 22:30` in local time — the stamp a history row leads with. */
@@ -332,27 +354,38 @@ async function pickCsvPath(menu: Menu, cfg: Config, fallback?: string): Promise<
       say(problem);
     }
   }
-  if (!canSelect(host.io, menu.ui)) say(t(menu, 'askCsvIntro'));
+  say(t(menu, 'askCsvIntro'));
   return typedCsvPath(menu, [], fallback);
 }
 
+/** A phone list the user has confirmed, with the phone column when the detected one was changed. */
+interface ChosenCsv {
+  path: string;
+  /** 1-based column number for `--column`; absent = automatic. */
+  column?: string;
+  parsed: ParsedInput;
+}
+
+/** `--column` for the commands, when the user chose a column. */
+const columnArgs = ({ column }: ChosenCsv): string[] => (column === undefined ? [] : [`--column=${column}`]);
+
+/** `Columns: 1 name · 2 phone (type a number ...)`: untitled columns and titles that look like data show their number only. */
+function columnsLine(menu: Menu, titles: readonly string[]): string {
+  const list = titles.slice(0, SHOWN_COLUMNS).map((title, index) => `${index + 1} ${safeLabel(title)}`.trimEnd());
+  if (titles.length > SHOWN_COLUMNS) list.push(menu.ui.icons.ellipsis);
+  return `  ${t(menu, 'previewColumns', { list: list.join(' · ') })}`;
+}
+
 /**
- * Show what the chosen file will give the run — rows, usable numbers, unusable examples and the
- * countries found — using the same `readPhoneCsv` the check command uses (local, no network).
- * False when the file cannot be parsed.
+ * Show what the chosen file will give the run - rows, usable numbers, unusable examples and the
+ * countries found - from the same `readPhoneCsv` the check command uses (local, no network).
  */
-function previewCsv(menu: Menu, cfg: Config, path: string): boolean {
+function showPreview(menu: Menu, path: string, parsed: ParsedInput, usable: number): void {
   const { say, ui } = menu;
-  let parsed: ParsedInput;
-  try {
-    parsed = readPhoneCsv(path, { defaultRegion: cfg.defaultRegion });
-  } catch (error) {
-    say(t(menu, 'commandError', { error: shown(error instanceof Error ? error.message : String(error)) }));
-    return false;
-  }
-  say(`${ui.icons.ok} ${t(menu, 'previewTitle', { name: shown(basename(path)), column: parsed.column })}`);
+  const column = parsed.hasHeader ? safeLabel(parsed.column) : parsed.column;
+  say(`${usable > 0 ? ui.icons.ok : ui.icons.warn} ${t(menu, 'previewTitle', { name: shown(basename(path)), column })}`);
   const unusable = parsed.entries.filter((entry) => entry.phone === null);
-  say(`  ${t(menu, 'previewCounts', { rows: parsed.rows, usable: parsed.entries.length - unusable.length, unusable: unusable.length })}`);
+  say(`  ${t(menu, 'previewCounts', { rows: parsed.rows, usable, unusable: unusable.length })}`);
   if (unusable.length > 0) {
     const examples = unusable.slice(0, 2).map((entry) => shown(JSON.stringify(entry.input)));
     say(`  ${t(menu, 'previewUnusable', { examples: examples.join(', ') })}`);
@@ -365,54 +398,142 @@ function previewCsv(menu: Menu, cfg: Config, path: string): boolean {
     const list = [...countries.entries()].sort((a, b) => b[1] - a[1]).map(([country, count]) => `${country} ${count}`).join(' · ');
     say(`  ${t(menu, 'previewCountries', { list })}`);
   }
-  return true;
 }
 
-/** Enter (or a yes word) keeps the file; `b` or a no word goes back to picking one. */
-async function confirmCsv(menu: Menu): Promise<boolean> {
+/**
+ * The question under a preview: Enter (or a yes word) keeps the file, a column number reads it again with that column, `b`
+ * or a no word goes back to picking one. Without a usable number there is nothing to continue with, so Enter asks again.
+ */
+async function confirmCsv(menu: Menu, usable: number, columns: number): Promise<'use' | 'back' | { column: string }> {
   for (;;) {
-    const answer = (await askVisible(t(menu, 'previewPrompt'), menu.host.io)).trim();
-    if (answer === '') return true;
-    if (BACK_CHAR.test(answer)) return false;
-    const parsed = parseYesNo(answer, menu.lang);
-    if (parsed !== undefined) return parsed;
-    menu.say(t(menu, 'confirmRetry'));
+    const answer = (await askVisible(t(menu, usable > 0 ? 'previewPrompt' : 'previewPromptNone'), menu.host.io)).trim();
+    if (BACK_CHAR.test(answer)) return 'back';
+    if (/^\d+$/.test(answer) && Number(answer) >= 1 && Number(answer) <= columns) return { column: String(Number(answer)) };
+    const parsed = answer === '' ? true : parseYesNo(answer, menu.lang);
+    if (parsed === false) return 'back';
+    if (parsed === true && usable > 0) return 'use';
+    if (parsed === undefined) menu.say(t(menu, 'confirmRetry'));
+  }
+}
+
+/** Preview `path` and settle its phone column with the user; `undefined` = pick another file. */
+async function previewCsv(menu: Menu, cfg: Config, path: string): Promise<ChosenCsv | undefined> {
+  let column: string | undefined;
+  for (;;) {
+    let parsed: ParsedInput | undefined;
+    let titles: readonly string[];
+    try {
+      parsed = readPhoneCsv(path, { column, defaultRegion: cfg.defaultRegion });
+      titles = parsed.titles;
+    } catch (error) {
+      menu.say(t(menu, 'commandError', { error: shown(error instanceof Error ? error.message : String(error)) }));
+      // Only a missing phone column can be put right by naming one; any other problem needs another file.
+      if (!(error instanceof PhoneColumnError)) return undefined;
+      titles = error.titles;
+    }
+    const usable = parsed === undefined ? 0 : parsed.entries.filter((entry) => entry.phone !== null).length;
+    if (parsed !== undefined) showPreview(menu, path, parsed, usable);
+    if (titles.length > 1) menu.say(columnsLine(menu, titles));
+    const answer = await confirmCsv(menu, usable, titles.length);
+    if (answer === 'back') return undefined;
+    if (answer === 'use') {
+      if (parsed !== undefined) return { path, parsed, ...(column === undefined ? {} : { column }) };
+      continue;
+    }
+    column = answer.column;
   }
 }
 
 /** The file question plus the preview gate in one loop; `b` backtracks a file at a time. */
-async function pickCsvAndPreview(menu: Menu, cfg: Config, fallback?: string): Promise<string | undefined> {
+async function pickCsvAndPreview(menu: Menu, cfg: Config, fallback?: string): Promise<ChosenCsv | undefined> {
   for (;;) {
-    const csv = await pickCsvPath(menu, cfg, fallback);
-    if (csv === undefined) return undefined;
-    if (previewCsv(menu, cfg, csv) && (await confirmCsv(menu))) return csv;
+    const path = await pickCsvPath(menu, cfg, fallback);
+    if (path === undefined) return undefined;
+    const chosen = await previewCsv(menu, cfg, path);
+    if (chosen !== undefined) return chosen;
   }
 }
+
+/** Default report name: that of the phone list, so two lists in one folder never share a report. */
+const reportNameFor = (csv: string): string => `${basename(csv, extname(csv))}-report.csv`;
 
 /** Default report location: next to the CSV when that folder is writable, else the current folder. */
 function defaultReportPath(csv: string, cwd: string): string {
   const dir = dirname(csv);
   try {
     accessSync(dir, constants.W_OK);
-    return join(dir, DEFAULT_REPORT_NAME);
+    return join(dir, reportNameFor(csv));
   } catch {
-    return join(cwd, DEFAULT_REPORT_NAME);
+    return join(cwd, reportNameFor(csv));
   }
 }
 
-/** Ask where the report goes and confirm before replacing an existing file; `undefined` = cancelled. */
-async function askReportPath(menu: Menu, csv: string): Promise<string | undefined> {
-  const { host, say } = menu;
-  const fallback = defaultReportPath(csv, host.cwd);
-  const answer = (await askVisible(t(menu, 'askReportPrompt', { path: shown(fallback) }), host.io)).trim();
-  if (BACK_CHAR.test(answer)) return undefined;
-  let out = normalizeDroppedPath(answer, host.homeDir, host.cwd) ?? fallback;
-  if (statSync(out, { throwIfNoEntry: false })?.isDirectory()) out = join(out, DEFAULT_REPORT_NAME);
-  if (existsSync(out) && !(await confirm(menu, t(menu, 'reportExists', { path: shown(out) }), false))) {
-    say(t(menu, 'cancelledNoOverwrite'));
-    return undefined;
+/**
+ * True when `out` is an earlier report of this phone list, which a new run simply updates: the run history says so, or
+ * every number in the report is in the list (a report rebuilt or written by a command, a list that has only grown).
+ */
+function isReportOf(cfg: Config, csv: ChosenCsv, out: string): boolean {
+  if (!isPriorReport(out)) return false;
+  const writer = openRunHistory(cfg.dataDir)?.list().find((run) => run.report === out);
+  if (writer?.csv === csv.path) return true;
+  const numbers = new Set(csv.parsed.entries.map((entry) => entry.phone?.e164));
+  try {
+    return readReportRows(out).every((row) => row.e164 === '' || numbers.has(row.e164));
+  } catch {
+    return false;
   }
-  return out;
+}
+
+/**
+ * Make sure a report can be written at `out`, offering to create a missing folder; says why not and returns false
+ * otherwise. An existing file is not a problem here: replacing it is the next question.
+ */
+async function reportPathUsable(menu: Menu, cfg: Config, csv: string, out: string): Promise<boolean> {
+  const folder = dirname(out);
+  for (;;) {
+    try {
+      checkReportTarget(out, { force: true, protectedFiles: [csv], protectedDirs: [cfg.dataDir] });
+      checkReportFolder(out);
+      return true;
+    } catch (error) {
+      const problem = error instanceof ReportTargetError ? error.problem : undefined;
+      if (problem === 'no_folder') {
+        if (!(await confirm(menu, t(menu, 'reportFolderMissing', { path: shown(folder) }), true))) return false;
+        try {
+          mkdirSync(folder, { recursive: true });
+          continue;
+        } catch {
+          menu.say(t(menu, 'reportFolderFailed', { path: shown(folder) }));
+        }
+      } else if (problem === 'input') menu.say(t(menu, 'reportIsInput'));
+      else if (problem === 'data') menu.say(t(menu, 'reportInDataFolder'));
+      else if (problem === 'read_only_folder') menu.say(t(menu, 'reportFolderReadOnly', { path: shown(folder) }));
+      else menu.say(t(menu, 'reportPathUnusable', { path: shown(out) }));
+      return false;
+    }
+  }
+}
+
+/**
+ * Ask where the report goes until the answer can be used; `undefined` = the user went back. An earlier report of the same
+ * list is updated without a question. Any other existing file is replaced only after a yes (`force`); a no asks for
+ * another name, with a free one as the new default, so the file, column and app choices are never lost.
+ */
+async function askReportPath(menu: Menu, cfg: Config, csv: ChosenCsv): Promise<{ out: string; force: boolean } | undefined> {
+  const { host, say } = menu;
+  let fallback = defaultReportPath(csv.path, host.cwd);
+  for (;;) {
+    const answer = (await askVisible(t(menu, 'askReportPrompt', { path: shown(fallback) }), host.io)).trim();
+    if (BACK_CHAR.test(answer)) return undefined;
+    let out = normalizeDroppedPath(answer, host.homeDir, host.cwd) ?? fallback;
+    if (safeStat(out)?.isDirectory() === true) out = join(out, reportNameFor(csv.path));
+    if (!(await reportPathUsable(menu, cfg, csv.path, out))) continue;
+    // lstat: a link that leads nowhere is still something in the way.
+    if (lstatSync(out, { throwIfNoEntry: false }) === undefined || isReportOf(cfg, csv, out)) return { out, force: false };
+    if (await confirm(menu, t(menu, 'reportExists', { path: shown(out) }), false)) return { out, force: true };
+    fallback = freeSibling(out);
+    say(t(menu, 'reportPickAnother'));
+  }
 }
 
 /** Apps that have at least one logged-in account, each with its account names. */
@@ -425,13 +546,22 @@ function loggedInApps(cfg: Config): Map<App, string[]> {
   return found;
 }
 
+/** The logged-in accounts with their recorded state: what the home screen and the accounts list show. */
+function accountsView(menu: Menu, cfg: Config): AccountsView {
+  return {
+    logged: loggedInApps(cfg),
+    states: menu.host.readStore?.(cfg, (store) => store.listAccounts()) ?? [],
+    now: (menu.host.now ?? Date.now)(),
+  };
+}
+
 /**
- * Pick apps by number or name ("1,3", "telegram zalo"); Enter = all of `available`.
+ * Pick apps by number or name ("1,3", "telegram zalo") out of `available`; Enter = `preselected`.
  * Returns an error message for input that names nothing usable.
  */
-function parseAppSelection(menu: Menu, answer: string, available: readonly App[]): App[] | string {
+function parseAppSelection(menu: Menu, answer: string, available: readonly App[], preselected: readonly App[]): App[] | string {
   const tokens = answer.split(/[\s,;]+/).filter((token) => token !== '');
-  if (tokens.length === 0) return [...available];
+  if (tokens.length === 0) return [...preselected];
   const picked = new Set<App>();
   for (const token of tokens) {
     const name = token.toLowerCase();
@@ -444,22 +574,26 @@ function parseAppSelection(menu: Menu, answer: string, available: readonly App[]
 
 /**
  * Which logged-in apps the check uses. A checklist on a rich terminal (space ticks, Enter runs),
- * the numbered prompt elsewhere; `b` goes back. `undefined` when the user backs out.
+ * the numbered prompt elsewhere; `b` goes back. `undefined` when the user backs out. Apps turned off in the config are
+ * offered but never preselected: pressing Enter must not contact them.
  */
-async function chooseApps(menu: Menu, logged: Map<App, string[]>): Promise<App[] | undefined> {
+async function chooseApps(menu: Menu, cfg: Config, logged: Map<App, string[]>): Promise<App[] | undefined> {
   const available = [...logged.keys()];
   if (available.length === 1) return [...available];
+  const enabled = available.filter((app) => cfg.apps[app].enabled);
+  const names = (app: App): string => (logged.get(app) ?? []).map(shown).join(', ');
+  const off = (app: App): string => (cfg.apps[app].enabled ? '' : ` · ${t(menu, 'appsOff')}`);
   if (canSelect(menu.host.io, menu.ui)) {
     const items: SelectItem<App>[] = available.map((app) => ({
       value: app,
       label: app,
-      detail: (logged.get(app) ?? []).map(shown).join(', ') || undefined,
+      detail: `${names(app)}${off(app)}`,
     }));
     for (;;) {
       const result = await selectMany(menu.host.io, menu.ui, {
         title: t(menu, 'appsTitle'),
         items,
-        checked: available,
+        checked: enabled,
         hint: t(menu, 'appsHint'),
       });
       if (!result.picked) return undefined;
@@ -469,21 +603,27 @@ async function chooseApps(menu: Menu, logged: Map<App, string[]>): Promise<App[]
   }
   menu.say(t(menu, 'appsLoggedInHeader'));
   available.forEach((app, index) => {
-    const names = (logged.get(app) ?? []).map(shown).join(', ');
-    menu.say(`  ${index + 1}. ${app}${names === '' ? '' : ` (${names})`}`);
+    menu.say(`  ${index + 1}. ${app} (${names(app)})${off(app)}`);
   });
+  const question =
+    enabled.length === available.length
+      ? t(menu, 'appsChoosePrompt')
+      : enabled.length === 0
+        ? t(menu, 'appsChooseNumbers')
+        : t(menu, 'appsChoosePromptOn', { apps: enabled.join(', ') });
   for (;;) {
-    const answer = await askVisible(t(menu, 'appsChoosePrompt'), menu.host.io);
+    const answer = await askVisible(question, menu.host.io);
     if (BACK_CHAR.test(answer.trim())) return undefined;
-    const picked = parseAppSelection(menu, answer, available);
-    if (typeof picked !== 'string') return picked;
-    menu.say(picked);
+    const picked = parseAppSelection(menu, answer, available, enabled);
+    if (typeof picked === 'string') menu.say(picked);
+    else if (picked.length > 0) return picked;
   }
 }
 
+/** Say what went wrong, if anything. Code 130 is Ctrl+C: the user asked for it, so it is not a failure. */
 function reportCommandResult(menu: Menu, result: CommandResult): void {
   if (result.error !== undefined) menu.say(t(menu, 'commandError', { error: result.error }));
-  if (result.code !== 0) menu.say(t(menu, 'commandFailed', { code: result.code }));
+  if (result.code !== 0 && result.code !== 130) menu.say(t(menu, 'commandFailed', { code: result.code }));
 }
 
 /** Load the config for an action; on failure show why and return undefined. */
@@ -509,24 +649,16 @@ async function checkCsv(menu: Menu): Promise<void> {
   }
   const csv = await pickCsvAndPreview(menu, cfg);
   if (csv === undefined) return;
-  const apps = await chooseApps(menu, logged);
+  const apps = await chooseApps(menu, cfg, logged);
   if (apps === undefined) return;
-  const out = await askReportPath(menu, csv);
-  if (out === undefined) return;
-  menu.last = { csv, out };
-  recentsFor(menu, cfg)?.add(csv);
+  const target = await askReportPath(menu, cfg, csv);
+  if (target === undefined) return;
+  menu.lastCsv = csv.path;
+  recentsFor(menu, cfg)?.add(csv.path);
 
   say(t(menu, 'checkStarting', { apps: apps.join(', ') }));
-  const result = await runVia(menu, ['check', '--out', out, '--apps', apps.join(','), '--', csv]);
-  reportCommandResult(menu, result);
-  if (result.code === 0) {
-    showReportDone(menu, out, result, true);
-    if (result.report !== undefined) await pauseOrReveal(menu, result.report.path);
-  } else if (result.code === 130) {
-    printReportBox(menu, out, result);
-    say(t(menu, 'checkInterrupted', { path: shown(out) }));
-    if (result.report !== undefined) await pauseOrReveal(menu, result.report.path);
-  }
+  const result = await runVia(menu, ['check', '--out', target.out, ...(target.force ? ['--force'] : []), '--apps', apps.join(','), ...columnArgs(csv), '--', csv.path]);
+  await closeRun(menu, target.out, result, true);
 }
 
 /** After a check/summary: Enter returns to the menu, `o` reveals the report in Finder. */
@@ -543,18 +675,31 @@ async function pauseOrReveal(menu: Menu, path: string): Promise<void> {
   }
 }
 
-/** Closing box of a check on a rich terminal; false (nothing printed) on a plain one or when no report was written. */
-function printReportBox(menu: Menu, out: string, result: CommandResult): boolean {
-  if (!menu.ui.rich || result.report === undefined) return false;
-  for (const line of reportBox(menu.ui, menu.lang, { path: out, inconclusive: result.report.inconclusive })) menu.say(line);
-  return true;
-}
-
-/** "Report saved to ..." (box on a rich terminal) or the classic one-line message. */
-function showReportDone(menu: Menu, out: string, result: CommandResult, withHint: boolean): void {
-  if (printReportBox(menu, out, result)) return;
-  menu.say(t(menu, 'reportDone', { path: shown(out) }));
-  if (withHint) menu.say(t(menu, 'checkSummaryHint'));
+/**
+ * The end of a check or a rebuild: an error, or the one closing message - the report box on a rich terminal, the same facts
+ * as lines on a plain one - and then a pause, so the menu does not push the result off the screen.
+ */
+async function closeRun(menu: Menu, asked: string, result: CommandResult, withHint: boolean): Promise<void> {
+  const { say, ui } = menu;
+  reportCommandResult(menu, result);
+  if (result.code !== 0 && result.code !== 130) return;
+  const { report } = result;
+  const path = report?.path ?? asked;
+  if (ui.rich && report !== undefined) {
+    for (const line of reportBox(ui, menu.lang, report)) say(line);
+  } else if (result.code === 130 || (report?.inconclusive ?? 0) > 0) {
+    if (result.code === 130) say(t(menu, 'checkInterrupted', { path: shown(path) }));
+    else {
+      say(`${ui.icons.warn} ${t(menu, 'finalIncomplete', { count: report?.inconclusive ?? 0 })}`);
+      say(t(menu, 'finalIncompleteNext'));
+      say(t(menu, 'reportSavedTo', { path: shown(path) }));
+    }
+    for (const note of report?.notes ?? []) say(`  ${note}`);
+  } else {
+    say(t(menu, 'reportDone', { path: shown(path) }));
+    if (withHint) say(t(menu, 'checkSummaryHint'));
+  }
+  if (report !== undefined) await pauseOrReveal(menu, path);
 }
 
 /** The status text of one app in the login list: "not set up" or "logged in: n accounts (names)". */
@@ -890,33 +1035,58 @@ async function viewReport(menu: Menu): Promise<void> {
   const cfg = configOrReport(menu);
   if (cfg === undefined) return;
   say(t(menu, 'reportIntro'));
-  const csv = await pickCsvAndPreview(menu, cfg, menu.last.csv);
+  const csv = await pickCsvAndPreview(menu, cfg, menu.lastCsv);
   if (csv === undefined) return;
-  const out = await askReportPath(menu, csv);
-  if (out === undefined) return;
-  menu.last = { csv, out };
-  recentsFor(menu, cfg)?.add(csv);
-  const apps = [...loggedInApps(cfg).keys()];
-  const result = await runVia(menu, ['report', '--out', out, ...(apps.length > 0 ? ['--apps', apps.join(',')] : []), '--', csv]);
-  reportCommandResult(menu, result);
-  if (result.code === 0) showReportDone(menu, out, result, false);
+  const target = await askReportPath(menu, cfg, csv);
+  if (target === undefined) return;
+  menu.lastCsv = csv.path;
+  recentsFor(menu, cfg)?.add(csv.path);
+  // Saved answers belong in the report whether or not the app still has an account.
+  const numbers = csv.parsed.entries.flatMap((entry) => (entry.phone === null ? [] : [entry.phone]));
+  const saved = host.readStore?.(cfg, (store) => appsWithResults(store, numbers)) ?? [];
+  const logged = loggedInApps(cfg);
+  const apps = APPS.filter((app) => logged.has(app) || saved.includes(app));
+  const result = await runVia(menu, [
+    'report',
+    '--out',
+    target.out,
+    ...(target.force ? ['--force'] : []),
+    ...(apps.length > 0 ? ['--apps', apps.join(',')] : []),
+    ...columnArgs(csv),
+    '--',
+    csv.path,
+  ]);
+  await closeRun(menu, target.out, result, false);
 }
 
 /**
- * Re-show one remembered run: the summary is re-read from the report file and drawn with the run's
- * own app list and the menu's live translator and Ui, then `o` reveals the report. A report that is
- * missing (or no longer readable as ours) yields a notice and the run's log is offered instead.
+ * Re-show one remembered run from the counts stored with it, with the run's own app list and the menu's live translator
+ * and Ui, then `o` reveals the report; a report that is gone or was changed since is said so. A run recorded before counts
+ * were stored is re-read from its report file, which may hold a later run by now - also said. When there is nothing to
+ * draw, the run's log is offered instead.
  */
 async function showRun(menu: Menu, run: RunEntry): Promise<void> {
   const { say } = menu;
-  if (fileExists(run.report)) {
+  const exists = fileExists(run.report);
+  let summary: ReportSummary | undefined;
+  if (run.counts !== undefined) summary = summaryOf(run.counts);
+  else if (exists) {
     try {
-      const rows = readReportRows(run.report);
-      for (const line of formatSummary(summarize(rows), menu.ui, { apps: run.apps, tr: translator(menu.lang) }).split('\n')) say(line);
-      await pauseOrReveal(menu, run.report);
-      return;
+      summary = summarize(readReportRows(run.report));
     } catch {
       // A report that cannot be parsed as ours counts as missing.
+    }
+  }
+  if (summary !== undefined) {
+    for (const line of formatSummary(summary, menu.ui, { apps: run.apps, tr: translator(menu.lang) }).split('\n')) say(line);
+    if (run.counts === undefined) say(t(menu, 'historyFromFile'));
+    else if (exists && run.reportStamp !== undefined) {
+      const stamp = stampOf(run.report);
+      if (stamp?.size !== run.reportStamp.size || stamp.mtimeMs !== run.reportStamp.mtimeMs) say(t(menu, 'historyReportChanged'));
+    }
+    if (exists) {
+      await pauseOrReveal(menu, run.report);
+      return;
     }
   }
   say(t(menu, 'historyReportMissing'));
@@ -925,12 +1095,13 @@ async function showRun(menu: Menu, run: RunEntry): Promise<void> {
     await pauseOrReveal(menu, run.log);
   } else {
     say(t(menu, 'historyLogMissing'));
+    if (summary !== undefined) await pauseForMenu(menu);
   }
 }
 
 /**
- * "5 History": the last twenty check runs, newest first. Enter re-shows the run's summary (re-read
- * from its report, `o` reveals it); when the report is gone the row says so and the log is offered.
+ * "5 History": the last twenty check runs, newest first. Enter re-shows the run's summary (`o` reveals
+ * its report); when the report is gone the row says so and the log is offered.
  * `b` goes back; on a plain terminal the rows are numbered and Enter leaves.
  */
 async function showHistory(menu: Menu): Promise<void> {
@@ -1090,18 +1261,24 @@ function showMenuRows(menu: Menu): void {
   menu.say(`  0. ${t(menu, 'menuQuit')}`);
 }
 
+/** What the home screen says above the rows: the accounts, or why the configuration cannot be used and how to mend it. */
+function homeState(menu: Menu): { accounts?: AccountsView; problem: string[] } {
+  try {
+    return { accounts: accountsView(menu, menu.host.loadConfig()), problem: [] };
+  } catch (error) {
+    const reason = shown(error instanceof Error ? error.message : String(error));
+    return { problem: [t(menu, 'homeConfigProblem', { reason }), t(menu, 'configFixHint', { file: shown(menu.host.configFile()) })] };
+  }
+}
+
 /** The plain-tier menu: title line, the accounts status (same facts as the banner strip), the numbered rows. */
 function showMenu(menu: Menu): void {
   menu.say();
   menu.say(`=== ${APP_TITLE} ${menu.host.version} ===`);
-  let logged: Map<App, string[]> | undefined;
-  try {
-    logged = loggedInApps(menu.host.loadConfig());
-  } catch {
-    // A broken config is reported by the actions that need it; the status line is just absent.
-  }
-  if (logged !== undefined) {
-    menu.say(`${t(menu, 'bannerAccounts')} ${statusStrip(menu.ui, menu.lang, logged).join(' · ')}`);
+  const { accounts, problem } = homeState(menu);
+  for (const line of problem) menu.say(line);
+  if (accounts !== undefined) {
+    menu.say(`${t(menu, 'bannerAccounts')} ${statusStrip(menu.ui, menu.lang, accounts).join(' · ')}`);
   }
   showMenuRows(menu);
 }
@@ -1132,16 +1309,12 @@ async function readChoice(menu: Menu): Promise<string> {
   const { host, ui } = menu;
   if (ui.rich) {
     menu.say();
-    let logged: Map<App, string[]> | undefined;
-    try {
-      logged = loggedInApps(host.loadConfig());
-    } catch {
-      // A broken config is reported by the actions that need it; the banner just has no accounts strip.
-    }
+    const home = homeState(menu);
     if (ui.rows >= 20) {
-      for (const line of banner(ui, menu.lang, host.version, logged)) menu.say(line);
-    } else if (logged !== undefined) {
-      for (const line of statusStrip(ui, menu.lang, logged)) menu.say(`  ${line}`);
+      for (const line of banner(ui, menu.lang, host.version, home)) menu.say(line);
+    } else {
+      for (const line of home.problem) menu.say(line);
+      if (home.accounts !== undefined) for (const line of statusStrip(ui, menu.lang, home.accounts)) menu.say(`  ${line}`);
     }
     if (canSelect(host.io, ui) && ui.rows >= 12) {
       const result = await selectMenu(host.io, ui, { items: menuItems(menu), hint: menuHint(menu) });
@@ -1155,8 +1328,40 @@ async function readChoice(menu: Menu): Promise<string> {
 }
 
 /**
- * `accounts` plus actions on a rich terminal: `r` resets the highlighted account's cooldown through the
- * existing `account-reset` command, `l` starts a fresh login, Enter logs the highlighted account in again.
+ * `r` on an account: say why it is not in use and what ending that early means, then ask, defaulting to no. The rest and
+ * the disabled flag protect the account, and only a new login helps one the platform has shut out, so that comes first.
+ */
+async function resetAccount(menu: Menu, view: AccountsView, app: App, account: string): Promise<'login' | 'reset' | 'kept'> {
+  const state: AccountState | undefined = view.states.find((candidate) => candidate.app === app && candidate.name === account);
+  const standing = accountStanding(state, view.now);
+  if (state === undefined || standing === 'ready') {
+    menu.say(t(menu, 'resetNothing', { app, account }));
+    return 'kept';
+  }
+  if (standing === 'disabled') {
+    menu.say(t(menu, 'resetDisabledWhy', { app, account, reason: shown(state.disabledReason ?? '') }));
+    if (await confirm(menu, t(menu, 'resetLoginInstead'), true)) return 'login';
+  } else {
+    const time = formatLocalTime(state.cooldownUntil, view.now);
+    menu.say(t(menu, 'resetRestingWhy', { app, account, time, left: formatDuration(state.cooldownUntil - view.now) }));
+  }
+  if (!(await confirm(menu, t(menu, 'resetConfirm'), false))) return 'kept';
+  reportCommandResult(menu, await runVia(menu, ['account-reset', app, account]));
+  return 'reset';
+}
+
+/** The second line of an account in the list: only when it is not ready. */
+function standingDetail(menu: Menu, view: AccountsView, app: App, name: string): string | undefined {
+  const state = view.states.find((candidate) => candidate.app === app && candidate.name === name);
+  const standing = accountStanding(state, view.now);
+  if (state === undefined || standing === 'ready') return undefined;
+  if (standing === 'disabled') return `${menu.ui.icons.fail} ${t(menu, 'dashDisabled')}`;
+  return `${menu.ui.icons.waiting} ${t(menu, 'progressRestingUntil', { clock: formatLocalTime(state.cooldownUntil, view.now) })}`;
+}
+
+/**
+ * `accounts` plus actions on a rich terminal: `r` ends the highlighted account's rest or clears its disabled flag, after
+ * a question, through the existing `account-reset` command, `l` starts a fresh login, Enter logs the highlighted account in again.
  */
 async function showAccounts(menu: Menu): Promise<void> {
   const { host, say } = menu;
@@ -1172,11 +1377,12 @@ async function showAccounts(menu: Menu): Promise<void> {
     await pauseForMenu(menu);
     return;
   }
-  const items: SelectItem<{ app: App; name: string }>[] = [];
-  for (const [app, names] of logged) {
-    for (const name of names) items.push({ value: { app, name }, label: `${app}: ${shown(name)}` });
-  }
   for (;;) {
+    const view = accountsView(menu, cfg);
+    const items: SelectItem<{ app: App; name: string }>[] = [];
+    for (const [app, names] of logged) {
+      for (const name of names) items.push({ value: { app, name }, label: `${app}: ${shown(name)}`, detail: standingDetail(menu, view, app, name) });
+    }
     const result = await selectMenu(host.io, menu.ui, {
       title: t(menu, 'accountsTitle'),
       items,
@@ -1188,7 +1394,15 @@ async function showAccounts(menu: Menu): Promise<void> {
       if (action === undefined) return;
       const row = items[action.index] as SelectItem<{ app: App; name: string }>;
       if (action.key === 'r') {
-        reportCommandResult(menu, await runVia(menu, ['account-reset', row.value.app, row.value.name]));
+        const { app, name } = row.value;
+        const outcome = await resetAccount(menu, view, app, name);
+        if (outcome === 'login') {
+          // Replacing the old session is what was just agreed to: no accounts to ask about again.
+          await loginFlow(menu, cfg, app, new Map(), name);
+          return;
+        }
+        // The table above the list still shows the old state: print it again.
+        if (outcome === 'reset') reportCommandResult(menu, await runVia(menu, ['accounts']));
         continue;
       }
       if (action.key === 'l') {
@@ -1338,7 +1552,6 @@ export async function runMenu(host: MenuHost): Promise<number> {
     // Every line goes through wrap(): the plain tier wraps at the window like the rich one (r3 §3.6 item 1).
     say: (text = '') => void host.io.output.write(`${wrap(text, menu.ui.columns - 1).join('\n')}\n`),
     lang,
-    last: {},
     ui: createUi(host.io.output as typeof host.io.output & UiStream, host.env, resolveTheme(themeMode, host.env)),
     themeMode,
     themeOverride: host.themeFlag !== undefined,

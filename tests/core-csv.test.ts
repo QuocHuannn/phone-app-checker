@@ -1,6 +1,7 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { parsePhoneCsv, readPhoneCsv } from '../src/csv.ts';
 
 const opts = { defaultRegion: 'VN' };
@@ -102,5 +103,61 @@ describe('readPhoneCsv errors', () => {
 
   it('tells a user without a --column option to name the phone header', () => {
     expect(() => parsePhoneCsv('name,city\nAn,HCM\n', opts)).toThrow(/Name its header "phone" \(or use --column\)\. Columns: 1:"name", 2:"city"/);
+  });
+});
+
+describe('choosing between columns with a promising title', () => {
+  const valid = (text: string) => {
+    const parsed = parsePhoneCsv(text, opts);
+    return [parsed.column, parsed.entries.filter((entry) => entry.phone !== null).length];
+  };
+
+  it.each([
+    ['an app column that says yes or no', 'Tên,Zalo,Số ĐT\nAn,có,0901234567\nBinh,không,0912345678\n', 'Số ĐT'],
+    ['an empty phone column before the used one', 'Name,Tel,Mobile\nAn,,0901234567\nBinh,,0912345678\n', 'Mobile'],
+    ['a column about phones', 'Name,Phone type,Phone number\nAn,iPhone,0901234567\nBinh,Nokia,0912345678\n', 'Phone number'],
+    ['codes that look like phone numbers', 'Mã,Liên hệ\n0901111111,0901234567\n0902222222,0912345678\n', 'Liên hệ'],
+    ['somebody else\'s number in a longer title', 'Số ĐT người giới thiệu,Liên hệ\n0901111111,0901234567\n0901111111,0912345678\n', 'Liên hệ'],
+    ['an app column filled a little better than the phone column', 'Phone,Zalo\n0901234567,0901111111\n0912345678,0902222222\n,0903333333\n', 'Phone'],
+    ['a date among the titles', 'Name,2026-10-01,Phone\nAn,x,0901234567\nBinh,,0912345678\n', 'Phone'],
+    ['a bare abbreviation', 'Tên,ĐT\nAn,0901234567\nBinh,0912345678\n', 'ĐT'],
+    ['a contact column with names and an untitled number column', 'Contact,Value\nAn,0901234567\nBinh,0912345678\n', 'Value'],
+  ])('%s', (_name, text, column) => {
+    expect(valid(text)).toEqual([column, 2]);
+  });
+
+  it('reads its own report back: the app columns hold answers, not numbers', () => {
+    const report = 'input,e164,country,telegram,whatsapp,zalo\n0901234567,+84901234567,VN,yes,not_found,yes\n';
+    expect(valid(report)).toEqual(['input', 1]);
+  });
+
+  it('keeps a phone column whose cells are all bad instead of checking some other column of digits', () => {
+    const parsed = parsePhoneCsv('Phone,Customer ID\n8.49E+10,0901234567\n8.49E+10,0912345678\n', opts);
+    expect(parsed.column).toBe('Phone');
+    expect(parsed.entries.every((entry) => entry.phone === null)).toBe(true);
+  });
+
+  it('lists every title for a caller that offers another column, and none of the cells of a headerless file', () => {
+    expect(parsePhoneCsv('Tên,Số ĐT\nAn,0901234567\n', opts).titles).toEqual(['Tên', 'Số ĐT']);
+    expect(parsePhoneCsv('An,0901234567\nBinh,0912345678\n', opts).titles).toEqual(['', '']);
+    expect(() => parsePhoneCsv('a,b\nx,y\n', opts)).toThrow(expect.objectContaining({ name: 'PhoneColumnError', titles: ['a', 'b'] }));
+  });
+});
+
+describe('the sep= line Excel writes first', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pac-csv-sep-'));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  it.each([
+    ['semicolon', 'sep=;\nName;Phone,Note\nAn;0901234567\n', 'Phone,Note'],
+    ['quoted, with a byte order mark and CRLF', '\uFEFF"sep=;"\r\nName;Phone\r\nAn;0901234567\r\n', 'Phone'],
+    ['tab', 'sep=\t\nName\tPhone\nAn\t0901234567\n', 'Phone'],
+  ])('%s: skipped, and it names the separator', (_name, text, column) => {
+    const file = join(dir, 'in.csv');
+    writeFileSync(file, text);
+    for (const parsed of [parsePhoneCsv(text, opts), readPhoneCsv(file, opts)]) {
+      expect(parsed).toMatchObject({ column, hasHeader: true, rows: 1 });
+      expect(parsed.entries.map((entry) => entry.phone?.e164)).toEqual(['+84901234567']);
+    }
   });
 });

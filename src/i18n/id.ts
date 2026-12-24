@@ -29,14 +29,13 @@ export const id = {
   confirmRetry: 'Ketik y (ya) atau t (tidak).',
   answerYes: 'y, ya, yes',
   answerNo: 't, tidak, n, no',
-  cancelledNoOverwrite: 'Dibatalkan, tidak ada file yang ditimpa.',
 
   askCsvIntro: 'Seret file CSV dari Finder ke jendela ini (atau ketik lokasinya), lalu tekan Enter.',
   askCsvPrompt: ({ hint }) => `File CSV (${hint}): `,
   askCsvHintBack: 'b = kembali',
   askCsvHintDefault: ({ path }) => `b = kembali · Enter = ${path}`,
   askReportPrompt: ({ path }) => `File laporan (Enter = ${path}): `,
-  reportExists: ({ path }) => `File ${path} sudah ada. Timpa`,
+  reportExists: ({ path }) => `File ${path} sudah ada dan bukan laporan sebelumnya untuk daftar ini. Timpa dan hilangkan isinya`,
 
   appsLoggedInHeader: 'Aplikasi yang sudah masuk:',
   appsChoosePrompt: 'Periksa aplikasi mana? (Enter = semua, atau angka dipisahkan koma): ',
@@ -212,7 +211,7 @@ export const id = {
   reportSavedTo: ({ path }) => `Laporan disimpan di ${path}`,
   finalNextOpen: 'Berikutnya: buka file dengan Excel atau Numbers (klik dua kali file).',
   finalNextFinder: ({ command }) => `Untuk menampilkannya di Finder, ketik: ${command}`,
-  finalIncomplete: ({ count }) => `INCOMPLETE: laporan ini BELUM final. Nomor tanpa jawaban terbaru: ${count}.`,
+  finalIncomplete: ({ count }) => `INCOMPLETE: laporan ini BELUM final. Pemeriksaan tanpa jawaban terbaru: ${count}.`,
   finalIncompleteNext: 'Jalankan pemeriksaan yang sama dengan file yang sama untuk melanjutkan; nomor yang sudah selesai tidak diulang.',
 
   qrPlainNote: 'Kode QR teks biasa (tanpa warna). Jika tidak bisa dipindai, pakai tema terminal terang atau terminal berwarna biasa (tanpa NO_COLOR).',
@@ -476,4 +475,36 @@ export const id = {
   themeDark: 'Gelap',
   themeLight: 'Terang',
   themeHighContrast: 'Kontras tinggi',
+
+  // v0.4.0: report updates, column choice, history counts, account states.
+  homeRestingCount: ({ count }) => `${count} istirahat`,
+  homeDisabledCount: ({ count }) => `${count} nonaktif`,
+  homeConfigProblem: ({ reason }) => `File konfigurasi tidak dapat dipakai, jadi pemeriksaan dan login belum bisa dijalankan: ${reason}`,
+  previewColumns: ({ list }) => `Kolom: ${list} (ketik angka untuk memakai kolom lain)`,
+  previewPromptNone: 'Tidak ada nomor telepon yang dapat dipakai di kolom ini. Ketik angka kolom lain, atau b = pilih file lain: ',
+  appsOff: 'dimatikan di konfigurasi',
+  appsChoosePromptOn: ({ apps }) => `Periksa aplikasi mana? (Enter = ${apps}, atau angka dipisahkan koma): `,
+  appsChooseNumbers: 'Periksa aplikasi mana? (angka dipisahkan koma): ',
+  reportPickAnother: 'Tidak ada yang diubah. Pilih nama lain untuk laporan.',
+  reportFolderMissing: ({ path }) => `Folder ${path} belum ada. Buat folder ini`,
+  reportFolderFailed: ({ path }) => `Folder ${path} tidak dapat dibuat. Pilih tempat lain untuk laporan.`,
+  reportFolderReadOnly: ({ path }) => `Tidak dapat menulis di folder ${path}. Pilih tempat lain untuk laporan.`,
+  reportIsInput: 'Laporan tidak boleh menimpa daftar nomor itu sendiri. Pilih nama lain.',
+  reportInDataFolder: 'Laporan tidak boleh disimpan di folder data program ini. Pilih tempat lain.',
+  reportPathUnusable: ({ path }) => `Ini tidak dapat dipakai sebagai file laporan: ${path}`,
+  historyReportChanged: 'File laporan sudah berubah sejak pemeriksaan ini. Tabel di atas adalah hasil pemeriksaan itu sendiri.',
+  historyFromFile: 'Pemeriksaan ini dicatat oleh versi lama, jadi tabel menampilkan isi file laporan saat ini.',
+  cliAccountNoSession: 'sesi tidak ada: masuk lagi',
+  cliKeptApps: ({ apps }) => `Tidak diperiksa kali ini, tetapi jawaban tersimpan tetap ada di laporan: ${apps}`,
+  cliReportMoved: ({ path, moved }) => `${path} berubah saat pemeriksaan berjalan, jadi dibiarkan. Laporan ada di ${moved}`,
+  cliReportNotWritten: ({ reason }) =>
+    `Laporan tidak dapat ditulis: ${reason}. Jawaban sudah tersimpan: jalankan pemeriksaan yang sama lagi, atau buat ulang laporan.`,
+  finalResumeAt: ({ time }) => `Nomor lain dapat diperiksa mulai ${time}.`,
+  resetRestingWhy: ({ app, account, time, left }) =>
+    `Akun ${app} "${account}" istirahat sampai ${time} (sisa ${left}): aplikasi meminta untuk melambat, atau pemeriksaan terakhir gagal. Mengakhiri istirahat lebih awal dapat membuat akun diblokir.`,
+  resetDisabledWhy: ({ app, account, reason }) =>
+    `Akun ${app} "${account}" nonaktif: ${reason}. Menghapus tanda ini tidak membuka blokir akun: periksa aplikasi di ponsel, lalu masuk lagi.`,
+  resetLoginInstead: 'Masuk lagi sekarang?',
+  resetConfirm: 'Tetap pakai akun ini lagi sekarang?',
+  resetNothing: ({ app, account }) => `Akun ${app} "${account}" tidak sedang istirahat atau nonaktif; tidak ada yang perlu dihapus.`,
 } satisfies Catalog;

@@ -1,10 +1,11 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parsePhoneCsv, type InputEntry } from '../src/csv.ts';
-import { buildReport, formatReportCsv, formatSummary, REPORT_COLUMNS, summarize, writeReport, type AppTotals, type ReportRow, type ReportSummary } from '../src/report.ts';
-import { createUi, stripAnsi } from '../src/ui.ts';
+import { appsWithResults, buildReport, checkReportTarget, formatReportCsv, formatSummary, REPORT_COLUMNS, summarize, writeReport, type AppTotals, type ReportRow, type ReportSummary } from '../src/report.ts';
+import { translator } from '../src/i18n/index.ts';
+import { createUi, displayWidth, stripAnsi } from '../src/ui.ts';
 import { Store } from '../src/store.ts';
 import { APPS, type App, type CheckStatus } from '../src/types.ts';
 import { COLS, countsFor, REPORT_HEADER, reportLine, statusesFor } from './helpers/report-rows.ts';
@@ -153,6 +154,39 @@ describe('report', () => {
   });
 });
 
+describe('reports of every release', () => {
+  // Written out on purpose: these are the files users have, whatever the code would write today.
+  it.each([
+    ['0.1.0', 'input,e164,country,telegram,whatsapp,zalo,viber,line,last_checked_at,telegram_checked_at,whatsapp_checked_at,zalo_checked_at,viber_checked_at,line_checked_at,telegram_stale,whatsapp_stale,zalo_stale,viber_stale,line_stale'],
+    ['0.2.0 and 0.3.0', 'input,e164,country,telegram,whatsapp,zalo,viber,line,threema,matrix,last_checked_at,telegram_checked_at,whatsapp_checked_at,zalo_checked_at,viber_checked_at,line_checked_at,threema_checked_at,matrix_checked_at,telegram_stale,whatsapp_stale,zalo_stale,viber_stale,line_stale,threema_stale,matrix_stale'],
+  ])('%s: recognised as a report of this tool, so it can be updated', (_release, header) => {
+    const dir = mkdtempSync(join(tmpdir(), 'checker-released-'));
+    dirs.push(dir);
+    const path = join(dir, 'report.csv');
+    writeFileSync(path, `${header}\n0901234567,+84901234567,VN,yes\n`);
+    expect(checkReportTarget(path)).toBe(path);
+    writeFileSync(path, `${header},note\n`);
+    expect(() => checkReportTarget(path)).toThrow(/not a report/);
+  });
+});
+
+describe('what a report covers', () => {
+  it('names the apps with saved results for these numbers, not for others', () => {
+    const { store, entries } = fixture();
+    const numbers = entries.flatMap((entry) => (entry.phone === null ? [] : [entry.phone]));
+    expect(appsWithResults(store, numbers)).toEqual(['telegram', 'whatsapp', 'zalo', 'viber']);
+    expect(appsWithResults(store, numbers.slice(1))).toEqual(['telegram']);
+  });
+
+  it('an answer the run itself fetched is current even with a max age of 0; older and future ones are not', () => {
+    const { store, entries } = fixture();
+    const rows = buildReport(store, entries, ['telegram', 'whatsapp', 'zalo'], { now: T3, maxAgeMs: 0, runStartedAt: T2 });
+    expect(rows[0]?.observations.telegram?.stale).toBe(true); // T1: before the run
+    expect(rows[1]?.observations.telegram?.stale).toBe(false); // T2: during the run
+    expect(rows[0]?.observations.zalo?.stale).toBe(true); // T4: in the future
+  });
+});
+
 describe('summary', () => {
   it('counts statuses per app and yes per country', () => {
     const { store, entries } = fixture();
@@ -185,6 +219,14 @@ describe('summary', () => {
     expect(rich).toContain(`${ESC}[32myes: ${ESC}[39m`);
     // Layout parity: stripping every escape sequence reproduces the plain tier byte for byte.
     expect(stripAnsi(rich)).toBe(formatSummary(summary));
+  });
+
+  it('lines the columns up in a language with double-width characters', () => {
+    const { store, entries } = fixture();
+    const text = formatSummary(summarize(buildReport(store, entries, ['telegram', 'whatsapp'], FRESH)), undefined, { tr: translator('zh') }).split('\n');
+    const start = text.findIndex((line) => line.startsWith('应用'));
+    const widths = text.slice(start, start + 1 + APPS.length).map(displayWidth);
+    expect(new Set(widths).size).toBe(1);
   });
 
   it('an empty report shows a dash instead of percentages', () => {

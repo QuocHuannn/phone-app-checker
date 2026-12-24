@@ -44,6 +44,8 @@ vi.mock('@mtcute/node', async (importOriginal) => {
   class FakeTelegramClient {
     calls: Array<{ method: string; params: Record<string, unknown>; timeout?: number }> = [];
     destroyed = false;
+    /** The connection never breaks here; adapter-telegram-wire.test.ts covers that with the real client. */
+    onConnectionState = { add: () => undefined, remove: () => undefined };
     options: Record<string, unknown>;
     constructor(options: Record<string, unknown>) {
       this.options = options;

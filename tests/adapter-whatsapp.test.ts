@@ -2,7 +2,7 @@ import { chmodSync, existsSync, mkdtempSync, readdirSync, rmSync, statSync, writ
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DisconnectReason, type BinaryNode } from 'baileys';
+import { DEFAULT_CONNECTION_CONFIG, DisconnectReason, type BinaryNode } from 'baileys';
 import type * as Baileys from 'baileys';
 import { whatsappAdapter } from '../src/adapters/whatsapp.ts';
 import { QrScreen } from '../src/qr.ts';
@@ -10,11 +10,13 @@ import { AccountBanned, RateLimited, type AdapterContext, type PhoneNumber } fro
 
 type Handler = (update: Record<string, unknown>) => void;
 
+// What the real Baileys puts on the wire (one lookup, one acknowledgement, one new code) is tested in adapter-whatsapp-wire.test.ts.
+
 interface FakeSocket {
   handlers: Record<string, Handler[]>;
   wsHandlers: Record<string, ((node: unknown) => void)[]>;
   ended: boolean;
-  authState: { creds: { account?: unknown; advSecretKey?: string } };
+  authState: { creds: { account?: unknown } };
   config: Record<string, unknown>;
   emit(event: string, update: Record<string, unknown>): void;
   ws: { on(event: string, handler: (node: unknown) => void): void; emit(event: string, node: unknown): void };
@@ -23,16 +25,14 @@ interface FakeSocket {
 // Test double for the Baileys socket only; DisconnectReason and the adapter are real.
 const fake = vi.hoisted(() => ({
   sockets: [] as unknown[],
-  creds: { account: { id: 'linked' } } as { account?: unknown; advSecretKey?: string },
+  creds: { account: { id: 'linked' } } as { account?: unknown },
   /** What a freshly created socket does once the adapter has attached its listeners. */
   script: undefined as undefined | ((sock: FakeSocket) => void),
-  /** WhatsApp's reply to one request, as it comes off the wire; undefined is what Baileys gives when none came in time. */
-  query: undefined as undefined | ((request: BinaryNode) => Promise<BinaryNode | undefined>),
+  /** WhatsApp's reply to one request, as it comes off the wire. */
+  query: undefined as undefined | ((request: BinaryNode) => Promise<BinaryNode>),
   pairingCodes: [] as string[],
   pairingError: undefined as unknown,
   saved: 0,
-  acks: [] as unknown[],
-  credUpdates: [] as unknown[],
   webVersion: { version: [2, 3000, 1] as [number, number, number], isLatest: false },
 }));
 
@@ -51,9 +51,6 @@ vi.mock('baileys', async (importOriginal) => {
         on(event: string, handler: Handler) {
           (sock.handlers[event] ??= []).push(handler);
         },
-        emit(event: string, update: Record<string, unknown>) {
-          if (event === 'creds.update') fake.credUpdates.push(update);
-        },
       },
       ws: {
         on(event: string, handler: (node: unknown) => void) {
@@ -64,9 +61,6 @@ vi.mock('baileys', async (importOriginal) => {
         },
       },
       wsHandlers: {},
-      sendNode: async (node: unknown) => {
-        fake.acks.push(node);
-      },
       generateMessageTag: () => 'tag-1',
       query: async (request: BinaryNode) => fake.query?.(request),
       requestPairingCode: async (phone: string) => {
@@ -138,8 +132,6 @@ beforeEach(() => {
   fake.pairingCodes.length = 0;
   fake.pairingError = undefined;
   fake.saved = 0;
-  fake.acks.length = 0;
-  fake.credUpdates.length = 0;
   fake.webVersion = { version: [2, 3000, 1], isLatest: false };
 });
 
@@ -361,7 +353,10 @@ describe('whatsapp check()', () => {
   });
 
   it('reports a lookup that got no reply in time as a temporary problem', async () => {
-    fake.query = async () => undefined;
+    // What Baileys throws after 60 s without a reply.
+    fake.query = async () => {
+      throw Object.assign(new Error('Timed out waiting for response to query 1'), { data: { msgId: '1' }, output: { statusCode: DisconnectReason.timedOut } });
+    };
     const error = await (await session()).check([A]).catch((e: unknown) => e);
     expect(error).not.toBeInstanceOf(RateLimited);
     expect(error).not.toBeInstanceOf(AccountBanned);
@@ -612,15 +607,8 @@ describe('whatsapp accounts that need a passkey', () => {
   });
 });
 
-describe('whatsapp QR login follows WhatsApp\'s request for a fresh code', () => {
-  const REFRESH = 'CB:notification,type:companion_reg_refresh';
-  const refreshNode = (child: string | null = 'companion_reg_refresh') => ({
-    tag: 'notification',
-    attrs: { from: 's.whatsapp.net', id: '77', type: 'companion_reg_refresh', t: '1' },
-    content: child === null ? [] : [{ tag: child, attrs: {} }],
-  });
-  const LINK = (ref: string, adv = 'OLDSECRETOLDSECRETOLDSECRETOLDSECRETOLDS=') => `https://wa.me/settings/linked_devices#2@${ref},NOISEKEY=,IDENTKEY=,${adv},1`;
-  const advOf = (qr: string) => qr.split('#')[1]?.split(',')[3];
+describe('whatsapp QR codes on screen', () => {
+  const LINK = (ref: string, secret = 'SECRETONE=') => `https://wa.me/settings/linked_devices#2@${ref},NOISEKEY=,IDENTKEY=,${secret},1`;
   let shown: { qr: string; heading: string | undefined }[];
 
   beforeEach(() => {
@@ -634,63 +622,22 @@ describe('whatsapp QR login follows WhatsApp\'s request for a fresh code', () =>
     vi.useRealTimers();
   });
 
-  it('answers the notification with a new secret, draws the same session\'s code again with it, and keeps it on every later rotation', async () => {
+  it('says that a code drawn again after a scan has to be scanned again, and calls the next one a new code', async () => {
     fake.creds = {};
     fake.script = (sock) => {
       sock.emit('connection.update', { qr: LINK('ref1') });
-      sock.ws.emit(REFRESH, refreshNode());
-      // Baileys keeps building rotated codes with the secret it captured at the start.
-      sock.emit('connection.update', { qr: LINK('ref2') });
+      sock.emit('connection.update', { qr: LINK('ref1', 'SECRETTWO=') });
+      sock.emit('connection.update', { qr: LINK('ref2', 'SECRETTWO=') });
       fake.creds.account = { id: 'linked' };
       sock.emit('connection.update', { connection: 'open' });
     };
     await whatsappAdapter.login({ ...ctx(), loginChoice: { method: 'qr' } });
-
-    expect(shown).toHaveLength(3);
-    const fresh = advOf(shown[1]?.qr ?? '');
-    expect(fresh).not.toBe(advOf(shown[0]?.qr ?? ''));
-    expect(Buffer.from(fresh ?? '', 'base64')).toHaveLength(32);
-    // Same session (same ref and keys), only the secret differs; the next rotation carries the new secret too.
-    expect(shown[1]?.qr.replace(fresh ?? '', 'X')).toBe(shown[0]?.qr.replace(advOf(shown[0]?.qr ?? '') ?? '', 'X'));
-    expect(shown[2]?.qr).toBe(LINK('ref2', fresh));
-    expect(shown[1]?.heading).toContain('WhatsApp asked for a fresh code after your scan');
-    // The secret the server will verify the pairing against is the one on screen, and is saved.
-    expect(fake.creds.advSecretKey).toBe(fresh);
-    expect(fake.credUpdates).toEqual([{ advSecretKey: fresh }]);
-    // A device that is not linked yet has no account id, so Baileys cannot acknowledge for it: the adapter does.
-    expect(fake.acks).toEqual([{ tag: 'ack', attrs: { id: '77', to: 's.whatsapp.net', class: 'notification', type: 'companion_reg_refresh' } }]);
-  });
-
-  it('accepts the pair-device-rotate-qr form, ignores a notification with neither child, and one that arrives before any code', async () => {
-    fake.creds = {};
-    fake.script = (sock) => {
-      sock.ws.emit(REFRESH, refreshNode());
-      sock.emit('connection.update', { qr: LINK('ref1') });
-      sock.ws.emit(REFRESH, refreshNode('something-else'));
-      sock.ws.emit(REFRESH, refreshNode(null));
-      sock.ws.emit(REFRESH, refreshNode('pair-device-rotate-qr'));
-      fake.creds.account = { id: 'linked' };
-      sock.emit('connection.update', { connection: 'open' });
-    };
-    await whatsappAdapter.login({ ...ctx(), loginChoice: { method: 'qr' } });
-    // before the first code: acknowledged, nothing to redraw; the two invalid shapes: no ack, no change; the rotate form: redrawn.
-    expect(fake.acks).toHaveLength(2);
-    expect(shown).toHaveLength(2);
-    expect(fake.credUpdates).toHaveLength(1);
-  });
-
-  it('does nothing in the pairing-code login, whose session must keep its secret', async () => {
-    fake.creds = {};
-    fake.script = (sock) => {
-      sock.emit('connection.update', { qr: LINK('ref1') });
-      sock.ws.emit(REFRESH, refreshNode());
-      fake.creds.account = { id: 'linked' };
-      sock.emit('connection.update', { connection: 'open' });
-    };
-    await whatsappAdapter.login({ ...ctx(), loginChoice: { method: 'code', phone: '+84901234567' } });
-    expect(fake.acks).toEqual([]);
-    expect(fake.credUpdates).toEqual([]);
-    expect(shown).toEqual([]);
+    expect(shown.map((s) => s.qr)).toEqual([LINK('ref1'), LINK('ref1', 'SECRETTWO='), LINK('ref2', 'SECRETTWO=')]);
+    expect(shown.map((s) => s.heading)).toEqual([
+      expect.stringContaining('about 60 seconds'),
+      expect.stringContaining('WhatsApp asked for a fresh code after your scan'),
+      expect.stringContaining('New QR code (#3)'),
+    ]);
   });
 
   it('draws only what the QR screen is given, newest last: a rotation replaces, it never adds a second code', async () => {
@@ -771,7 +718,7 @@ describe('whatsapp QR login when the connection breaks before the scan', () => {
 });
 
 describe('whatsapp WhatsApp Web version', () => {
-  const BUNDLED = 1_043_857_760;
+  const BUNDLED = DEFAULT_CONNECTION_CONFIG.version[2];
 
   async function versionUsed(lookup: { version: [number, number, number]; isLatest: boolean }): Promise<unknown> {
     vi.resetModules();

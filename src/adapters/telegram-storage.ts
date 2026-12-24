@@ -1,6 +1,47 @@
 import { existsSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { SqliteStorage } from '@mtcute/node';
+import { BaseSqliteStorage, BaseSqliteStorageDriver, type ISqliteDatabase } from '@mtcute/node';
+
+/** How long a statement waits for another process that holds the session file, instead of failing at once. */
+const BUSY_TIMEOUT_MS = 5_000;
+
+/**
+ * mtcute's session database on Node's built-in SQLite. mtcute's own driver needs the native module
+ * `better-sqlite3`, which has to be downloaded or compiled per platform; the file format is the same, so
+ * sessions written by that driver open here unchanged. package.json replaces the module with a placeholder.
+ */
+export class NodeSqliteDriver extends BaseSqliteStorageDriver {
+  private readonly file: string;
+
+  constructor(file: string) {
+    super();
+    this.file = file;
+  }
+
+  override _createDatabase(): ISqliteDatabase {
+    const db = new DatabaseSync(this.file, { timeout: BUSY_TIMEOUT_MS });
+    db.exec('PRAGMA journal_mode = WAL');
+    return {
+      // mtcute binds only what SQLite stores: numbers, strings, byte arrays and null.
+      prepare: (sql) => db.prepare(sql) as ReturnType<ISqliteDatabase['prepare']>,
+      exec: (sql) => db.exec(sql),
+      close: () => db.close(),
+      transaction: ((fn: (...args: unknown[]) => unknown) =>
+        (...args: unknown[]) => {
+          db.exec('BEGIN');
+          try {
+            const result = fn(...args);
+            db.exec('COMMIT');
+            return result;
+          } catch (error) {
+            // SQLite has already ended the transaction after some errors (disk full, for example).
+            if (db.isTransaction) db.exec('ROLLBACK');
+            throw error;
+          }
+        }) as ISqliteDatabase['transaction'],
+    };
+  }
+}
 
 /**
  * mtcute caches every user object it receives (id, username, phone, full profile) in the
@@ -17,16 +58,16 @@ const nonPersistentPeers = {
   deleteAll: () => undefined,
 };
 
-class PrivateSessionStorage extends SqliteStorage {
+class PrivateSessionStorage extends BaseSqliteStorage {
   constructor(file: string) {
-    super(file);
+    super(new NodeSqliteDriver(file));
     // `peers` is a readonly field set by the base constructor; replace it before first use.
     Object.defineProperty(this, 'peers', { value: nonPersistentPeers, enumerable: true });
   }
 }
 
 /** Session storage that persists credentials only, never peer (customer profile) data. */
-export function createSessionStorage(file: string): SqliteStorage {
+export function createSessionStorage(file: string): BaseSqliteStorage {
   return new PrivateSessionStorage(file);
 }
 

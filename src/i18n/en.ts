@@ -163,6 +163,7 @@ export const en = {
   // Login failures of every app, and the reasons a run gives when an app stops an account.
   telegramErrTimeout: ({ seconds }: { seconds: number }) =>
     `Telegram did not answer within ${seconds} seconds. Check the internet connection (some networks block Telegram), then try again.`,
+  telegramErrDropped: 'The connection to Telegram dropped during a lookup. This is usually temporary; the numbers in this batch stay unchecked for now.',
   telegramErrSession: ({ account, code }: { account: string; code: string }) =>
     `Telegram ended this login (${code}). Log in again: login telegram --account ${account}`,
   telegramErrLimited: ({ code }: { code: string }) =>
@@ -196,6 +197,8 @@ export const en = {
     'WhatsApp rejected the login (401). With a pairing code, check that the phone number (--phone, or "pairingPhone" in the config file) is the number of the phone you are linking, then run the login again.',
   whatsappErrPhoneFormat: 'The phone number for the WhatsApp pairing code must be in international format: "+", the country code, then the number.',
   whatsappErrPhoneMissing: 'The WhatsApp pairing code needs the phone number of the account being linked: add --phone <number>.',
+  whatsappErrPairingRefused: ({ code }: { code: string }) =>
+    `WhatsApp refused to give a pairing code (${code}). Check that the phone number is the full number of the WhatsApp account being linked, with the country code. If it is, wait a while before you try again, or log in with the QR code instead.`,
   whatsappSavedCheck: 'This account already has a saved login; checking that it still works.',
   whatsappSavedRejected: 'WhatsApp rejected the saved credentials (401): the linked device was removed. They were deleted; starting a new pairing.',
   whatsappSavedReplaced: ({ dir }: { dir: string }) =>

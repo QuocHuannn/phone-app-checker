@@ -11,8 +11,8 @@ NODE_SHA256=a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14 # v
 NODE_TEAM_ID=HX7739G8FX # Node.js Foundation Developer ID
 NODE_URL="https://nodejs.org/dist/v${NODE_VERSION}/${NODE_DIST}.tar.gz"
 SYSTEM_PATH=/usr/bin:/bin:/usr/sbin:/sbin
-# Documented minimum macOS (release/install.sh, docs/install-macos.md, README.md, plan.md). Every shipped
-# Mach-O must declare a minimum OS <= this value (minos gate below); compiled addons target it.
+# Documented minimum macOS (release/install.sh, docs/install-macos.md, README.md, plan.md). The shipped
+# Node.js binary must declare a minimum OS <= this value (native code gate below).
 MACOS_FLOOR=13.5
 
 step() { printf '\n==> %s\n' "$1"; }
@@ -28,20 +28,23 @@ sha256_of() {
 main() {
   root="$(cd -P "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
   cd "$root"
+  # shellcheck source=scripts/native-code.sh
+  . "$root/scripts/native-code.sh"
 
   # --- 1. guards -------------------------------------------------------------
   step "Guards"
   [ "$(uname -s)" = "Darwin" ] || die "must run on macOS."
-  [ "$(uname -m)" = "arm64" ] || die "must run on Apple Silicon (uname -m = $(uname -m)); native addons would be built for the wrong CPU."
+  [ "$(uname -m)" = "arm64" ] || die "must run on Apple Silicon (uname -m = $(uname -m)); the build runs the arm64 Node.js it ships."
   if [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || true)" = "1" ]; then
-    die "this shell runs under Rosetta; native addons would be built for x86_64."
+    die "this shell runs under Rosetta; the build must run natively, as the shipped bundle does."
   fi
   for tool in curl tar shasum codesign file ditto xattr awk find vtool; do
     command -v "$tool" >/dev/null 2>&1 || die "required tool not found: $tool"
   done
   [ -f package.json ] && [ -f package-lock.json ] || die "package.json / package-lock.json missing in $root."
   for f in release/phone-app-checker release/install.sh release/uninstall.sh docs/install-macos.md docs/install-macos.vi.md \
-    LICENSE THIRD_PARTY_LICENSES.md checker.config.example.json .npmrc README.md scripts/viber-discover-schema.sh bin/phone-app-checker.js tsconfig.build.json; do
+    LICENSE THIRD_PARTY_LICENSES.md checker.config.example.json .npmrc README.md scripts/viber-discover-schema.sh bin/phone-app-checker.js tsconfig.build.json \
+    release/stubs/better-sqlite3/package.json release/stubs/better-sqlite3/index.js; do
     [ -f "$f" ] || die "required source file missing: $f"
   done
 
@@ -112,7 +115,7 @@ main() {
   # app/bin and app/src ship compiled JavaScript (build/js); TypeScript sources stay in the repo.
   copy "$root/build/js/bin" "$stage/app/bin"
   copy "$root/build/js/src" "$stage/app/src"
-  for entry in package.json package-lock.json .npmrc README.md LICENSE THIRD_PARTY_LICENSES.md checker.config.example.json scripts/viber-discover-schema.sh; do
+  for entry in package.json package-lock.json .npmrc README.md LICENSE THIRD_PARTY_LICENSES.md checker.config.example.json scripts/viber-discover-schema.sh release/stubs; do
     copy "$root/$entry" "$stage/app/$entry"
   done
   copy "$root/release/phone-app-checker" "$stage/phone-app-checker"
@@ -127,11 +130,13 @@ main() {
   printf '%s\n' "$version" > "$stage/VERSION"
   chmod 755 "$stage/phone-app-checker" "$stage/install.sh" "$stage/uninstall.sh" "$stage/runtime/bin/node"
 
-  # --- 4. dependencies built by the bundled Node ------------------------------
-  step "npm ci --omit=dev (bundled Node ABI)"
+  # --- 4. dependencies --------------------------------------------------------
+  # No package needs its install script (the lock file names three: a Node version check, a version warning and a
+  # test-only module), so none runs: nothing outside the lock file is downloaded or compiled.
+  step "npm ci --omit=dev --ignore-scripts"
   (
     cd "$stage/app"
-    PATH="$build_path" MACOSX_DEPLOYMENT_TARGET="$MACOS_FLOOR" npm_config_update_notifier=false npm ci --omit=dev --no-audit --no-fund
+    PATH="$build_path" npm_config_update_notifier=false npm ci --omit=dev --ignore-scripts --no-audit --no-fund
   ) || die "npm ci failed."
   # copy of the pinned Node must still verify after staging
   codesign --verify --strict "$stage/runtime/bin/node" || die "staged Node binary no longer verifies."
@@ -149,11 +154,6 @@ import { DatabaseSync } from "node:sqlite";
 const mem = new DatabaseSync(":memory:");
 mem.exec("create table t (x integer)");
 mem.close();
-const { default: Database } = await import("better-sqlite3");
-const db = new Database(":memory:");
-db.exec("create table t (x integer)");
-db.close();
-await import("sharp");
 const { APPS } = await import("./src/types.js");
 const { loadAdapter } = await import("./src/adapters/index.js");
 if (!Array.isArray(APPS) || APPS.length === 0) throw new Error("APPS is missing or empty");
@@ -166,58 +166,27 @@ process.exit(0);
   (
     cd "$stage/app"
     env -u NODE_OPTIONS -u NODE_PATH "$stage/runtime/bin/node" --input-type=module -e "$gate"
-  ) || die "load gate failed (sqlite / better-sqlite3 / sharp / adapters)."
+  ) || die "load gate failed (node:sqlite / adapters)."
   built_version="$(cd "$stage/app" && env -u NODE_OPTIONS -u NODE_PATH "$stage/runtime/bin/node" bin/phone-app-checker.js --version)" \
     || die "bin/phone-app-checker.js --version failed."
   [ "$built_version" = "$version" ] || die "--version printed '$built_version', expected '$version'."
   printf -- '--version OK %s\n' "$built_version"
 
-  # --- 6. architecture gate ---------------------------------------------------
-  step "Architecture gate (.node / .dylib must be arm64)"
-  native_count=0
-  while IFS= read -r -d '' lib; do
-    native_count=$((native_count + 1))
-    kind="$(file -b "$lib")"
-    case "$kind" in
-      *Mach-O*arm64*) ;;
-      *) die "not an arm64 Mach-O: ${lib#"$stage"/}: $kind" ;;
-    esac
-  done < <(find "$stage/app/node_modules" -type f \( -name '*.node' -o -name '*.dylib' \) -print0)
-  [ "$native_count" -gt 0 ] || die "no native addons found under app/node_modules (expected better-sqlite3 and sharp)."
-  [ -f "$stage/app/node_modules/better-sqlite3/build/Release/better_sqlite3.node" ] || die "better_sqlite3.node missing."
-  printf '%s native files, all arm64\n' "$native_count"
-
-  # --- 6b. minimum-OS gate ----------------------------------------------------
-  # Architecture is not compatibility: a Mach-O built with a newer deployment target fails to load on
-  # an older macOS. Inspect EVERY Mach-O in the stage (found by content, not by extension; includes the
-  # Node binary), read LC_BUILD_VERSION minos / LC_VERSION_MIN_MACOSX, and fail above the documented floor.
-  # This is a necessary check, not a substitute for running the archive on a Mac at the floor version.
-  step "Minimum-OS gate (every Mach-O minos <= macOS ${MACOS_FLOOR})"
-  macho_count=0
-  while IFS= read -r lib; do
-    [ -n "$lib" ] || continue
-    macho_count=$((macho_count + 1))
-    verdict="$(vtool -show-build "$lib" 2>&1 | awk -v floor="$MACOS_FLOOR" '
-      function ver(s,  p, n) { n = split(s, p, "."); return p[1] * 10000 + (n > 1 ? p[2] : 0) * 100 + (n > 2 ? p[3] : 0) }
-      /^ *cmd LC_BUILD_VERSION/ { mode = "build"; next }
-      /^ *cmd LC_VERSION_MIN_MACOSX/ { mode = "legacy"; next }
-      /^ *cmd LC_VERSION_MIN_/ { bad = "non-macOS minimum-version command " $2; mode = ""; next }
-      mode == "build" && $1 == "platform" && $2 != "MACOS" { bad = "platform " $2 }
-      mode == "build" && $1 == "minos" { found++; if (ver($2) > ver(floor)) bad = "minos " $2 " > " floor; if (top == "" || ver($2) > ver(top)) top = $2; mode = "" }
-      mode == "legacy" && $1 == "version" { found++; if (ver($2) > ver(floor)) bad = "minos " $2 " > " floor; if (top == "" || ver($2) > ver(top)) top = $2; mode = "" }
-      END {
-        if (bad != "") print "FAIL " bad
-        else if (found == 0) print "FAIL no minimum-OS load command found"
-        else print "OK " top
-      }')" || die "vtool failed on ${lib#"$stage"/}."
-    printf '  %-5s %s  (%s)\n' "${verdict%% *}" "${lib#"$stage"/}" "${verdict#* }"
-    case "$verdict" in
-      OK\ *) ;;
-      *) die "minimum-OS gate: ${lib#"$stage"/}: ${verdict#FAIL }. The documented floor is macOS ${MACOS_FLOOR}: rebuild the addon with MACOSX_DEPLOYMENT_TARGET<=${MACOS_FLOOR}, or raise the floor in release/install.sh, docs/install-macos.md, README.md and MACOS_FLOOR here." ;;
-    esac
-  done < <(find "$stage" -type f -print0 | xargs -0 file -h -0 | tr '\0' '\t' | awk -F'\t: ' '$2 ~ /Mach-O/ { print $1 }')
-  [ "$macho_count" -ge 4 ] || die "minimum-OS gate inspected only $macho_count Mach-O files (expected node, better_sqlite3.node, sharp .node, libvips dylib)."
-  printf '%s Mach-O files, all minos <= %s (load commands only; not a run on macOS %s)\n' "$macho_count" "$MACOS_FLOOR" "$MACOS_FLOOR"
+  # --- 6. native code gate ------------------------------------------------------
+  step "Native code gate (only runtime/bin/node, arm64, minos <= macOS ${MACOS_FLOOR})"
+  native="$(native_files "$stage")" || die "cannot list the native code in the stage."
+  [ "$native" = "runtime/bin/node" ] || die "expected runtime/bin/node to be the only machine code in the bundle, found:
+$native
+A new dependency brings a native module: replace it, or add signature, CPU and minimum-macOS checks for it here and in verify-release.sh."
+  case "$(file -b "$stage/runtime/bin/node")" in
+    *Mach-O*arm64*) ;;
+    *) die "runtime/bin/node is not an arm64 Mach-O." ;;
+  esac
+  verdict="$(minimum_os "$stage/runtime/bin/node" "$MACOS_FLOOR")" || die "vtool failed on runtime/bin/node."
+  case "$verdict" in
+    OK\ *) printf 'runtime/bin/node: minos %s (load commands only; not a run on macOS %s)\n' "${verdict#OK }" "$MACOS_FLOOR" ;;
+    *) die "runtime/bin/node: ${verdict#FAIL }. Raise the documented floor in release/install.sh, docs/install-macos.md, README.md and MACOS_FLOOR here." ;;
+  esac
 
   # --- 7. audit gate ----------------------------------------------------------
   step "npm audit --omit=dev"

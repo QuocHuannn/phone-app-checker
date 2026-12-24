@@ -129,6 +129,7 @@ export const id = {
   telegramErrTooMany: 'Telegram memblokir percobaan masuk lebih lanjut untuk nomor ini sementara (terlalu banyak percobaan). Tunggu beberapa jam, lalu coba lagi.',
   telegramErrGeneric: ({ code }) => `Telegram menolak permintaan (${code}). Coba lagi dalam beberapa menit; jika terus terjadi, lihat docs/telegram-setup.md.`,
   telegramErrTimeout: ({ seconds }) => `Telegram tidak menjawab dalam ${seconds} detik. Periksa koneksi internet (sebagian jaringan memblokir Telegram), lalu coba lagi.`,
+  telegramErrDropped: 'Koneksi ke Telegram terputus saat pencarian. Ini biasanya sementara; nomor dalam batch ini belum diperiksa untuk saat ini.',
   telegramErrSession: ({ account, code }) => `Telegram mengakhiri login ini (${code}). Login lagi: login telegram --account ${account}`,
   telegramErrLimited: ({ code }) => `Telegram membatasi akun ini karena mencari terlalu banyak orang (${code}). Istirahatkan akun beberapa hari, atau pakai akun lain`,
   telegramErrThrottled: ({ reason }) => `Telegram sedang membatasi pencarian pada akun ini (${reason}).`,
@@ -155,6 +156,8 @@ export const id = {
     'WhatsApp menolak login (401). Jika memakai kode pemasangan, pastikan nomor telepon (--phone, atau "pairingPhone" di file konfigurasi) adalah nomor ponsel yang ditautkan, lalu jalankan login lagi.',
   whatsappErrPhoneFormat: 'Nomor telepon untuk kode pemasangan WhatsApp harus dalam format internasional: "+", kode negara, lalu nomornya.',
   whatsappErrPhoneMissing: 'Kode pemasangan WhatsApp memerlukan nomor telepon akun yang ditautkan: tambahkan --phone <nomor>.',
+  whatsappErrPairingRefused: ({ code }) =>
+    `WhatsApp menolak memberikan kode pemasangan (${code}). Pastikan nomor telepon adalah nomor lengkap akun WhatsApp yang ditautkan, dengan kode negara. Jika sudah benar, tunggu beberapa saat sebelum mencoba lagi, atau login dengan kode QR.`,
   whatsappSavedCheck: 'Akun ini sudah memiliki login tersimpan; memeriksa apakah masih berfungsi.',
   whatsappSavedRejected: 'WhatsApp menolak login yang tersimpan (401): perangkat tertaut sudah dihapus. Login lama dihapus; memulai pemasangan baru.',
   whatsappSavedReplaced: ({ dir }) =>

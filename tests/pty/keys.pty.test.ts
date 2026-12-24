@@ -64,6 +64,36 @@ describe.skipIf(!systemPty.available())('keys while no question is open', () => 
     expect(await exited).toBe(0);
   });
 
+  it('Enter pressed again and again does not start it either, until the person pauses', async () => {
+    writeList(3);
+    const { play, press, exited } = start();
+    await play(toPlan());
+    for (let n = 0; n < 8; n += 1) {
+      await pause(200);
+      press('enter');
+    }
+    await play([{ see: `❯ ${vi('planStart')}` }]);
+    expect(existsSync(join(dir, 'app', 'data', 'runs.json'))).toBe(false);
+    await play([{ see: `❯ ${vi('planStart')}`, after: 600, press: 'enter' }, { see: vi('closeToMenu'), type: '0' }, ...quit]);
+    expect(await exited).toBe(0);
+  });
+
+  it('a second Enter does not start a trial unseen', async () => {
+    writeFileSync(list, 'phone,telegram\n0901234567,yes\n0912345678,no\n');
+    const { play, press, exited } = start(100);
+    await play([
+      { see: HOME, type: '5' },
+      { see: vi('trialUse'), type: '2' },
+      { see: `${vi('listAsk')} (${vi('keyHintBack')}):`, type: list, press: 'enter' },
+    ]);
+    await pause(200);
+    press('enter');
+    await play([{ see: vi('trialConsent'), after: 700 }]);
+    // Nobody was asked: the plan is still there, and its app can be unticked.
+    await play([{ see: vi('trialConsent'), press: 'esc' }, { see: vi('trialUse'), press: 'esc' }, ...quit]);
+    expect(await exited).toBe(0);
+  });
+
   it('Esc, b, Enter and letters during a check leave the dashboard whole and the closing screen open', async () => {
     writeList(6);
     const { play, press, screen, exited } = start(250);

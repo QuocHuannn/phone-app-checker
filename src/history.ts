@@ -342,6 +342,12 @@ export class RunHistory {
     const others = runs.filter((other) => other.id === undefined || other.id !== entry.id);
     this.write({ runs: [entry, ...others].slice(0, RUN_LIMIT), outputs });
   }
+
+  /** The user gives this job up: it is not offered again, and keeps its place among the runs. */
+  finish(id: string): void {
+    const { runs, outputs } = this.read();
+    this.write({ runs: runs.map((run) => (run.id === id ? { ...run, state: 'finished' } : run)), outputs });
+  }
 }
 
 /** The times in a report, as `toISOString` writes them. */

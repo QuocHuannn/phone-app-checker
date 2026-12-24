@@ -27,6 +27,7 @@ function bridge(): string {
 
 export const windowsPty: PtyDriver = {
   available: () => process.platform === 'win32',
+  sendsChangesOnly: true,
   start: ({ command, args, env, cwd, columns, rows }) => {
     const child = spawn(bridge(), [], {
       // The program inherits these too; the paths in a command line of a test hold no quotes.

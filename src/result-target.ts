@@ -59,11 +59,20 @@ export interface ResultList {
 
 type SourceList = Pick<ResultList, 'path' | 'input' | 'dataDir'>;
 
+/** Whether a result CSV is about numbers of this list only. */
+function hasNoOtherNumbers(path: string, input: ParsedInput): boolean {
+  const numbers = new Set(input.entries.map((entry) => entry.phone?.e164));
+  const invalid = new Set(input.entries.flatMap((entry) => (entry.phone === null ? [neutralizeFormula(entry.input)] : [])));
+  return readReportRows(path).every((row) => (row.e164 === '' ? invalid.has(row.input) : numbers.has(row.e164)));
+}
+
 /**
  * What an earlier result at `path` (`isPriorReport`) is to somebody who checks `list` again. `update` only when it is proven
  * that this program made it from the same file, sheet and column and that nobody changed it since; only then may it be
- * replaced without a question. The proof is the record in `runs.json`. A CSV of an older version has none: it must be of a
- * run of this list, or have no other numbers than the list, and be exactly as that version wrote it.
+ * replaced without a question. The proof is the record of the file in `runs.json`, made after it was written; a run only
+ * says where its result is to go, and the one that asks here is among them. A CSV of a version before 0.4.0 has no such
+ * record: it must be of a run of that version of this list, or have no other numbers than the list, and be exactly as that
+ * version wrote it. Workbooks have always been recorded.
  */
 export function earlierResult(path: string, { path: list, input, dataDir }: SourceList): 'update' | 'other_list' | 'edited' {
   const history = openRunHistory(dataDir);
@@ -75,14 +84,12 @@ export function earlierResult(path: string, { path: list, input, dataDir }: Sour
     if (isCsv && (now?.size !== output.size || now.mtimeMs !== output.mtimeMs)) return 'edited';
     return output.csv === resolve(list) && output.column === input.columnNumber && output.sheet === input.sheet?.index ? 'update' : 'other_list';
   }
-  const run = history?.list().find((entry) => entry.report === path);
+  if (!isCsv) return 'other_list';
+  // Those versions recorded a run when its result was there, and did not record the column.
+  const run = history?.list().find((entry) => entry.report === path && entry.column === undefined);
   try {
-    if (isCsv && !isUnchangedReport(path)) return 'edited';
-    if (run !== undefined) return run.csv === resolve(list) && (run.column === undefined || run.column === input.columnNumber) ? 'update' : 'other_list';
-    if (!isCsv) return 'update';
-    const numbers = new Set(input.entries.map((entry) => entry.phone?.e164));
-    const invalid = new Set(input.entries.flatMap((entry) => (entry.phone === null ? [neutralizeFormula(entry.input)] : [])));
-    return readReportRows(path).every((row) => (row.e164 === '' ? invalid.has(row.input) : numbers.has(row.e164))) ? 'update' : 'other_list';
+    if (!isUnchangedReport(path)) return 'edited';
+    return (run === undefined ? hasNoOtherNumbers(path, input) : run.csv === resolve(list)) ? 'update' : 'other_list';
   } catch {
     return 'edited';
   }
@@ -91,33 +98,32 @@ export function earlierResult(path: string, { path: list, input, dataDir }: Sour
 /**
  * Where a result goes that nobody can be asked about: `path` when that loses nothing, else the first name beside it that is
  * free or has an earlier result of the same list. A file that is no result of ours is not judged here: `checkReportTarget`
- * refuses it.
+ * refuses it. `isCompanion`: the CSV beside a workbook that is new there. Nobody named that file, and one that is about other
+ * people belongs to a workbook that was moved away, even when next month's list has the same name.
  */
-export function placeResult(path: string, list: SourceList): string {
+export function placeResult(path: string, list: SourceList, { isCompanion = false } = {}): string {
   const dest = resolve(path);
-  if (!isPriorReport(dest) || earlierResult(dest, list) === 'update') return path;
+  const canReplace = (file: string): boolean => earlierResult(file, list) === 'update' && (!isCompanion || hasNoOtherNumbers(file, list.input));
+  if (!isPriorReport(dest) || canReplace(dest)) return path;
   const extension = extname(dest);
   const stem = dest.slice(0, dest.length - extension.length);
   for (let n = 2; ; n += 1) {
     const candidate = `${stem}-${n}${extension}`;
-    if (lstatSync(candidate, { throwIfNoEntry: false }) === undefined || (isPriorReport(candidate) && earlierResult(candidate, list) === 'update')) return candidate;
+    if (lstatSync(candidate, { throwIfNoEntry: false }) === undefined || (isPriorReport(candidate) && canReplace(candidate))) return candidate;
   }
 }
 
 /**
- * Whether the result at `out` can be replaced without losing anything: it was made from this file and column, and every
- * number in it is still in the list. The name of the file proves nothing: next month's export often has the same one.
+ * Whether every number in an earlier result of this list, sheet and column (`earlierResult`) is still in the list. The name
+ * of the list proves nothing: next month's export often has the same one.
  */
-async function isResultOf(out: string, { path, input, dataDir, defaultRegion }: ResultList): Promise<boolean> {
-  const writer = openRunHistory(dataDir)?.list().find((run) => run.report === out);
-  if (writer !== undefined && writer.csv !== path) return false;
-  if (writer?.column !== undefined && writer.column !== input.columnNumber) return false;
-  if (writer?.input?.sheet !== undefined && writer.input.sheet !== input.sheet?.name && writer.input.sheet !== String(input.sheet?.index)) return false;
+async function hasOnlyListed(out: string, { input, dataDir, defaultRegion }: ResultList): Promise<boolean> {
   const numbers = new Set(input.entries.map((entry) => entry.phone?.e164));
   try {
     if (!isWorkbookPath(out)) return readReportRows(out).every((row) => row.e164 === '' || numbers.has(row.e164));
-    if (writer === undefined) return false;
-    if (inputState(writer) === 'same') return true;
+    // Written from the list as it is now: no need to read it again. A run that was cut off has written nothing.
+    const writer = openRunHistory(dataDir)?.list().find((run) => run.report === out && run.reportStamp !== undefined);
+    if (writer !== undefined && inputState(writer) === 'same') return true;
     const old = await readPhoneFile(out, { column: String(input.columnNumber), defaultRegion });
     return old.entries.every(({ phone }) => phone === null || numbers.has(phone.e164));
   } catch {
@@ -138,7 +144,7 @@ export async function describeTarget(path: string, list: ResultList): Promise<Ta
   if (lstatSync(path, { throwIfNoEntry: false }) === undefined) return { ...facts, state: 'new' };
   if (isPriorReport(path)) {
     const earlier = earlierResult(path, list);
-    return { ...facts, state: earlier === 'update' && !(await isResultOf(path, list)) ? 'other_list' : earlier };
+    return { ...facts, state: earlier === 'update' && !(await hasOnlyListed(path, list)) ? 'other_list' : earlier };
   }
   return { ...facts, state: isWorkbookPath(path) && workbookOrigin(path) === 'edited' ? 'edited' : 'foreign' };
 }

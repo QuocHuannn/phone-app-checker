@@ -607,6 +607,12 @@ export class Store {
     return new Map(rows.map((row) => [row.e164, row.failures]));
   }
 
+  /** Numbers whose last failed lookup was at `since` or later. */
+  failedSince(app: App, since: number): Set<string> {
+    const rows = this.stmt('SELECT e164 FROM failed_checks WHERE app = ? AND last_failed_at >= ?').all(app, since) as unknown as { e164: string }[];
+    return new Set(rows.map(({ e164 }) => e164));
+  }
+
   recordFailedChecks(app: App, e164s: Iterable<string>, failedAt: number): void {
     const stmt = this.stmt(
       `INSERT INTO failed_checks (e164, app, failures, last_failed_at) VALUES (?, ?, 1, ?)

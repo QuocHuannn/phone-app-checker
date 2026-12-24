@@ -417,16 +417,27 @@ async function runLogin(menu: MenuContext, app: App, account: string, options: s
   const { io } = menu.host;
   const stop = isInteractive(io) ? new AbortController() : undefined;
   let isShown = false;
-  if (stop !== undefined) menu.say(`\n${menu.ui.dim(t(menu, canSelect(io, menu.ui) ? 'acctLeaveHint' : 'acctLeaveHintPlain'))}`);
-  const result = await withLeaveKeys(io.input, () => stop?.abort(), () =>
-    runCommand(menu, ['login', app, '--account', account, ...options, '--lang', menu.lang], undefined, {
-      ...(stop === undefined ? {} : { stop }),
-      ...(app === 'telegram' && menu.telegramCodes !== undefined ? { options: menu.telegramCodes } : {}),
-      onShown: () => {
-        isShown = true;
-      },
-    }),
-  );
+  const leave = (): void => stop?.abort();
+  if (stop !== undefined) {
+    // Where keys are not read one by one Ctrl+C is a signal. It must not end the program from the moment the screen names it;
+    // the command listens only once the login is loaded.
+    process.on('SIGINT', leave);
+    menu.say(`\n${menu.ui.dim(t(menu, canSelect(io, menu.ui) ? 'acctLeaveHint' : 'acctLeaveHintPlain'))}`);
+  }
+  let result: CommandResult;
+  try {
+    result = await withLeaveKeys(io.input, leave, () =>
+      runCommand(menu, ['login', app, '--account', account, ...options, '--lang', menu.lang], undefined, {
+        ...(stop === undefined ? {} : { stop }),
+        ...(app === 'telegram' && menu.telegramCodes !== undefined ? { options: menu.telegramCodes } : {}),
+        onShown: () => {
+          isShown = true;
+        },
+      }),
+    );
+  } finally {
+    process.off('SIGINT', leave);
+  }
   // With a code or a password that was typed nothing is shown first: leaving while the app checks it can be too late as well.
   const isTyped = app === 'matrix' || options.includes('code');
   return { ...result, mayBeLinked: LISTS_DEVICES.includes(app) && (isShown || (isTyped && stop?.signal.aborted === true)) };

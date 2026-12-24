@@ -218,6 +218,16 @@ function abandonedGuardError(guard: string, owner: number, path: string): Error 
 
 const ownerLives = ({ pid, hold }: Owner, isAlive: (pid: number) => boolean): boolean => pid > 0 && isAlive(pid) && (hold === undefined || isHeld(hold));
 
+/** The process that holds the run lock of `dataDir` now; `undefined` when nobody does, or the lock cannot be read. */
+export function runLockHolder(dataDir: string): number | undefined {
+  try {
+    const owner = readOwner(join(dataDir, LOCK_FILE));
+    return owner !== undefined && ownerLives(owner, processExists) ? owner.pid : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Remove the stale lock at `path` (owner `owner` not running) under the exclusive reclaim guard.
  * Returns false when a live process holds the guard (caller retries). While the guard is held the

@@ -52,7 +52,7 @@ describe.skipIf(!systemPty.available())('a trial in a real terminal, Vietnamese'
       { see: vi('trialPlanTitle', { file: 'chay-thu.xlsx' }) },
     ]);
     expect(screen().join('\n')).toContain(vi('trialShort', { app: 'zalo', room: 2 }));
-    await play([{ see: vi('trialConsent'), press: 'enter' }, { see: vi('trialWrongTitle') }]);
+    await play([{ see: vi('trialConsent'), after: 600, press: 'enter' }, { see: vi('trialWrongTitle') }]);
     const shown = screen().join('\n');
     expect(shown).toMatch(/telegram +3 +2 +0 +1 +0/);
     expect(shown).toMatch(/zalo +3 +2 +0 +0 +1/);

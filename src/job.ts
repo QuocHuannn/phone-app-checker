@@ -1,11 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { APP_SCOPE } from './adapters/index.ts';
 import { foldAnswer, parseConsentYes, type ConsentFacts } from './consent.ts';
 import { safeLabel, type ParsedInput } from './csv.ts';
 import { openRunHistory, type AppProgress, type RunEntry, type RunInput } from './history.ts';
-import { LOCK_FILE } from './lock.ts';
+import { runLockHolder } from './lock.ts';
 import { safeStat } from './safe-stat.ts';
 import { selectPending } from './scheduler.ts';
 import type { Store } from './store.ts';
@@ -54,11 +53,12 @@ export function jobProgress(
       if (status !== undefined) counts[status] += 1;
     }
     const pending = selectPending({ store, numbers: asked, maxAgeMs: jobMaxAge(maxAgeMs, startedAt, now), stored }, app, now);
-    const failures = store.failedChecks(app);
+    const failures = store.failedSince(app, startedAt);
     const untried = pending.filter(({ e164 }) => {
       if ((stored.get(e164)?.checkedAt ?? 0) >= startedAt) return false;
-      // An older answer that a new lookup could not replace is an answer all the same.
-      return (unanswered.get(e164) ?? 0) < startedAt || !(stored.has(e164) || failures.has(e164));
+      // An older yes or not_found that a new lookup could not replace is an answer all the same.
+      const hasAnswer = stored.has(e164) && stored.get(e164)?.status !== 'unknown';
+      return (unanswered.get(e164) ?? 0) < startedAt || !(hasAnswer || failures.has(e164));
     });
     progress[app] = { needed: asked.length, tried: asked.length - untried.length, yes: counts.yes, notFound: counts.not_found, unknown: counts.unknown };
   }
@@ -177,15 +177,7 @@ export function movedPart(run: Pick<RunEntry, 'csv' | 'input'>, input: ParsedInp
 
 /** Whether the process that recorded `run` is still working on it: it holds the run lock from before the record until the end. */
 export function isRunning(run: Pick<RunEntry, 'state' | 'pid'>, dataDir: string): boolean {
-  if (run.state !== 'running' || run.pid === undefined) return false;
-  try {
-    if ((JSON.parse(readFileSync(join(dataDir, LOCK_FILE), 'utf8')) as { pid?: unknown } | null)?.pid !== run.pid) return false;
-    process.kill(run.pid, 0);
-    return true;
-  } catch (error) {
-    // EPERM: the process exists but belongs to someone else. Anything else: no lock, or nobody behind it.
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
-  }
+  return run.state === 'running' && run.pid !== undefined && runLockHolder(dataDir) === run.pid;
 }
 
 const sameApps = (a: readonly App[], b: readonly App[]): boolean => a.length === b.length && a.every((app) => b.includes(app));
@@ -203,14 +195,15 @@ export interface UnfinishedRun {
 
 /**
  * The newest job that is not finished, for "continue". A list that was checked again later counts, app by app, by its newest
- * job: a check of one app does not finish the others. `hasAccount`: whether an app can be asked now; without an account there
+ * job, whatever columns that one used: who starts over with another phone or consent column has found the first choice to be
+ * wrong, and going on with it would ask people who said no. A check of one app does not finish the others. `hasAccount`: whether an app can be asked now; without an account there
  * is nothing to go on with, unless no app of the job has one.
  */
 export function unfinishedRun(dataDir: string, hasAccount: (app: App) => boolean = () => true): UnfinishedRun | undefined {
   const runs = openRunHistory(dataDir)?.list() ?? [];
   for (const [n, run] of runs.entries()) {
     if (run.id === undefined || run.state === 'finished' || isRunning(run, dataDir)) continue;
-    const newer = runs.slice(0, n).filter((other) => other.csv === run.csv && sameChoices(other.input, run.input));
+    const newer = runs.slice(0, n).filter((other) => other.csv === run.csv && other.input?.sheet === run.input?.sheet);
     const own = run.apps.filter((app) => !newer.some((other) => other.apps.includes(app)));
     if (own.length === 0) continue;
     const usable = own.filter(hasAccount);

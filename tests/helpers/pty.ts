@@ -30,6 +30,11 @@ export interface PtyDriver {
   /** False where it cannot work: the tests are skipped then. */
   available: () => boolean;
   start: (command: PtyCommand) => PtyProcess;
+  /**
+   * The bytes are not those of the program: the console draws the screen itself, and sends only the cells that changed.
+   * What stands on two screens in the same place is then never printed a second time.
+   */
+  sendsChangesOnly?: boolean;
 }
 
 /** Sets the size before the program starts, then copies bytes both ways until it ends, and ends with its exit code. */
@@ -129,8 +134,8 @@ export function openTerminal(command: PtyCommand, driver: PtyDriver = systemPty)
   let raw = '';
   let ended = false;
   let wake = Promise.withResolvers<void>();
-  /** Something was drawn since the last key: a step must not take the screen from before it for its own. */
-  let fresh = false;
+  /** Length of `raw` at the last key: a step must not take what stood on the screen before it for its own. */
+  let sinceKey = 0;
   const arrived = (): void => {
     const { resolve } = wake;
     wake = Promise.withResolvers<void>();
@@ -139,7 +144,6 @@ export function openTerminal(command: PtyCommand, driver: PtyDriver = systemPty)
   pty.onData((text) => {
     raw += text;
     grid.feed(text);
-    fresh = true;
     arrived();
   });
   void pty.exited.then(() => {
@@ -147,11 +151,22 @@ export function openTerminal(command: PtyCommand, driver: PtyDriver = systemPty)
     arrived();
   }, arrived);
 
+  /** The screen at the last key, for a driver that sends changes only. */
+  let screenAtKey = '';
+
+  // Such a console also skips blanks with cursor moves, and sends the title of its window.
+  const readable = (text: string): string =>
+    driver.sendsChangesOnly === true ? text.replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, '').replace(/\u001b\[\d*C/g, ' ') : text;
+  /** What was printed from there on, without the codes that move the cursor and set colours. */
+  const printed = (from: number): string => fold(readable(raw.slice(from)).replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, ''));
+  /** Whether the text on the screen came after the last key. Where only changes are sent, some other part of the screen has to be new. */
+  const isAnswer = (wanted: string): boolean => printed(sinceKey).includes(wanted) || (driver.sendsChangesOnly === true && grid.snapshot() !== screenAtKey);
+
   const waitFor = async (text: string): Promise<void> => {
     const wanted = fold(text);
     const deadline = Date.now() + PATIENCE_MS;
     for (;;) {
-      if (fresh && fold(grid.snapshot()).includes(wanted)) {
+      if (isAnswer(wanted) && fold(grid.snapshot()).includes(wanted)) {
         // The rest of this frame, seen after the next key, would pass for the answer to it.
         const length = raw.length;
         await new Promise((resolve) => setTimeout(resolve, QUIET_MS));
@@ -169,14 +184,14 @@ export function openTerminal(command: PtyCommand, driver: PtyDriver = systemPty)
 
   return {
     screen: () => grid.text(),
-    // A console of Windows skips blanks with cursor moves, and sends the title of its window.
-    said: () => fold(raw.replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, '').replace(/\u001b\[\d*C/g, ' ').replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '')),
+    said: () => printed(0),
     play: async (steps) => {
       for (const { see, press, type, after } of steps) {
         await waitFor(see);
         if (after !== undefined) await new Promise((resolve) => setTimeout(resolve, after));
         if (press === undefined && type === undefined) continue;
-        fresh = false;
+        sinceKey = raw.length;
+        screenAtKey = grid.snapshot();
         pty.write(`${type ?? ''}${press === undefined ? '' : KEYS[press]}`);
       }
     },

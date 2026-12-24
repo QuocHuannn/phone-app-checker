@@ -199,20 +199,29 @@ function closingTitle({ isCheck, outcome: { state, apps, durationMs } }: Closing
   return warn(isAllAsked ? tr('closeTitleUnclear', { left }) : tr('closeTitlePartly', { done, total }));
 }
 
-/** The accounts have to wait, so going on now would come to nothing. */
-const isLater = ({ resumeAt }: Pick<RunOutcome, 'resumeAt'>, now: number): boolean => resumeAt !== undefined && resumeAt > now;
-
-/** What the user can do about what is missing, and when. */
-function nextSteps({ isCheck, outcome: { apps, resumeAt }, accounts, canContinue }: ClosingFacts, tr: Translator, now: number): string[] {
-  if (apps.every(({ left }) => left === 0)) return apps.some(({ asked }) => asked > 0) || !isCheck ? [] : [tr('closeAllSaved')];
-  if (!isCheck) return [tr('closeNextMissing')];
-  // Accounts that only failed too often are ready again in the next run; these need the user first.
-  const locked = apps
+/** Accounts that only failed too often are ready again in the next run; the accounts of these apps need the user first. */
+const lockedApps = (apps: readonly AppOutcome[], accounts: Accounts): App[] =>
+  apps
     .filter(({ app, reasons }) => reasons.some(({ kind }) => kind === 'no_accounts') && (hasNoAccount(accounts, app) || blockedOf(accounts, [app]).length > 0))
     .map(({ app }) => app);
+
+/** When going on makes sense again; `undefined`: now, because an app with work left does not have to wait. */
+function laterFrom(apps: readonly AppOutcome[], accounts: Accounts, now: number): number | undefined {
+  const locked = lockedApps(apps, accounts);
+  const times = apps.filter(({ app, left }) => left > 0 && !locked.includes(app)).map(({ resumeAt = now }) => resumeAt);
+  const earliest = Math.min(...times);
+  return times.length > 0 && earliest > now ? earliest : undefined;
+}
+
+/** What the user can do about what is missing, and when. */
+function nextSteps({ isCheck, outcome: { apps }, accounts, canContinue }: ClosingFacts, tr: Translator, now: number): string[] {
+  if (apps.every(({ left }) => left === 0)) return apps.some(({ asked }) => asked > 0) || !isCheck ? [] : [tr('closeAllSaved')];
+  if (!isCheck) return [tr('closeNextMissing')];
+  const locked = lockedApps(apps, accounts);
   const steps = locked.length === 0 ? [] : [tr('closeNextAccounts', { apps: locked.join(', ') })];
   if (!canContinue) return [...steps, tr('closeNextAgain')];
-  return [...steps, resumeAt !== undefined && isLater({ resumeAt }, now) ? tr('closeNextLater', { time: formatLocalTime(resumeAt, tr, now) }) : tr('closeNextAnyTime')];
+  const later = laterFrom(apps, accounts, now);
+  return [...steps, later === undefined ? tr('closeNextAnyTime') : tr('closeNextLater', { time: formatLocalTime(later, tr, now) })];
 }
 
 /** `Of 128 rows: 5 repeat a number, 4 without consent (not looked up).`; nothing to say when every row was looked up. */
@@ -254,7 +263,7 @@ export function closingPanel(facts: ClosingFacts, ui: Ui, tr: Translator, now: n
           ? []
           : [{ value: 'login' as const, key: '3', label: tr('closeLogIn', { app: toLogIn }) }]),
       // After a stop nothing has to be waited for.
-      ...(canContinue && state === 'stopped' && !isLater(outcome, now) ? [{ value: 'continue' as const, key: 'C', label: tr('closeContinueNow') }] : []),
+      ...(canContinue && state === 'stopped' && laterFrom(apps, accounts, now) === undefined ? [{ value: 'continue' as const, key: 'C', label: tr('closeContinueNow') }] : []),
       ...(!isCheck && isMissing ? [{ value: 'missing' as const, key: '1', label: tr('closeCheckMissing') }] : []),
       { value: 'close', key: '0', label: tr(isCheck ? 'closeToMenu' : 'closeBack') },
     ],

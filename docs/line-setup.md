@@ -2,6 +2,8 @@
 
 The LINE check uses [`@evex/linejs`](https://jsr.io/@evex/linejs), an **unofficial** LINE client. It logs in as a normal LINE account and calls `relation.findContactByPhoneV3` for each number. That call resolves a phone number to a contact without adding a friend, sending a message, or reading a profile. Using it violates LINE's terms, and the account can be restricted or permanently banned. Use a dedicated account on a SIM you can afford to lose, and keep the volume low.
 
+> **LINE may not work at the moment.** Since 2026-11-18 LINE's encrypted gateway (`gf.line.naver.jp`) has answered requests from unofficial clients with an empty 404 ([linejs #280](https://github.com/evex-dev/linejs/issues/280)). The adapter therefore uses LINE's ordinary HTTPS endpoint, as the linejs maintainers advise. This has **not** been confirmed with a live account by this project. If you see "LINE's own service is failing right now (HTTP 404)", do not scan the code again: a new login cannot fix it, and it ends the login you already have.
+
 ## What the result means
 
 | Report value | Meaning |
@@ -30,7 +32,7 @@ LINE also temporarily restricts phone search when an account looks up too many n
 - Node.js **>= 22.18** (the CLI runs TypeScript directly). Bun and Deno are not supported by this adapter.
 - A LINE account, preferably one registered in HK/JP/KR/TW/TH or an old pre-13.11 account, with the LINE app on a phone you can reach during login.
 - An interactive terminal for login. Login cannot run from a pipe or CI.
-- Network access to `legy.line-apps.com`.
+- Network access to `legy.line-apps.com` (HTTPS). The encrypted gateway `gf.line.naver.jp` is not used.
 
 No extra HTTP/2 setup is needed. `@evex/linejs` creates its own `undici` dispatcher on Node, and `undici` is installed with it.
 
@@ -75,14 +77,18 @@ The token gives full access to the LINE account. Do not commit `data/`. Profile 
 
 linejs refreshes the access token automatically when a refresh token is stored, and the new token is saved back to `line-auth.json`.
 
+LINE ends the old login when it issues a new one, so a new token is saved the moment LINE issues it, before any further request. If a later step then fails, the login counts as saved and the screen says so. If a login fails **before** LINE issues a token, both files stay as they were and the earlier login keeps working.
+
 ## Error handling
 
 | Situation | Behaviour |
 |---|---|
 | LINE says the number is unknown | `not_found` |
 | Lookup throttled or phone search restricted (`EXCESSIVE_ACCESS`, `EXCEED_DAILY_QUOTA`, `ABUSE_BLOCK`, `FEATURE_RESTRICTED`, `SERVER_BUSY`, `SHOULD_RETRY`, `CONGESTION_CONTROL`) | The adapter stops the batch and reports a rate limit. The account cools down for `rateLimitCooldownMs` (default 24 h) |
-| Token expired or revoked, device logged out, account banned, client version rejected | The adapter reports the account as banned and takes it out of rotation. Run `login line --account <name>` again, or upgrade `@evex/linejs` if LINE rejected the client version |
-| Anything else | The batch fails with a short error (error code only, no phone number) and the account cools down for `errorCooldownMs` |
+| Token expired or revoked, device logged out, account banned | The adapter reports the account as banned and takes it out of rotation. Run `login line --account <name>` again |
+| LINE no longer accepts this client version (`MUST_UPGRADE`, `INCOMPATIBLE_APP_VERSION`) | The account is taken out of rotation. Install the newest phone-app-checker first; logging in again does not help before that |
+| LINE's gateway answers 404 | "LINE's own service is failing": the batch fails and the account cools down for `errorCooldownMs`. Do not log in again; try later |
+| Anything else | The batch fails with a short error (masked phone number, no tokens or response headers) and the account cools down for `errorCooldownMs` |
 
 If LINE signals a restriction with a code that is not in the table, the adapter falls back to the generic error and cooldown. Report the code in the error message so it can be added.
 

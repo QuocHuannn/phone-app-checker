@@ -67,6 +67,7 @@ After a successful login the screen says which account was linked (display name 
 | `API_ID_INVALID` | Telegram rejected the `api_id` / `api_hash`; copy both again from my.telegram.org/apps and replace the saved ones (below) |
 | `PHONE_NUMBER_BANNED`, `USER_DEACTIVATED*` | Telegram does not let this number log in |
 | `PHONE_NUMBER_FLOOD` | too many attempts; wait a few hours |
+| nothing for 30 seconds | Telegram did not answer; check the internet connection (some networks block Telegram). The time you take to type or scan does not count |
 | anything else | `Telegram refused the request (<CODE>)`, with the code, and a pointer here |
 
 To **replace saved keys**, edit `apps.telegram.options.apiId` / `apiHash` in the config file (the menu printed its path when it saved them: `api_id and api_hash saved in <path>`), or remove both values so the menu asks again, then log in again.
@@ -101,12 +102,14 @@ For every batch the adapter:
 | `client_id` listed in `retry_contacts` | `unknown`, and the account gets a rate-limit cooldown |
 | number not returned | `not_found` |
 | `FLOOD_WAIT_X` | rate-limited for X seconds (numbers stay `unknown`) |
+| no answer within 30 seconds | error; numbers stay `unknown` and the account rests for `errorCooldownMs` |
 | `PEER_FLOOD`, `AUTH_KEY_UNREGISTERED`, `SESSION_REVOKED`, `USER_DEACTIVATED*`, any HTTP-401-class error | account marked banned/logged out; re-login required |
 
 3. deletes the imported contacts again with `contacts.deleteByPhones`, also when the import
    call failed part-way, so the account's address book stays empty. If deletion fails
-   the CLI logs a warning with masked numbers; check the account's contacts manually
-   after a pilot run.
+   the CLI logs a warning with masked numbers and tries again with the next batch and once
+   more when the session closes. If that fails too, the log says so: open Telegram on the
+   checking account and delete the contacts named `chk` plus a number.
 
 Phone numbers appear in logs only masked (`+8490****567`). Telegram user ids and profile
 data returned by the API are discarded, and **not** cached on disk: mtcute normally stores

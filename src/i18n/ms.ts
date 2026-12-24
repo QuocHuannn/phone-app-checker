@@ -128,6 +128,78 @@ export const ms = {
   telegramErrBanned: 'Telegram tidak membenarkan nombor telefon ini log masuk (disekat atau dihalang oleh Telegram).',
   telegramErrTooMany: 'Telegram menyekat cubaan log masuk selanjutnya untuk nombor ini buat sementara waktu (terlalu banyak cubaan). Tunggu beberapa jam, kemudian cuba lagi.',
   telegramErrGeneric: ({ code }) => `Telegram menolak permintaan (${code}). Cuba lagi dalam beberapa minit; jika masih berlaku, lihat docs/telegram-setup.md.`,
+  telegramErrTimeout: ({ seconds }) => `Telegram tidak menjawab dalam masa ${seconds} saat. Semak sambungan internet (sesetengah rangkaian menyekat Telegram), kemudian cuba lagi.`,
+  telegramErrSession: ({ account, code }) => `Telegram menamatkan log masuk ini (${code}). Log masuk semula: login telegram --account ${account}`,
+  telegramErrLimited: ({ code }) => `Telegram mengehadkan akaun ini kerana mencari terlalu ramai orang (${code}). Rehatkan akaun beberapa hari, atau gunakan akaun lain`,
+  telegramErrThrottled: ({ reason }) => `Telegram sedang mengehadkan carian pada akaun ini (${reason}).`,
+  telegramContactsRetry: ({ count, numbers, reason }) => `tidak dapat memadam ${count} kenalan sementara (${numbers}): ${reason}. Ini akan dicuba lagi.`,
+  telegramContactsLeft: ({ count, numbers, reason }) =>
+    `tidak dapat memadam ${count} kenalan sementara (${numbers}): ${reason}. Buka Telegram akaun ini dan padam kenalan bernama "chk" yang diikuti nombor.`,
+  whatsappErrLoggedOut: ({ account }) =>
+    `WhatsApp telah melog keluar peranti dipautkan ini: peranti dibuang pada telefon, atau akaun disekat. Semak WhatsApp pada telefon, kemudian log masuk semula: login whatsapp --account ${account}`,
+  whatsappErrForbidden: 'WhatsApp menolak sambungan (403): akaun disekat atau dihadkan. Semak WhatsApp pada telefon sebelum menggunakannya semula',
+  whatsappErrReplaced: ({ account }) => `Program lain telah mengambil alih log masuk WhatsApp ini (440). Tutup program itu, kemudian log masuk semula: login whatsapp --account ${account}`,
+  whatsappErrThrottled: 'WhatsApp sedang mengehadkan carian pada akaun ini (rate-overlimit).',
+  whatsappErrNoAnswers: ({ count }) =>
+    `WhatsApp menghantar balasan kosong bagi kesemua ${count} nombor dalam kumpulan ini. Biasanya ini bermaksud akaun sedang dihadkan, jadi akaun direhatkan; nombor-nombor itu belum disemak.`,
+  whatsappErrConnect: 'Sambungan WhatsApp melebihi had masa. Biasanya ini sementara; semak sambungan internet.',
+  whatsappErrSession: ({ account, code }) => `Log masuk WhatsApp yang disimpan tidak lagi berfungsi (${code}). Log masuk semula: login whatsapp --account ${account}`,
+  whatsappErrServer: ({ code }) => `Pelayan WhatsApp mengalami ralat (${code}). Biasanya ini sementara; log masuk yang disimpan tidak bermasalah.`,
+  whatsappErrGeneric: ({ reason }) => `Sambungan WhatsApp gagal (${reason}). Semak sambungan internet dan cuba lagi; jika masih berlaku, lihat docs/whatsapp-setup.md.`,
+  whatsappErrNotLinked: ({ account }) => `WhatsApp belum log masuk: peranti ini tidak dipautkan ke mana-mana akaun. Log masuk: login whatsapp --account ${account}`,
+  whatsappErrPasskey:
+    'WhatsApp meminta kunci laluan (passkey) bagi akaun ini sebelum memautkan peranti, dan alat ini tidak menyokong passkey. Mencuba lagi tidak akan membantu: gunakan akaun WhatsApp khusus yang lain.',
+  whatsappErrLoginTimeout:
+    'Log masuk WhatsApp tamat masa sebelum peranti dipautkan. Jalankan log masuk semula dan sediakan telefon: WhatsApp > Tetapan > Peranti dipautkan > Pautkan peranti, kemudian terus imbas kod (atau taip kod pasangan).',
+  whatsappErrLoginRejected:
+    'WhatsApp menolak log masuk (401). Jika menggunakan kod pasangan, pastikan nombor telefon (--phone, atau "pairingPhone" dalam fail konfigurasi) ialah nombor telefon yang dipautkan, kemudian jalankan log masuk semula.',
+  whatsappErrPhoneFormat: 'Nombor telefon untuk kod pasangan WhatsApp mesti dalam format antarabangsa: "+", kod negara, kemudian nombornya.',
+  whatsappErrPhoneMissing: 'Kod pasangan WhatsApp memerlukan nombor telefon akaun yang dipautkan: tambah --phone <nombor>.',
+  whatsappSavedCheck: 'Akaun ini sudah mempunyai log masuk yang disimpan; menyemak sama ada ia masih berfungsi.',
+  whatsappSavedRejected: 'WhatsApp menolak log masuk yang disimpan (401): peranti dipautkan telah dibuang. Log masuk lama dipadam; memulakan pemasangan baharu.',
+  whatsappSavedReplaced: ({ dir }) =>
+    `Program lain sedang menggunakan log masuk WhatsApp ini (440). Log masuk yang disimpan dikekalkan. Tutup program lain itu (atau semakan yang sedang berjalan) dan jalankan log masuk semula; untuk memasangkan dari awal, padam folder ini dahulu: ${dir}`,
+  whatsappRestarting: 'WhatsApp meminta sambungan dimulakan semula untuk menyelesaikan pemasangan; menyambung semula.',
+  zaloErrLogin: ({ reason }) =>
+    `Log masuk Zalo tidak selesai (${reason}). Buka Zalo pada telefon, jawab permintaan keselamatan yang dipaparkan (contohnya pengesahan kata laluan), kemudian jalankan log masuk semula.`,
+  zaloErrTimeout: ({ seconds }) => `Zalo tidak menjawab dalam masa ${seconds} saat. Semak sambungan internet, kemudian cuba lagi.`,
+  zaloErrThrottled: ({ reason }) =>
+    `Zalo menyatakan akaun ini telah mencari terlalu banyak nombor telefon (${reason}). Rehatkan akaun hingga esok, dan semak lebih sedikit nombor sehari.`,
+  zaloErrSession: ({ account, reason }) =>
+    `Zalo menolak log masuk yang disimpan (${reason}): akaun telah log keluar atau disekat. Buka Zalo pada telefon untuk menyemak, kemudian log masuk semula: login zalo --account ${account}`,
+  lineEmailPrompt: 'E-mel akaun LINE: ',
+  linePasswordPrompt: 'Kata laluan LINE (tidak dipaparkan semasa menaip): ',
+  lineErrService:
+    'Perkhidmatan LINE sendiri sedang bermasalah (HTTP 404); akaun dan komputer anda tidak bermasalah. Jangan imbas kod atau log masuk semula: itu tidak membantu dan boleh menamatkan log masuk yang masih berfungsi. Cuba lagi beberapa jam kemudian.',
+  lineErrNoScan: 'Tiada sesiapa mengimbas kod LINE dalam masa yang diberi. Jalankan log masuk semula dan terus imbas dengan aplikasi LINE.',
+  lineErrPassword: 'LINE tidak menerima e-mel atau kata laluan. Semak kedua-duanya dalam aplikasi LINE (Tetapan > Akaun), kemudian jalankan log masuk semula.',
+  lineErrThrottled: ({ reason }) => `LINE sedang mengehadkan akaun ini (${reason}). Rehatkan akaun; jangan cuba lagi hari ini.`,
+  lineErrSession: ({ account, reason }) =>
+    `LINE telah melog keluar atau menyekat akaun ini (${reason}). Semak aplikasi LINE pada telefon, kemudian log masuk semula: login line --account ${account}`,
+  lineErrOutdated: ({ reason }) =>
+    `LINE tidak lagi menerima versi phone-app-checker ini (${reason}). Pasang versi terkini dahulu; log masuk semula sebelum itu tidak membantu`,
+  lineErrLogin: ({ reason }) =>
+    `Log masuk LINE tidak selesai (${reason}). Log masuk terdahulu, jika ada, dikekalkan. Tunggu beberapa minit dan cuba sekali lagi; jika gagal lagi, lihat docs/line-setup.md.`,
+  lineSavedUnchecked: ({ reason }) =>
+    `LINE menerima log masuk dan ia telah disimpan, tetapi langkah seterusnya gagal (${reason}). Jangan imbas lagi; jalankan semakan kecil untuk melihat sama ada ia berfungsi.`,
+  threemaErrNetwork: ({ reason }) => `Tidak dapat menghubungi Threema Gateway (${reason}). Semak sambungan internet, kemudian cuba lagi.`,
+  threemaErrNoSecret: 'Rahsia tidak dimasukkan; tiada apa yang disimpan. Jalankan log masuk semula dan tampal rahsia API daripada gateway.threema.ch.',
+  threemaErrRejected: 'Threema menolak Gateway ID atau rahsianya; tiada apa yang disimpan. Salin semula kedua-duanya daripada gateway.threema.ch, kemudian jalankan log masuk semula.',
+  threemaErrHttp: ({ status }) => `Threema Gateway menjawab HTTP ${status} semasa menyemak ID dan rahsia; tiada apa yang disimpan. Cuba lagi dalam beberapa minit.`,
+  threemaErrSession: ({ account }) => `Threema tidak lagi menerima Gateway ID atau rahsia yang disimpan. Log masuk semula: login threema --account ${account}`,
+  threemaErrNoCredits: 'Threema menyatakan kredit Gateway ID ini telah habis. Tambah kredit di gateway.threema.ch',
+  threemaErrThrottled: 'Threema sedang mengehadkan carian pada Gateway ID ini (HTTP 429).',
+  matrixErrNetwork: ({ server, reason }) => `Tidak dapat menghubungi pelayan Matrix ${server} (${reason}). Semak alamat dan sambungan internet, kemudian cuba lagi.`,
+  matrixErrNoInput: 'Nama pengguna atau kata laluan tidak dimasukkan; tiada apa yang disimpan. Jalankan log masuk semula.',
+  matrixErrCredentials:
+    'Matrix menolak nama pengguna atau kata laluan; tiada apa yang disimpan. Semak kedua-duanya dengan log masuk ke Element, kemudian jalankan log masuk semula. Akaun yang hanya menggunakan log masuk tunggal (SSO) tidak boleh digunakan di sini.',
+  matrixErrTooMany: 'Pelayan Matrix sedang mengehadkan log masuk (terlalu banyak cubaan); tiada apa yang disimpan. Tunggu satu jam, kemudian cuba lagi.',
+  matrixErrLogin: ({ server, reason }) => `Log masuk pada pelayan Matrix ${server} gagal (${reason}); tiada apa yang disimpan. Semak alamat pelayan, kemudian cuba lagi nanti.`,
+  matrixErrIdentity: ({ server, reason }) =>
+    `Pelayan identiti ${server} tidak menyelesaikan log masuk (${reason}); tiada apa yang disimpan. Cuba lagi nanti; untuk menggunakan pelayan identiti lain, lihat docs/matrix-setup.md.`,
+  matrixErrTerms: ({ account }) => `Pelayan identiti Matrix mempunyai syarat baharu yang perlu diterima. Log masuk semula untuk membaca dan menerimanya: login matrix --account ${account}`,
+  matrixErrSession: ({ account }) => `Pelayan identiti Matrix tidak lagi menerima log masuk yang disimpan. Log masuk semula: login matrix --account ${account}`,
+  matrixErrLimited: ({ reason }) => `Pelayan identiti Matrix sedang mengehadkan carian pada akaun ini (${reason}).`,
   spinConnecting: 'Menyambung ke Telegram...',
   spinWaitingScan: 'Menunggu anda mengimbas kod...',
   keyHintNavigate: '↑↓ alih',

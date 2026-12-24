@@ -1,10 +1,10 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Writable } from 'node:stream';
 import { createInterface } from 'node:readline/promises';
-import { loginWithAuthToken, loginWithPassword, loginWithQR, type Client } from '@evex/linejs';
+import { BaseClient } from '@evex/linejs/base';
 import { FileStorage } from '@evex/linejs/storage';
-import { translator } from '../i18n/index.ts';
+import { translator, type Translator } from '../i18n/index.ts';
 import { QrScreen } from '../qr.ts';
 import {
   AccountBanned,
@@ -38,6 +38,7 @@ const AUTH_FILE = 'line-auth.json'; // { authToken, device }
  * - not_found: documented "no such user" answer.
  * - rate_limited: search throttled or temporarily restricted; back off, the account is fine.
  * - auth: token revoked/expired, account banned or client rejected; needs a human.
+ * - outdated: LINE refuses this client version; only a newer release of this tool helps.
  */
 const CODE_CLASS: Record<string, ErrorClass | undefined> = {
   NOT_FOUND: 'not_found',
@@ -58,8 +59,8 @@ const CODE_CLASS: Record<string, ErrorClass | undefined> = {
   BANNED: 'auth',
   DEACTIVATED_ACCOUNT_BOUND_TO_THIS_IDENTITY: 'auth',
   UNSUPPORTED_ACCOUNT_TYPE: 'auth',
-  MUST_UPGRADE: 'auth',
-  INCOMPATIBLE_APP_VERSION: 'auth',
+  MUST_UPGRADE: 'outdated',
+  INCOMPATIBLE_APP_VERSION: 'outdated',
   INCOMPATIBLE_APP_TYPE: 'auth',
 };
 /** linejs InternalError `type`s that mean there is no usable login. */
@@ -68,7 +69,7 @@ const TYPE_CLASS: Record<string, ErrorClass | undefined> = {
   RefreshError: 'auth',
 };
 
-type ErrorClass = 'not_found' | 'rate_limited' | 'auth' | 'other';
+type ErrorClass = 'not_found' | 'rate_limited' | 'auth' | 'outdated' | 'other';
 
 interface SavedAuth {
   authToken: string;
@@ -138,10 +139,16 @@ function createStorage(accountDir: string): FileStorage {
   return new FileStorage(path);
 }
 
+function writePrivateFile(path: string, content: string): void {
+  // Replaced in one step: a crash half-way must not cost the login that is already there.
+  const tmp = `${path}.tmp`;
+  writeFileSync(tmp, content, { mode: 0o600 });
+  chmodSync(tmp, 0o600);
+  renameSync(tmp, path);
+}
+
 function saveAuth(accountDir: string, auth: SavedAuth): void {
-  const path = join(accountDir, AUTH_FILE);
-  writeFileSync(path, JSON.stringify(auth), { mode: 0o600 });
-  chmodSync(path, 0o600);
+  writePrivateFile(join(accountDir, AUTH_FILE), JSON.stringify(auth));
 }
 
 function loadAuth(ctx: AdapterContext): SavedAuth {
@@ -186,9 +193,21 @@ async function prompt(question: string, hidden = false): Promise<string> {
   }
 }
 
-/** Strip long digit runs so a phone number can never leak through an error message. */
+/**
+ * Make library or server text safe to show. linejs up to 3.6.5 puts every response header, including the next
+ * access token, and the response body into its message, so those parts are cut off; whatever still looks like a
+ * token, key or phone number (a long unbroken run) is masked.
+ */
 function scrub(text: string): string {
-  return text.replace(/\+?\d{7,}/g, '***');
+  return text
+    .replace(/\s*\b(?:headers|body)=[\s\S]*$/i, '')
+    .replace(/[A-Za-z0-9+/_=.:-]{24,}/g, '***')
+    .replace(/\+?\d{7,}/g, '***');
+}
+
+/** LINE's gateway answers an empty 404 when the service itself is failing (evex-dev/linejs#280). */
+function isServiceFailure(error: unknown): boolean {
+  return error instanceof Error && /Request internal failed: status=404\b/.test(error.message);
 }
 
 interface ErrorFacts {
@@ -236,35 +255,74 @@ function describe(facts: ErrorFacts): string {
   return parts.join(': ');
 }
 
-/** Turn a linejs failure outside `check()` into AccountBanned when it is an auth failure. */
-function rethrowSetupError(error: unknown, ctx: AdapterContext): never {
+/** Short reason for a failure: LINE's own code when there is one, otherwise the scrubbed library text. */
+function reasonOf(error: unknown): string {
   const facts = errorFacts(error);
-  if (classify(facts) === 'auth') {
-    throw new AccountBanned(
-      `LINE session for "${ctx.account}" is no longer valid (${describe(facts)}). ` +
-        `Run \`login line --account ${ctx.account}\` again. See ${SETUP_DOC}.`,
-    );
-  }
-  const detail = error instanceof Error ? scrub(error.message).slice(0, 200) : describe(facts);
-  throw new Error(`LINE session open failed: ${detail}. See ${SETUP_DOC}.`, { cause: error });
+  return facts.code === undefined && error instanceof Error ? scrub(error.message).slice(0, 200) : describe(facts);
 }
 
-function persistTokenUpdates(client: Client, ctx: AdapterContext, device: LineDevice): void {
-  const save = (authToken: string) => {
-    try {
-      saveAuth(ctx.accountDir, { authToken, device });
-    } catch (error) {
-      ctx.log(`line: could not persist refreshed token: ${(error as Error).message}`);
-    }
-  };
-  client.base.on('update:authtoken', save);
+/**
+ * The scheduler signal and wording for a linejs failure on a saved session. The original error is never
+ * attached as `cause`: it can carry tokens and the number that was looked up.
+ */
+function sessionError(error: unknown, ctx: AdapterContext, lookup?: { e164: string; partial: Map<string, CheckStatus> }): Error {
+  const say = translator(ctx.lang);
+  const reason = reasonOf(error);
+  if (isServiceFailure(error)) return new Error(say('lineErrService'));
+  switch (classify(errorFacts(error))) {
+    case 'rate_limited':
+      return new RateLimited(say('lineErrThrottled', { reason }), undefined, lookup?.partial);
+    case 'auth':
+      return new AccountBanned(say('lineErrSession', { account: ctx.account, reason }), lookup?.partial);
+    case 'outdated':
+      return new AccountBanned(say('lineErrOutdated', { reason }), lookup?.partial);
+    default:
+      return new Error(`LINE request failed${lookup === undefined ? '' : ` at ${maskPhone(lookup.e164)}`} (${reason}). See ${SETUP_DOC}.`);
+  }
+}
+
+/** Why a login failed before LINE issued a token, with what to do next. */
+function loginError(error: unknown, mode: LoginMode, say: Translator): Error {
+  const reason = reasonOf(error);
+  if (isServiceFailure(error)) return new Error(say('lineErrService'));
+  const facts = errorFacts(error);
+  // linejs reports a code nobody scanned as its own TimeoutError; the last long poll can end the same way.
+  if (mode === 'qr' && facts.type === 'TimeoutError') return new Error(say('lineErrNoScan'));
+  switch (classify(facts)) {
+    case 'rate_limited':
+      return new RateLimited(say('lineErrThrottled', { reason }));
+    case 'outdated':
+      return new Error(say('lineErrOutdated', { reason }));
+    default:
+  }
+  // `RegExpUnmatch`: linejs itself refuses text that cannot be an e-mail address or a LINE password.
+  const rejected = facts.type === 'RegExpUnmatch' || facts.code === 'INVALID_IDENTITY_CREDENTIAL' || facts.code === 'AUTHENTICATION_FAILED';
+  if (mode === 'password' && rejected) return new Error(say('lineErrPassword'));
+  return new Error(say('lineErrLogin', { reason }));
+}
+
+/**
+ * A linejs client that writes every access token to disk the moment it is issued. linejs' own `loginWith...`
+ * helpers hand the client back only after a further request, and a token lost there also costs the old session,
+ * because LINE ends it when it issues a new one.
+ */
+function createClient(ctx: AdapterContext, device: LineDevice, onToken: (authToken: string) => void): BaseClient {
+  // LINE's encrypted gateway has answered empty 404s since 2026-11-18; linejs' maintainers advise the
+  // ordinary endpoint until it recovers (evex-dev/linejs#280). That is still HTTPS.
+  const client = new BaseClient({ device, storage: createStorage(ctx.accountDir), legy: { encrypted: false } });
+  client.on('update:authtoken', onToken);
+  return client;
+}
+
+async function closeConnections(client: BaseClient): Promise<void> {
+  await Promise.allSettled(client.push.conns.map((conn) => conn.close()));
 }
 
 class LineSession implements Session {
-  private readonly client: Client;
+  private readonly client: BaseClient;
   private readonly ctx: AdapterContext;
 
-  constructor(client: Client, ctx: AdapterContext) {
+  constructor(client: BaseClient, ctx: AdapterContext) {
     this.client = client;
     this.ctx = ctx;
   }
@@ -274,31 +332,15 @@ class LineSession implements Session {
     for (const { e164 } of numbers) {
       try {
         // Read-only lookup: resolves a contact without adding a friend or sending anything.
-        const contact = await this.client.base.relation.findContactByPhoneV3({ phone: e164 });
+        const contact = await this.client.relation.findContactByPhoneV3({ phone: e164 });
         // Only the presence of a mid matters; nothing from the contact is kept.
         results.set(e164, typeof contact?.mid === 'string' && contact.mid !== '' ? 'yes' : 'unknown');
       } catch (error) {
-        const facts = errorFacts(error);
-        switch (classify(facts)) {
-          case 'not_found':
-            results.set(e164, 'not_found');
-            break;
-          case 'rate_limited':
-            throw new RateLimited(
-              `LINE phone search throttled or restricted at ${maskPhone(e164)} (${describe(facts)})`,
-              undefined,
-              results,
-            );
-          case 'auth':
-            throw new AccountBanned(
-              `LINE account "${this.ctx.account}" is logged out, banned or rejected (${describe(facts)}). ` +
-                `Run \`login line --account ${this.ctx.account}\` again. See ${SETUP_DOC}.`,
-              results,
-            );
-          default:
-            // Message is scrubbed: linejs error text can embed request details.
-            throw new Error(`LINE lookup failed at ${maskPhone(e164)} (${describe(facts)})`, { cause: error });
+        if (classify(errorFacts(error)) === 'not_found') {
+          results.set(e164, 'not_found');
+          continue;
         }
+        throw sessionError(error, this.ctx, { e164, partial: results });
       }
     }
     return results;
@@ -306,8 +348,7 @@ class LineSession implements Session {
 
   async close(): Promise<void> {
     // check() never opens push/poll streams; close any connection linejs may have opened anyway.
-    const conns = this.client.base.push.conns;
-    await Promise.allSettled(conns.map((conn) => conn.close()));
+    await closeConnections(this.client);
   }
 }
 
@@ -318,11 +359,36 @@ export const lineAdapter: Adapter = {
     assertRuntime();
     const mode = readLoginMode(ctx);
     const device = readDevice(ctx);
-    const storage = createStorage(ctx.accountDir);
-    const init = { device, storage };
     const say = translator(ctx.lang);
     const screen = new QrScreen({ lang: ctx.lang, write: ctx.log });
     let qrCount = 0;
+
+    const credentials =
+      mode === 'password'
+        ? { email: await prompt(say('lineEmailPrompt')), password: await prompt(say('linePasswordPrompt'), true) }
+        : undefined;
+
+    let saved = false;
+    const client = createClient(ctx, device, (authToken) => {
+      if (!authToken) return;
+      saveAuth(ctx.accountDir, { authToken, device });
+      saved = true;
+    });
+    client.on('qrcall', (url) => {
+      qrCount += 1;
+      if (qrCount === 1) ctx.log(say('lineQrTitle'));
+      // The link is part of the block the screen redraws, so rotating or removing the code removes it too.
+      const link = say('lineQrUrl', { url });
+      screen.show(url, qrCount > 1 ? `${say('qrRefreshed', { count: qrCount })}\n${link}` : link);
+    });
+    client.on('pincall', (pin) => {
+      screen.clear();
+      ctx.log(say('linePin', { pin }));
+    });
+
+    // The saved login keeps its refresh token in this file; a login that fails must leave it as it was.
+    const storageFile = join(ctx.accountDir, STORAGE_FILE);
+    const storageBefore = readFileSync(storageFile, 'utf8');
 
     // linejs prints a debug line ("[login] ForSecure: maxCount=2 ...") to the terminal while it logs in; drop exactly those.
     const consoleLog = console.log;
@@ -330,73 +396,44 @@ export const lineAdapter: Adapter = {
       if (typeof args[0] === 'string' && args[0].startsWith('[login] ')) return;
       consoleLog(...args);
     };
-
-    let client: Client;
     try {
-      if (mode === 'qr') {
-        client = await loginWithQR(
-          {
-            onReceiveQRUrl: (url) => {
-              qrCount += 1;
-              if (qrCount === 1) ctx.log(say('lineQrTitle'));
-              // The link is part of the block the screen redraws, so rotating or removing the code removes it too.
-              const link = say('lineQrUrl', { url });
-              screen.show(url, qrCount > 1 ? `${say('qrRefreshed', { count: qrCount })}\n${link}` : link);
-            },
-            onPincodeRequest: (pin) => {
-              screen.clear();
-              ctx.log(say('linePin', { pin }));
-            },
-          },
-          init,
-        );
-      } else {
-        const email = await prompt('LINE e-mail: ');
-        const password = await prompt('LINE password: ', true);
-        client = await loginWithPassword(
-          {
-            email,
-            password,
-            onPincodeRequest: (pin) => {
-              screen.clear();
-              ctx.log(say('linePin', { pin }));
-            },
-          },
-          init,
-        );
-      }
+      // Neither call asks for the profile afterwards, as linejs' own helpers do: nothing here needs it.
+      if (credentials === undefined) await client.loginProcess.withQrCode({});
+      else await client.loginProcess.withPassword(credentials);
+      if (!saved) throw new Error('LINE issued no access token');
     } catch (error) {
-      const detail = error instanceof Error ? scrub(error.message).slice(0, 200) : describe(errorFacts(error));
-      throw new Error(`LINE ${mode} login failed: ${detail}. See ${SETUP_DOC}.`, { cause: error });
+      if (!saved) {
+        writePrivateFile(storageFile, storageBefore);
+        throw loginError(error, mode, say);
+      }
+      // LINE has issued the token and it is on disk. Failing now would make a first login throw it away
+      // and send the person back to the QR code, which ends this very session.
+      ctx.log(say('lineSavedUnchecked', { reason: reasonOf(error) }));
     } finally {
       screen.clear();
       console.log = consoleLog;
+      await closeConnections(client);
     }
-
-    const authToken = client.base.authToken;
-    if (!authToken) {
-      throw new Error(`LINE login finished without an access token. See ${SETUP_DOC}.`);
-    }
-    saveAuth(ctx.accountDir, { authToken, device });
-    // Profile data stays in memory only; nothing about the account is written besides the token.
-    await Promise.allSettled(client.base.push.conns.map((conn) => conn.close()));
   },
 
   async open(ctx) {
     assertRuntime();
     const { authToken, device } = loadAuth(ctx);
-    const storage = createStorage(ctx.accountDir);
-    let client: Client;
+    const client = createClient(ctx, device, (refreshed) => {
+      try {
+        saveAuth(ctx.accountDir, { authToken: refreshed, device });
+      } catch (error) {
+        ctx.log(`line: could not persist refreshed token: ${(error as Error).message}`);
+      }
+    });
+    client.authToken = authToken;
     try {
-      client = await loginWithAuthToken(authToken, { device, storage });
+      // Fetches the account's own profile: the cheapest request that proves the token still works.
+      await client.loginProcess.ready();
     } catch (error) {
-      rethrowSetupError(error, ctx);
+      await closeConnections(client);
+      throw sessionError(error, ctx);
     }
-    // The token can be refreshed during login (before a listener could attach) or later.
-    if (client.base.authToken && client.base.authToken !== authToken) {
-      saveAuth(ctx.accountDir, { authToken: client.base.authToken, device });
-    }
-    persistTokenUpdates(client, ctx, device);
     return new LineSession(client, ctx);
   },
 };

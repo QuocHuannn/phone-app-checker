@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { translator } from '../i18n/index.ts';
+import { translator, type Translator } from '../i18n/index.ts';
 import { askHidden, askVisible } from '../prompt.ts';
 import {
   AccountBanned,
@@ -103,7 +103,7 @@ function retryAfterMs(response: Response): number | undefined {
   return seconds > 0 ? seconds * 1000 : undefined;
 }
 
-async function gatewayGet(path: string, credentials: StoredCredentials): Promise<Response> {
+async function gatewayGet(path: string, credentials: StoredCredentials, say: Translator): Promise<Response> {
   const url = new URL(path, BASE_URL);
   url.searchParams.set('from', credentials.gatewayId);
   url.searchParams.set('secret', credentials.secret);
@@ -111,17 +111,17 @@ async function gatewayGet(path: string, credentials: StoredCredentials): Promise
     return await fetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
   } catch (err) {
     // Rebuilt without the cause chain: undici can attach the request URL to it.
-    throw new Error(`Threema Gateway request failed: ${describe(err, credentials)}`);
+    throw new Error(say('threemaErrNetwork', { reason: describe(err, credentials) }));
   }
 }
 
 class ThreemaSession implements Session {
   readonly #credentials: StoredCredentials;
-  readonly #log: (message: string) => void;
+  readonly #ctx: AdapterContext;
 
-  constructor(credentials: StoredCredentials, log: (message: string) => void) {
+  constructor(credentials: StoredCredentials, ctx: AdapterContext) {
     this.#credentials = credentials;
-    this.#log = log;
+    this.#ctx = ctx;
   }
 
   async check(numbers: PhoneNumber[]): Promise<Map<string, CheckStatus>> {
@@ -135,7 +135,8 @@ class ThreemaSession implements Session {
   }
 
   async #lookup(e164: string, partial: Map<string, CheckStatus>): Promise<CheckStatus> {
-    const response = await gatewayGet(`/lookup/phone_hash/${phoneHash(e164)}`, this.#credentials);
+    const say = translator(this.#ctx.lang);
+    const response = await gatewayGet(`/lookup/phone_hash/${phoneHash(e164)}`, this.#credentials, say);
     switch (response.status) {
       case 200: {
         const body = (await response.text()).trim();
@@ -146,13 +147,13 @@ class ThreemaSession implements Session {
       case 404:
         return 'not_found';
       case 401:
-        throw new AccountBanned('Threema Gateway rejected the Gateway ID or secret. Run login again.', partial);
+        throw new AccountBanned(say('threemaErrSession', { account: this.#ctx.account }), partial);
       case 402:
-        throw new AccountBanned('Threema Gateway reports no credits left on this Gateway ID. Add credits, then run the check again.', partial);
+        throw new AccountBanned(say('threemaErrNoCredits'), partial);
       case 429:
-        throw new RateLimited('Threema Gateway throttled the account (HTTP 429)', retryAfterMs(response), partial);
+        throw new RateLimited(say('threemaErrThrottled'), retryAfterMs(response), partial);
       default:
-        this.#log(`threema lookup failed for ${maskPhone(e164)}: HTTP ${response.status}`);
+        this.#ctx.log(`threema lookup failed for ${maskPhone(e164)}: HTTP ${response.status}`);
         throw new Error(`Threema Gateway answered HTTP ${response.status}`);
     }
   }
@@ -179,21 +180,17 @@ export const threemaAdapter: Adapter = {
     const say = translator(ctx.lang);
     const gatewayId = await askGatewayId(ctx);
     const secret = (await askHidden(say('threemaSecretPrompt'))).trim();
-    if (secret === '') throw new Error('No secret entered; nothing was saved.');
+    if (secret === '') throw new Error(say('threemaErrNoSecret'));
     const credentials: StoredCredentials = { gatewayId, secret };
 
     // GET /credits proves the pair is accepted without looking anything up. Nothing is saved before it passes.
-    const response = await gatewayGet('/credits', credentials);
-    if (response.status === 401) {
-      throw new Error('Threema Gateway rejected the Gateway ID or secret; nothing was saved.');
-    }
-    if (response.status !== 200) {
-      throw new Error(`Threema Gateway answered HTTP ${response.status} while checking the credentials; nothing was saved.`);
-    }
+    const response = await gatewayGet('/credits', credentials, say);
+    if (response.status === 401) throw new Error(say('threemaErrRejected'));
+    if (response.status !== 200) throw new Error(say('threemaErrHttp', { status: String(response.status) }));
     await saveCredentials(ctx, credentials);
   },
 
   async open(ctx) {
-    return new ThreemaSession(await loadCredentials(ctx), ctx.log);
+    return new ThreemaSession(await loadCredentials(ctx), ctx);
   },
 };

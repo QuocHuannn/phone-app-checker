@@ -11,12 +11,17 @@ import { AccountBanned, RateLimited, type AdapterContext, type PhoneNumber } fro
 // Test double for the mtcute client only; the adapter, mtcute's tl/RpcError and Long are real.
 const fake = vi.hoisted(() => ({
   instances: [] as Array<{
-    calls: Array<{ method: string; params: Record<string, unknown> }>;
+    calls: Array<{ method: string; params: Record<string, unknown>; timeout?: number }>;
     destroyed: boolean;
     options: Record<string, unknown>;
   }>,
   onCall: undefined as undefined | ((method: string, params: Record<string, unknown>) => unknown),
   getMe: undefined as undefined | (() => Promise<unknown>),
+  connect: undefined as undefined | (() => Promise<void>),
+  /** Telegram goes silent: at the first request of a login, or once the login code was typed. */
+  silentAt: undefined as undefined | 'start' | 'code',
+  /** How long the person takes to type the phone number. */
+  typingMs: 0,
   startAnswers: [] as string[],
   startError: undefined as unknown,
   qrUrls: [] as string[],
@@ -27,21 +32,26 @@ const fake = vi.hoisted(() => ({
 }));
 
 vi.mock('../src/prompt.ts', () => ({
-  askVisible: async (question: string) => `visible:${question}`,
+  askVisible: async (question: string) => {
+    if (fake.typingMs > 0) await new Promise((resolve) => setTimeout(resolve, fake.typingMs));
+    return `visible:${question}`;
+  },
   askHidden: async (question: string) => `hidden:${question}`,
 }));
 
 vi.mock('@mtcute/node', async (importOriginal) => {
   const real = await importOriginal<typeof Mtcute>();
   class FakeTelegramClient {
-    calls: Array<{ method: string; params: Record<string, unknown> }> = [];
+    calls: Array<{ method: string; params: Record<string, unknown>; timeout?: number }> = [];
     destroyed = false;
     options: Record<string, unknown>;
     constructor(options: Record<string, unknown>) {
       this.options = options;
       fake.instances.push(this);
     }
-    async connect() {}
+    async connect() {
+      await fake.connect?.();
+    }
     async start(params: {
       phone: () => Promise<string>;
       code: () => Promise<string>;
@@ -50,6 +60,7 @@ vi.mock('@mtcute/node', async (importOriginal) => {
       abortSignal?: AbortSignal;
     }) {
       if (fake.startError) throw fake.startError;
+      if (fake.silentAt === 'start') await new Promise(() => {});
       fake.lastStart = params;
       if (params.qrCodeHandler) {
         for (const url of fake.qrUrls) params.qrCodeHandler(url, new Date(Date.now() + 30_000));
@@ -63,14 +74,15 @@ vi.mock('@mtcute/node', async (importOriginal) => {
       }
       fake.startAnswers.push(`phone:${await params.phone()}`);
       fake.startAnswers.push(`code:${await params.code()}`);
+      if (fake.silentAt === 'code') await new Promise(() => {});
       fake.startAnswers.push(`password:${await params.password()}`);
       return fake.startUser as never;
     }
     async getMe() {
       return fake.getMe ? fake.getMe() : { id: 1 };
     }
-    async call(params: { _: string } & Record<string, unknown>) {
-      this.calls.push({ method: params._, params });
+    async call(params: { _: string } & Record<string, unknown>, options?: { timeout?: number }) {
+      this.calls.push({ method: params._, params, timeout: options?.timeout });
       if (!fake.onCall) throw new Error('unexpected call');
       return fake.onCall(params._, params);
     }
@@ -123,6 +135,9 @@ beforeEach(() => {
   fake.instances.length = 0;
   fake.onCall = undefined;
   fake.getMe = undefined;
+  fake.connect = undefined;
+  fake.silentAt = undefined;
+  fake.typingMs = 0;
   delete process.env.TELEGRAM_API_ID;
   delete process.env.TELEGRAM_API_HASH;
 });
@@ -329,6 +344,102 @@ describe('telegram open()', () => {
   });
 });
 
+describe('telegram time limits', () => {
+  const never = (): Promise<never> => new Promise(() => {});
+  /** What mtcute makes of a call that outlives its `timeout`. */
+  const timedOut = () => new tl.RpcError(400, 'TIMEOUT');
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each(['connect', 'getMe'] as const)('gives up on opening a session when %s never ends, and discards the client', async (step) => {
+    fake[step] = never;
+    const pending = telegramAdapter.open(ctx()).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(30_001);
+    const error = await pending;
+    expect((error as Error).message).toContain('Telegram did not answer within 30 seconds');
+    expect(error).not.toBeInstanceOf(AccountBanned);
+    expect(fake.instances[0]?.destroyed).toBe(true);
+  });
+
+  it.each(['start', 'code'] as const)('ends a login during which Telegram goes silent (%s)', async (at) => {
+    fake.silentAt = at;
+    const pending = telegramAdapter.login({ ...ctx(), lang: 'vi' }).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(30_001);
+    expect(((await pending) as Error).message).toContain('Telegram không trả lời trong 30 giây');
+    expect(fake.instances[0]?.destroyed).toBe(true);
+  });
+
+  it('does not count the time the person takes to type', async () => {
+    fake.typingMs = 120_000;
+    const pending = telegramAdapter.login(ctx());
+    await vi.advanceTimersByTimeAsync(120_001);
+    await expect(pending).resolves.toBeUndefined();
+  });
+
+  it('limits the import and the clean-up, and still removes contacts an unanswered import may have added', async () => {
+    fake.onCall = (method) => {
+      if (method === 'contacts.importContacts') throw timedOut();
+      return true;
+    };
+    const session = await telegramAdapter.open(ctx());
+    const error = await session.check([A]).catch((e: unknown) => e);
+    expect((error as Error).message).toContain('Telegram did not answer within 30 seconds');
+    expect(error).not.toBeInstanceOf(RateLimited);
+    expect(fake.instances[0]!.calls.map((c) => [c.method, c.timeout])).toEqual([
+      ['contacts.importContacts', 30_000],
+      ['contacts.deleteByPhones', 10_000],
+    ]);
+  });
+});
+
+describe('telegram contacts that could not be deleted', () => {
+  let failDeletes: boolean;
+  const deletes = () => fake.instances[0]!.calls.filter((c) => c.method === 'contacts.deleteByPhones').map((c) => c.params.phones);
+
+  beforeEach(() => {
+    failDeletes = true;
+    fake.onCall = (method, params) => {
+      if (method === 'contacts.deleteByPhones' && failDeletes) throw new tl.RpcError(400, 'TIMEOUT');
+      return importAnswer([A.e164])(method, params);
+    };
+  });
+
+  it('go along with the clean-up of the next batch, once', async () => {
+    const session = await telegramAdapter.open(ctx());
+    await session.check([A]);
+    failDeletes = false;
+    await session.check([B]); // finds nobody, so on its own it would have nothing to delete
+    await session.check([B]);
+    await session.close();
+    expect(deletes()).toEqual([[A.e164], [A.e164]]);
+  });
+
+  it('are tried a last time when the session closes, before the client is gone', async () => {
+    const session = await telegramAdapter.open(ctx());
+    await session.check([A]);
+    failDeletes = false;
+    await session.close();
+    expect(deletes()).toEqual([[A.e164], [A.e164]]);
+    expect(logs.join('\n')).not.toContain('chk');
+    expect(fake.instances[0]?.destroyed).toBe(true);
+  });
+
+  it('are reported with masked numbers and what to do when that fails too', async () => {
+    const session = await telegramAdapter.open(ctx());
+    await session.check([A]);
+    await session.close();
+    expect(logs.at(-1)).toContain('delete the contacts named "chk"');
+    expect(logs.at(-1)).toContain('+8490****567');
+    expect(logs.join('\n')).not.toContain(A.e164);
+    expect(fake.instances[0]?.destroyed).toBe(true);
+  });
+});
+
 describe('telegram check()', () => {
   it('reports yes/not_found per number and deletes only the imported contacts it found', async () => {
     fake.onCall = importAnswer([A.e164]);
@@ -387,6 +498,15 @@ describe('telegram check()', () => {
     };
     const session = await telegramAdapter.open(ctx());
     await expect(session.check([A])).rejects.toBeInstanceOf(AccountBanned);
+  });
+
+  it('gives the reasons in the language of the run when it has one', async () => {
+    fake.onCall = (method) => {
+      if (method === 'contacts.importContacts') throw new tl.RpcError(400, 'PEER_FLOOD');
+      return true;
+    };
+    const session = await telegramAdapter.open({ ...ctx(), lang: 'vi' });
+    await expect(session.check([A])).rejects.toThrow('Telegram đã hạn chế tài khoản này vì tra cứu quá nhiều người (PEER_FLOOD)');
   });
 
   it('treats other flood-class errors as RateLimited without a wait hint', async () => {

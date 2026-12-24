@@ -128,6 +128,80 @@ export const vi = {
   telegramErrBanned: 'Telegram không cho số điện thoại này đăng nhập (bị khóa hoặc chặn bởi Telegram).',
   telegramErrTooMany: 'Telegram tạm chặn các lần đăng nhập tiếp theo cho số này (quá nhiều lần thử). Hãy đợi vài giờ rồi thử lại.',
   telegramErrGeneric: ({ code }) => `Telegram từ chối yêu cầu (${code}). Hãy thử lại sau vài phút; nếu vẫn lặp lại, xem docs/telegram-setup.md.`,
+  telegramErrTimeout: ({ seconds }) => `Telegram không trả lời trong ${seconds} giây. Hãy kiểm tra kết nối mạng (một số mạng chặn Telegram) rồi thử lại.`,
+  telegramErrSession: ({ account, code }) => `Telegram đã kết thúc phiên đăng nhập này (${code}). Hãy đăng nhập lại: login telegram --account ${account}`,
+  telegramErrLimited: ({ code }) => `Telegram đã hạn chế tài khoản này vì tra cứu quá nhiều người (${code}). Hãy để tài khoản nghỉ vài ngày hoặc dùng tài khoản khác`,
+  telegramErrThrottled: ({ reason }) => `Telegram đang tạm giới hạn việc tra cứu của tài khoản này (${reason}).`,
+  telegramContactsRetry: ({ count, numbers, reason }) => `chưa xóa được ${count} liên hệ tạm (${numbers}): ${reason}. Sẽ thử xóa lại.`,
+  telegramContactsLeft: ({ count, numbers, reason }) =>
+    `không xóa được ${count} liên hệ tạm (${numbers}): ${reason}. Hãy mở Telegram của tài khoản này và xóa các liên hệ có tên "chk" kèm một con số.`,
+  whatsappErrLoggedOut: ({ account }) =>
+    `WhatsApp đã đăng xuất thiết bị liên kết này: thiết bị bị gỡ trên điện thoại, hoặc tài khoản bị cấm. Hãy kiểm tra WhatsApp trên điện thoại rồi đăng nhập lại: login whatsapp --account ${account}`,
+  whatsappErrForbidden: 'WhatsApp từ chối kết nối (403): tài khoản bị cấm hoặc bị hạn chế. Hãy kiểm tra WhatsApp trên điện thoại trước khi dùng lại',
+  whatsappErrReplaced: ({ account }) =>
+    `Một chương trình khác đã chiếm phiên đăng nhập WhatsApp này (440). Hãy tắt chương trình đó rồi đăng nhập lại: login whatsapp --account ${account}`,
+  whatsappErrThrottled: 'WhatsApp đang tạm giới hạn việc tra cứu của tài khoản này (rate-overlimit).',
+  whatsappErrNoAnswers: ({ count }) =>
+    `WhatsApp trả về kết quả trống cho cả ${count} số trong lượt này. Thường là do WhatsApp đang giới hạn tài khoản, nên tài khoản sẽ tạm nghỉ; các số này vẫn chưa được kiểm tra.`,
+  whatsappErrConnect: 'Kết nối WhatsApp quá thời gian chờ. Lỗi này thường chỉ tạm thời; hãy kiểm tra kết nối mạng.',
+  whatsappErrSession: ({ account, code }) => `Phiên đăng nhập WhatsApp đã lưu không dùng được nữa (${code}). Hãy đăng nhập lại: login whatsapp --account ${account}`,
+  whatsappErrServer: ({ code }) => `Máy chủ WhatsApp gặp lỗi (${code}). Lỗi này thường chỉ tạm thời; phiên đăng nhập đã lưu vẫn dùng được.`,
+  whatsappErrGeneric: ({ reason }) =>
+    `Kết nối WhatsApp bị lỗi (${reason}). Hãy kiểm tra kết nối mạng rồi thử lại; nếu vẫn lặp lại, xem docs/whatsapp-setup.md.`,
+  whatsappErrNotLinked: ({ account }) => `Chưa đăng nhập WhatsApp: thiết bị này chưa được liên kết với tài khoản nào. Hãy đăng nhập: login whatsapp --account ${account}`,
+  whatsappErrPasskey:
+    'WhatsApp yêu cầu tài khoản này dùng khóa truy cập (passkey) khi liên kết thiết bị, mà công cụ này chưa hỗ trợ passkey. Thử lại cũng không được: hãy dùng một tài khoản WhatsApp riêng khác.',
+  whatsappErrLoginTimeout:
+    'Hết thời gian đăng nhập WhatsApp mà thiết bị vẫn chưa được liên kết. Hãy chạy đăng nhập lại và chuẩn bị sẵn điện thoại: WhatsApp > Cài đặt > Thiết bị đã liên kết > Liên kết thiết bị, rồi quét mã (hoặc nhập mã ghép đôi) ngay.',
+  whatsappErrLoginRejected:
+    'WhatsApp từ chối đăng nhập (401). Nếu dùng mã ghép đôi, hãy kiểm tra số điện thoại (--phone, hoặc "pairingPhone" trong file cấu hình) đúng là số của điện thoại đang liên kết, rồi chạy đăng nhập lại.',
+  whatsappErrPhoneFormat: 'Số điện thoại để lấy mã ghép đôi WhatsApp phải ở dạng quốc tế: dấu "+", mã quốc gia, rồi đến số.',
+  whatsappErrPhoneMissing: 'Mã ghép đôi WhatsApp cần số điện thoại của tài khoản đang liên kết: hãy thêm --phone <số>.',
+  whatsappSavedCheck: 'Tài khoản này đã có phiên đăng nhập được lưu; đang kiểm tra xem còn dùng được không.',
+  whatsappSavedRejected: 'WhatsApp từ chối phiên đăng nhập đã lưu (401): thiết bị liên kết đã bị gỡ. Đã xóa phiên cũ; bắt đầu ghép đôi lại.',
+  whatsappSavedReplaced: ({ dir }) =>
+    `Một chương trình khác đang dùng phiên đăng nhập WhatsApp này (440). Phiên đã lưu vẫn được giữ. Hãy tắt chương trình kia (hoặc lượt kiểm tra đang chạy) rồi đăng nhập lại; nếu muốn ghép đôi từ đầu, hãy xóa thư mục này trước: ${dir}`,
+  whatsappRestarting: 'WhatsApp yêu cầu kết nối lại để hoàn tất ghép đôi; đang kết nối lại.',
+  zaloErrLogin: ({ reason }) =>
+    `Đăng nhập Zalo chưa hoàn tất (${reason}). Hãy mở Zalo trên điện thoại, xử lý yêu cầu bảo mật nếu có (ví dụ xác nhận mật khẩu), rồi chạy đăng nhập lại.`,
+  zaloErrTimeout: ({ seconds }) => `Zalo không trả lời trong ${seconds} giây. Hãy kiểm tra kết nối mạng rồi thử lại.`,
+  zaloErrThrottled: ({ reason }) =>
+    `Zalo báo tài khoản này đã tìm quá nhiều số điện thoại (${reason}). Hãy để tài khoản nghỉ đến ngày mai và kiểm tra ít số hơn mỗi ngày.`,
+  zaloErrSession: ({ account, reason }) =>
+    `Zalo từ chối phiên đăng nhập đã lưu (${reason}): tài khoản đã bị đăng xuất hoặc bị khóa. Hãy mở Zalo trên điện thoại để kiểm tra, rồi đăng nhập lại: login zalo --account ${account}`,
+  lineEmailPrompt: 'E-mail của tài khoản LINE: ',
+  linePasswordPrompt: 'Mật khẩu LINE (không hiện khi gõ): ',
+  lineErrService:
+    'Dịch vụ của LINE đang gặp sự cố (HTTP 404); tài khoản và máy tính của bạn không có vấn đề gì. Đừng quét mã hay đăng nhập lại: việc đó không giúp ích và có thể làm mất phiên đăng nhập còn dùng được. Hãy thử lại sau vài giờ.',
+  lineErrNoScan: 'Không có ai quét mã LINE kịp thời. Hãy chạy đăng nhập lại và quét mã bằng app LINE ngay.',
+  lineErrPassword: 'LINE không chấp nhận e-mail hoặc mật khẩu. Hãy kiểm tra cả hai trong app LINE (Cài đặt > Tài khoản) rồi chạy đăng nhập lại.',
+  lineErrThrottled: ({ reason }) => `LINE đang tạm giới hạn tài khoản này (${reason}). Hãy để tài khoản nghỉ; hôm nay đừng thử lại.`,
+  lineErrSession: ({ account, reason }) =>
+    `LINE đã đăng xuất hoặc khóa tài khoản này (${reason}). Hãy kiểm tra app LINE trên điện thoại rồi đăng nhập lại: login line --account ${account}`,
+  lineErrOutdated: ({ reason }) =>
+    `LINE không còn chấp nhận phiên bản phone-app-checker này (${reason}). Hãy cài phiên bản mới nhất trước; đăng nhập lại khi chưa cập nhật sẽ không có tác dụng`,
+  lineErrLogin: ({ reason }) =>
+    `Đăng nhập LINE chưa hoàn tất (${reason}). Phiên đăng nhập cũ, nếu có, vẫn được giữ. Hãy đợi vài phút rồi thử thêm một lần; nếu vẫn lỗi, xem docs/line-setup.md.`,
+  lineSavedUnchecked: ({ reason }) =>
+    `LINE đã chấp nhận đăng nhập và phiên đã được lưu, nhưng một bước sau đó bị lỗi (${reason}). Đừng quét lại; hãy kiểm tra thử vài số để xem có dùng được không.`,
+  threemaErrNetwork: ({ reason }) => `Không kết nối được tới Threema Gateway (${reason}). Hãy kiểm tra kết nối mạng rồi thử lại.`,
+  threemaErrNoSecret: 'Chưa nhập mã bí mật; chưa lưu gì. Hãy chạy đăng nhập lại và dán mã bí mật API lấy từ gateway.threema.ch.',
+  threemaErrRejected: 'Threema từ chối Gateway ID hoặc mã bí mật; chưa lưu gì. Hãy chép lại cả hai từ gateway.threema.ch rồi chạy đăng nhập lại.',
+  threemaErrHttp: ({ status }) => `Threema Gateway trả về HTTP ${status} khi kiểm tra ID và mã bí mật; chưa lưu gì. Hãy thử lại sau vài phút.`,
+  threemaErrSession: ({ account }) => `Threema không còn chấp nhận Gateway ID hoặc mã bí mật đã lưu. Hãy đăng nhập lại: login threema --account ${account}`,
+  threemaErrNoCredits: 'Threema báo Gateway ID này đã hết credit. Hãy nạp thêm tại gateway.threema.ch',
+  threemaErrThrottled: 'Threema đang tạm giới hạn việc tra cứu của Gateway ID này (HTTP 429).',
+  matrixErrNetwork: ({ server, reason }) => `Không kết nối được tới máy chủ Matrix ${server} (${reason}). Hãy kiểm tra địa chỉ và kết nối mạng rồi thử lại.`,
+  matrixErrNoInput: 'Chưa nhập tên đăng nhập hoặc mật khẩu; chưa lưu gì. Hãy chạy đăng nhập lại.',
+  matrixErrCredentials:
+    'Matrix từ chối tên đăng nhập hoặc mật khẩu; chưa lưu gì. Hãy thử đăng nhập vào Element để kiểm tra, rồi chạy đăng nhập lại. Tài khoản chỉ dùng đăng nhập một lần (SSO) không dùng được ở đây.',
+  matrixErrTooMany: 'Máy chủ Matrix đang chặn bớt lượt đăng nhập (quá nhiều lần thử); chưa lưu gì. Hãy đợi một giờ rồi thử lại.',
+  matrixErrLogin: ({ server, reason }) => `Đăng nhập vào máy chủ Matrix ${server} bị lỗi (${reason}); chưa lưu gì. Hãy kiểm tra địa chỉ máy chủ rồi thử lại sau.`,
+  matrixErrIdentity: ({ server, reason }) =>
+    `Máy chủ định danh ${server} chưa hoàn tất đăng nhập (${reason}); chưa lưu gì. Hãy thử lại sau; để dùng máy chủ định danh khác, xem docs/matrix-setup.md.`,
+  matrixErrTerms: ({ account }) => `Máy chủ định danh Matrix có điều khoản mới cần chấp nhận. Hãy đăng nhập lại để đọc và chấp nhận: login matrix --account ${account}`,
+  matrixErrSession: ({ account }) => `Máy chủ định danh Matrix không còn chấp nhận phiên đăng nhập đã lưu. Hãy đăng nhập lại: login matrix --account ${account}`,
+  matrixErrLimited: ({ reason }) => `Máy chủ định danh Matrix đang tạm giới hạn việc tra cứu của tài khoản này (${reason}).`,
   spinConnecting: 'Đang kết nối tới Telegram...',
   spinWaitingScan: 'Đang chờ bạn quét mã...',
   keyHintNavigate: '↑↓ di chuyển',

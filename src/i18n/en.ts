@@ -160,6 +160,95 @@ export const en = {
   telegramErrTooMany: 'Telegram blocked further login attempts for this number for now (too many attempts). Wait a few hours, then try again.',
   telegramErrGeneric: ({ code }: { code: string }) =>
     `Telegram refused the request (${code}). Try again in a few minutes; if it keeps happening, see docs/telegram-setup.md.`,
+  // Login failures of every app, and the reasons a run gives when an app stops an account.
+  telegramErrTimeout: ({ seconds }: { seconds: number }) =>
+    `Telegram did not answer within ${seconds} seconds. Check the internet connection (some networks block Telegram), then try again.`,
+  telegramErrSession: ({ account, code }: { account: string; code: string }) =>
+    `Telegram ended this login (${code}). Log in again: login telegram --account ${account}`,
+  telegramErrLimited: ({ code }: { code: string }) =>
+    `Telegram has limited this account for looking up too many people (${code}). Let it rest for some days, or use another account`,
+  telegramErrThrottled: ({ reason }: { reason: string }) => `Telegram is limiting lookups on this account for now (${reason}).`,
+  telegramContactsRetry: ({ count, numbers, reason }: { count: number; numbers: string; reason: string }) =>
+    `could not delete ${count} imported contact(s) (${numbers}): ${reason}. This will be tried again.`,
+  telegramContactsLeft: ({ count, numbers, reason }: { count: number; numbers: string; reason: string }) =>
+    `could not delete ${count} imported contact(s) (${numbers}): ${reason}. Open Telegram on this account and delete the contacts named "chk" plus a number.`,
+  whatsappErrLoggedOut: ({ account }: { account: string }) =>
+    `WhatsApp logged this linked device out: it was removed on the phone, or the account is banned. Check WhatsApp on the phone, then log in again: login whatsapp --account ${account}`,
+  whatsappErrForbidden: 'WhatsApp refused the connection (403): the account is banned or restricted. Check WhatsApp on the phone before using it again',
+  whatsappErrReplaced: ({ account }: { account: string }) =>
+    `Another program took over this WhatsApp login (440). Close it, then log in again: login whatsapp --account ${account}`,
+  whatsappErrThrottled: 'WhatsApp is limiting lookups on this account for now (rate-overlimit).',
+  whatsappErrNoAnswers: ({ count }: { count: number }) =>
+    `WhatsApp sent back an empty reply for all ${count} number(s) in this batch. That usually means it is limiting this account, so the account rests; the numbers stay unchecked.`,
+  whatsappErrConnect: 'The WhatsApp connection timed out. This is usually temporary; check the internet connection.',
+  whatsappErrSession: ({ account, code }: { account: string; code: string }) =>
+    `The saved WhatsApp login no longer works (${code}). Log in again: login whatsapp --account ${account}`,
+  whatsappErrServer: ({ code }: { code: string }) => `WhatsApp had a server error (${code}). This is usually temporary; the saved login is fine.`,
+  whatsappErrGeneric: ({ reason }: { reason: string }) =>
+    `The WhatsApp connection failed (${reason}). Check the internet connection and try again; if it keeps happening, see docs/whatsapp-setup.md.`,
+  whatsappErrNotLinked: ({ account }: { account: string }) =>
+    `WhatsApp is not logged in: this device is not linked to an account. Log in: login whatsapp --account ${account}`,
+  whatsappErrPasskey:
+    'WhatsApp asks this account for a passkey before it links a device, and this tool does not support passkeys. Trying again will not help: use another dedicated WhatsApp account.',
+  whatsappErrLoginTimeout:
+    'The WhatsApp login timed out before the device was linked. Run the login again and have the phone ready: WhatsApp > Settings > Linked devices > Link a device, then scan the code (or type the pairing code) right away.',
+  whatsappErrLoginRejected:
+    'WhatsApp rejected the login (401). With a pairing code, check that the phone number (--phone, or "pairingPhone" in the config file) is the number of the phone you are linking, then run the login again.',
+  whatsappErrPhoneFormat: 'The phone number for the WhatsApp pairing code must be in international format: "+", the country code, then the number.',
+  whatsappErrPhoneMissing: 'The WhatsApp pairing code needs the phone number of the account being linked: add --phone <number>.',
+  whatsappSavedCheck: 'This account already has a saved login; checking that it still works.',
+  whatsappSavedRejected: 'WhatsApp rejected the saved credentials (401): the linked device was removed. They were deleted; starting a new pairing.',
+  whatsappSavedReplaced: ({ dir }: { dir: string }) =>
+    `Another program is using this WhatsApp login (440). The saved login was kept. Close the other program (or a running check) and run the login again; to pair from scratch instead, delete that directory first: ${dir}`,
+  whatsappRestarting: 'WhatsApp asked to restart the connection to finish pairing; reconnecting.',
+  zaloErrLogin: ({ reason }: { reason: string }) =>
+    `The Zalo login did not finish (${reason}). Open Zalo on the phone, answer any security question it shows (for example, confirming the password), then run the login again.`,
+  zaloErrTimeout: ({ seconds }: { seconds: number }) => `Zalo did not answer within ${seconds} seconds. Check the internet connection, then try again.`,
+  zaloErrThrottled: ({ reason }: { reason: string }) =>
+    `Zalo says this account has searched too many phone numbers (${reason}). Let it rest until tomorrow, and check fewer numbers a day.`,
+  zaloErrSession: ({ account, reason }: { account: string; reason: string }) =>
+    `Zalo rejected the saved login (${reason}): the account is logged out or blocked. Open Zalo on the phone to check, then log in again: login zalo --account ${account}`,
+  lineEmailPrompt: 'E-mail of the LINE account: ',
+  linePasswordPrompt: 'LINE password (not shown while you type): ',
+  lineErrService:
+    "LINE's own service is failing right now (HTTP 404); your account and this computer are fine. Do not scan the code or log in again: that does not help and can end a login that still works. Try again in a few hours.",
+  lineErrNoScan: 'Nobody scanned the LINE code in time. Run the login again and scan it with the LINE app right away.',
+  lineErrPassword: 'LINE did not accept the e-mail or password. Check both in the LINE app (Settings > Account), then run the login again.',
+  lineErrThrottled: ({ reason }: { reason: string }) => `LINE is limiting this account for now (${reason}). Let it rest; do not try again today.`,
+  lineErrSession: ({ account, reason }: { account: string; reason: string }) =>
+    `LINE logged this account out or blocked it (${reason}). Check the LINE app on the phone, then log in again: login line --account ${account}`,
+  lineErrOutdated: ({ reason }: { reason: string }) =>
+    `LINE no longer accepts this version of phone-app-checker (${reason}). Install the newest version first; logging in again does not help before that`,
+  lineErrLogin: ({ reason }: { reason: string }) =>
+    `The LINE login did not finish (${reason}). An earlier login, if there was one, is kept. Wait a few minutes and try once more; if it fails again, see docs/line-setup.md.`,
+  lineSavedUnchecked: ({ reason }: { reason: string }) =>
+    `LINE accepted the login and it is saved, but a later step failed (${reason}). Do not scan again; run a small check to see whether it works.`,
+  threemaErrNetwork: ({ reason }: { reason: string }) =>
+    `Could not reach the Threema Gateway (${reason}). Check the internet connection, then try again.`,
+  threemaErrNoSecret: 'No secret entered; nothing was saved. Run the login again and paste the API secret from gateway.threema.ch.',
+  threemaErrRejected:
+    'Threema rejected the Gateway ID or secret; nothing was saved. Copy both again from gateway.threema.ch, then run the login again.',
+  threemaErrHttp: ({ status }: { status: string }) =>
+    `The Threema Gateway answered HTTP ${status} while checking the ID and secret; nothing was saved. Try again in a few minutes.`,
+  threemaErrSession: ({ account }: { account: string }) =>
+    `Threema no longer accepts the saved Gateway ID or secret. Log in again: login threema --account ${account}`,
+  threemaErrNoCredits: 'Threema says there are no credits left on this Gateway ID. Add credits at gateway.threema.ch',
+  threemaErrThrottled: 'Threema is limiting lookups on this Gateway ID for now (HTTP 429).',
+  matrixErrNetwork: ({ server, reason }: { server: string; reason: string }) =>
+    `Could not reach the Matrix server ${server} (${reason}). Check the address and the internet connection, then try again.`,
+  matrixErrNoInput: 'No username or password entered; nothing was saved. Run the login again.',
+  matrixErrCredentials:
+    'Matrix rejected the username or password; nothing was saved. Check both by logging in to Element, then run the login again. Accounts that only use single sign-on do not work here.',
+  matrixErrTooMany: 'The Matrix server is throttling logins (too many attempts); nothing was saved. Wait an hour, then try again.',
+  matrixErrLogin: ({ server, reason }: { server: string; reason: string }) =>
+    `The login on the Matrix server ${server} failed (${reason}); nothing was saved. Check the server address, then try again later.`,
+  matrixErrIdentity: ({ server, reason }: { server: string; reason: string }) =>
+    `The identity server ${server} did not complete the login (${reason}); nothing was saved. Try again later; to use another identity server, see docs/matrix-setup.md.`,
+  matrixErrTerms: ({ account }: { account: string }) =>
+    `The Matrix identity server has new terms to accept. Log in again to read and accept them: login matrix --account ${account}`,
+  matrixErrSession: ({ account }: { account: string }) =>
+    `The Matrix identity server no longer accepts the saved login. Log in again: login matrix --account ${account}`,
+  matrixErrLimited: ({ reason }: { reason: string }) => `The Matrix identity server is limiting lookups on this account for now (${reason}).`,
   spinConnecting: 'Connecting to Telegram...',
   spinWaitingScan: 'Waiting for you to scan the code...',
 

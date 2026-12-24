@@ -126,6 +126,11 @@ export class RecentFiles {
     this.write({ ...this.read(), files: [] });
   }
 
+  /** Record again after {@link disable}; what was forgotten stays forgotten. */
+  enable(): void {
+    this.write({ ...this.read(), enabled: true });
+  }
+
   /** Forget everything and record nothing from now on (the opt-out). */
   disable(): void {
     this.write({ enabled: false, files: [] });

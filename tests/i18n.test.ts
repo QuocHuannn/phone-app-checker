@@ -141,7 +141,6 @@ describe('catalogs', () => {
         keyHintSelect: ['Enter'],
         keyHintBack: ['Esc', 'b'],
         keyHintQuit: ['q'],
-        settingsPrompt: ['Enter'],
         finalNextOpen: ['Excel', 'Numbers'],
         finalNextFinder: ['Finder'],
         finalIncomplete: ['INCOMPLETE'],

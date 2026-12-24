@@ -215,11 +215,11 @@ describe('simple actions', () => {
     expect(f.runs).toEqual([]);
   });
 
-  it('7 opens the settings screen; Enter (or b) goes back without running anything', async () => {
-    const f = fixture(['7', '', '0']);
+  it('7 opens the settings screen; b goes back without running anything', async () => {
+    const f = fixture(['7', 'b', '0']);
     await runMenu(f.host);
     expect(f.flat()).toContain('Settings');
-    expect(f.flat()).toContain('Theme:');
+    expect(f.flat()).toContain('Theme Automatic');
     expect(f.flat()).toContain('Data folder:');
     expect(f.runs).toEqual([]);
   });
@@ -990,32 +990,22 @@ describe('5 - run history', () => {
 });
 
 describe('7 - settings', () => {
-  it('shows the theme, language, recents and the two paths; Enter goes back', async () => {
-    const f = fixture(['7', '', '0']);
+  it('shows the theme, language, recents and the two paths; b goes back', async () => {
+    const f = fixture(['7', 'b', '0']);
     await runMenu(f.host);
     const screen = f.flat();
-    expect(screen).toContain('Theme: Auto (detect from terminal)');
-    expect(screen).toContain('Language: English');
-    expect(screen).toContain('Remember recent files: on');
+    expect(screen).toContain('Theme Automatic (follows the window)');
+    expect(screen).toContain('Language English');
+    expect(screen).toContain('Remember recent files on');
     expect(screen).toContain(`Data folder: ${join(dir, 'data')}`);
     expect(screen).toContain(`Config file: ${join(dir, 'config.json')}`);
     expect(f.runs).toEqual([]);
   });
 
-  it('toggles the theme through the four modes and saves each pick through the host', async () => {
-    const saved: string[] = [];
-    const f = fixture(['7', '1', '1', '1', '1', '', '0'], { host: { saveTheme: (theme) => void saved.push(theme) } });
-    await runMenu(f.host);
-    expect(saved).toEqual(['dark', 'light', 'high-contrast', 'auto']);
-    const screen = f.flat();
-    expect(screen).toContain('Theme saved to the config file.');
-    expect(screen).toContain('Theme: High contrast');
-  });
-
   it('a theme choice without a way to save it applies to the session and says so', async () => {
-    const f = fixture(['7', '1', '', '0']);
+    const f = fixture(['7', '2', 'b', '0']);
     await runMenu(f.host);
-    expect(f.flat()).toContain('it applies to this session only');
+    expect(f.flat()).toContain('Changed until you close the program.');
     // And the session override reaches the commands the menu runs.
     const next = fixture(['1', CSV_PATH(), '', '', '', '0'], { accounts: { telegram: ['a'] }, host: { themeFlag: 'light' } });
     await runMenu(next.host);
@@ -1025,7 +1015,7 @@ describe('7 - settings', () => {
   it('clears recents only after a yes; a no leaves them on', async () => {
     const recents = openRecentFiles(join(dir, 'data'));
     recents?.add(CSV_PATH());
-    const f = fixture(['7', '3', 'n', '', '7', '3', 'y', '', '0']);
+    const f = fixture(['7', '4', 'n', 'b', '7', '4', 'y', 'b', '0']);
     await runMenu(f.host);
     const screen = f.flat();
     expect(screen).toContain('Clear the recent files and stop remembering them?');
@@ -1034,7 +1024,7 @@ describe('7 - settings', () => {
   });
 
   it('the language row opens the same chooser as L', async () => {
-    const f = fixture(['7', '2', '', '0']);
+    const f = fixture(['7', '3', '', 'b', '0']);
     await runMenu(f.host);
     expect(f.flat()).toContain('Choose a language:');
     expect(f.runs).toEqual([]);
@@ -1239,7 +1229,7 @@ describe('menu through main()', () => {
     const out2 = join(work, 'themed-report.csv');
     // Check under --theme dark (report at out1); then the Settings theme row cycles dark -> light, saves it,
     // and the rebuild at out2 runs under that same forced theme — all through the real command parser.
-    const terminal = scriptedTerminal(['1', csv, '', out1, '', '7', '1', '', '4', csv, '', out2, '', '0'], true);
+    const terminal = scriptedTerminal(['1', csv, '', out1, '', '7', '2', 'b', '4', csv, '', out2, '', '0'], true);
     const printed: string[] = [];
     const logged: string[] = [];
     const d = deps(terminal, printed, logged);

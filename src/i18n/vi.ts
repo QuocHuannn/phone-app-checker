@@ -283,18 +283,17 @@ export const vi = {
   reportIntro: 'Dựng lại báo cáo từ kết quả đã lưu (không kiểm tra thêm gì).',
 
   settingsTitle: 'Cài đặt',
-  settingsTheme: ({ mode }) => `Giao diện: ${mode}`,
-  settingsThemeSaved: 'Đã lưu giao diện vào file cấu hình.',
-  settingsSaveFailed: ({ reason }) => `Không lưu được cài đặt (${reason}); chỉ áp dụng cho lần chạy này.`,
-  settingsLanguage: ({ language }) => `Ngôn ngữ: ${language}`,
-  settingsLanguageChoose: 'chọn ngôn ngữ',
+  settingsTheme: 'Màu giao diện',
+  settingsThemeSaved: 'Đã lưu màu giao diện.',
+  settingsSaveFailed: ({ reason }) => `Chưa lưu được nên mọi thứ giữ nguyên như cũ. Lý do: ${reason}`,
+  settingsLanguage: 'Ngôn ngữ',
+  settingsLanguageChoose: 'Chọn dòng này để đổi sang ngôn ngữ khác.',
   settingsRecents: 'Ghi nhớ file gần đây',
   settingsRecentsOn: 'bật',
   settingsRecentsOff: 'tắt',
-  settingsRecentsClear: 'Enter = xóa danh sách và ngừng ghi nhớ file',
+  settingsRecentsClear: 'Chọn dòng này để xóa danh sách và ngừng ghi nhớ file.',
   settingsDataDir: ({ path }) => `Thư mục dữ liệu: ${path}`,
   settingsConfigFile: ({ path }) => `File cấu hình: ${path}`,
-  settingsPrompt: ({ max }) => `Cài đặt cần đổi (1-${max}, Enter = quay lại): `,
 
   welcomeTitle: 'CHÀO MỪNG',
   welcomeBody: 'Chào mừng bạn đến với Phone App Checker. Chưa có tài khoản nào đăng nhập; cần ít nhất một tài khoản để kiểm tra.',
@@ -493,7 +492,7 @@ export const vi = {
   runResumeHint: 'Chạy lại đúng lệnh đó để tiếp tục (các số đã xong sẽ không bị lặp lại).',
   runResumeAt: ({ time }) =>
     `Lần tiếp tục tiếp theo: ${time}. Chạy lại đúng lệnh đó vào lúc đó (các số đã xong sẽ không bị lặp lại).`,
-  themeAuto: 'Tự động (theo terminal)',
+  themeAuto: 'Tự động (theo màu cửa sổ)',
   themeDark: 'Tối',
   themeLight: 'Sáng',
   themeHighContrast: 'Tương phản cao',
@@ -655,6 +654,31 @@ export const vi = {
 
   // #region settings
   settingsCapInvalid: 'Hạn mức mỗi ngày phải là số nguyên, từ 1 trở lên.',
+  settingsApps: 'App và hạn mức mỗi ngày',
+  settingsAppsNone: 'chưa bật app nào',
+  settingsAppsChoose: 'Chọn app dùng khi kiểm tra và số người mỗi tài khoản được tra trong một ngày.',
+  settingsThemeNext: ({ mode }) => `Chọn dòng này để đổi sang: ${mode}`,
+  settingsSessionOnly: 'Đã đổi, nhưng chỉ đến khi bạn đóng chương trình: bản này không có chỗ để lưu lựa chọn.',
+  settingsRecentsStart: 'Chọn dòng này để ghi nhớ những file bạn dùng từ bây giờ.',
+  settingsRecentsStarted: 'Từ bây giờ, các file bạn dùng sẽ được ghi nhớ.',
+  settingsAppsIntro: 'Hạn mức là số người mỗi tài khoản được tra trong một ngày. Thay đổi có hiệu lực từ lần kiểm tra sau.',
+  settingsLimitRisk: 'Hạn mức càng cao, tài khoản càng dễ bị app hạn chế hoặc khóa.',
+  settingsColUse: 'dùng',
+  settingsColLimit: 'hạn mức/ngày',
+  settingsColStandard: 'nên để',
+  settingsColAccounts: 'số tài khoản',
+  settingsUseOn: 'bật',
+  settingsUseOff: 'tắt',
+  settingsToggle: 'bật/tắt',
+  settingsEditLimit: 'đổi hạn mức',
+  settingsLimitAbove: ({ app, standard }) => `Cao hơn mức nên để là ${standard} người mỗi ngày: ${app} có thể hạn chế hoặc khóa tài khoản.`,
+  settingsNoAccount: ({ app }) => `Chưa đăng nhập tài khoản ${app} nào nên chưa dùng được app này.`,
+  settingsLimitField: ({ app, standard }) => `Hạn mức mỗi ngày của một tài khoản ${app}, nên để ${standard}`,
+  settingsLimitRaise: ({ app, limit, standard }) => `${limit} người mỗi ngày là cao hơn mức nên để (${standard}). ${app} có thể hạn chế tài khoản hoặc khóa vĩnh viễn.`,
+  settingsLimitRaiseAsk: 'Vẫn dùng hạn mức cao này?',
+  settingsNowOn: ({ app }) => `Đã lưu: bật ${app}.`,
+  settingsNowOff: ({ app }) => `Đã lưu: tắt ${app}.`,
+  settingsNowLimit: ({ app, limit }) => `Đã lưu: mỗi tài khoản ${app} tra tối đa ${limit} người một ngày.`,
   // #endregion settings
 
   // #region privacy
@@ -692,6 +716,49 @@ export const vi = {
   privPurgeAsk: 'Xóa vĩnh viễn tất cả những mục này?',
   privNotDeleted: ({ path }) => `Không xóa được, hãy tự xóa: ${path}`,
   privForgottenFiles: 'Danh sách và báo cáo của các lần chạy đó là file của bạn nên vẫn còn nguyên:',
+  privTitle: 'Dữ liệu cá nhân',
+  privKeeps: ({ path }) =>
+    `Chương trình lưu trên máy này: các số đã tra và kết quả, nhật ký và lịch sử chạy, danh sách file gần đây, phần đăng nhập của các tài khoản. Thư mục: ${path}`,
+  privEraseOne: 'Xóa dữ liệu của một người',
+  privEraseOneWhy: 'Dùng khi có người yêu cầu bạn xóa những gì đang lưu về họ.',
+  privTidy: 'Dọn kết quả cũ',
+  privTidyWhy: 'Xóa kết quả, nhật ký và lịch sử cũ hơn số ngày bạn chọn.',
+  privNumberField: 'Số điện thoại của người cần xóa, ví dụ 0901234567',
+  privNothingHere: ({ number }) =>
+    `Không thấy kết quả, nhật ký hay lịch sử nào về ${number}. Nếu làm tiếp, chương trình sẽ tìm trong toàn bộ thư mục dữ liệu cho chắc.`,
+  privCheckedOn: ({ apps }) => `có kết quả của: ${apps}`,
+  privForGood: 'Tất cả những mục này sẽ bị xóa vĩnh viễn, không lấy lại được.',
+  privOwnFilesLater: 'File danh sách và kết quả của bạn không bị sửa. Xóa xong, bạn sẽ thấy file nào còn có số này.',
+  privWorking: 'Việc này có thể mất một lúc. Đừng đóng cửa sổ này.',
+  privStep: ({ n, m, what }) => `Bước ${n}/${m}: ${what}`,
+  privStepAnswers: 'xóa kết quả đã lưu',
+  privStepDatabase: 'dọn file dữ liệu để không còn bản sao bên trong',
+  privStepBackups: 'xóa các bản sao giữ lại khi nâng cấp',
+  privStepLogs: 'xóa nhật ký chạy',
+  privStepHistory: 'dọn lịch sử chạy và danh sách file gần đây',
+  privStepSearch: 'tìm lại một lần nữa trong thư mục dữ liệu',
+  privErasedTitle: ({ number }) => `Đã xóa xong ${number}`,
+  privNotErasedTitle: ({ number }) => `Chưa xóa hết ${number}`,
+  privErasedProof: 'Đã tìm lại trong thư mục dữ liệu và không còn thấy số này.',
+  privStillIn: 'Trong thư mục dữ liệu vẫn còn số này ở:',
+  privLeftFilesHow: 'Hãy đóng các cửa sổ khác của chương trình rồi thử lại. Nếu vẫn còn, hãy nhờ người phụ trách máy tính xem giúp.',
+  privDatabaseLeft: ({ reason }) =>
+    `Đã xóa kết quả, nhưng chưa dọn được file dữ liệu nên bên trong có thể vẫn còn bản sao. Hãy đóng các cửa sổ khác của chương trình rồi thử lại. (Chi tiết: ${reason})`,
+  privTryAgain: 'Thử lại',
+  privOpenAccounts: 'Mở phần tài khoản để xóa tài khoản',
+  privDone: 'Xong',
+  privAgeWhat: 'Xóa những gì cũ hơn số ngày bạn chọn: kết quả, nhật ký và lịch sử chạy. Các bản sao giữ lại khi nâng cấp luôn được xóa cùng.',
+  privAgeAgain: 'Sau đó, ai còn trong danh sách lần sau sẽ được tra lại và lại tính vào hạn mức mỗi ngày.',
+  privAgeOption: ({ days }) => `Cũ hơn ${days} ngày`,
+  privAgeOther: 'Số ngày khác',
+  privAgeField: 'Cũ hơn bao nhiêu ngày',
+  privAgeInvalid: 'Hãy gõ số ngày là số nguyên, từ 1 trở lên.',
+  privFilesStay: 'File danh sách và kết quả của bạn không bị sửa.',
+  privTidiedTitle: 'Đã dọn xong kết quả cũ',
+  privNotTidiedTitle: 'Chưa dọn hết được',
+  privBusyTitle: 'Cửa sổ khác đang chạy',
+  privFailedTitle: 'Chưa làm được',
+  privAgainIsSafe: 'Bạn cứ thử lại: phần nào đã xóa rồi thì vẫn là đã xóa.',
   // #endregion privacy
 
   // #region trial
@@ -751,6 +818,8 @@ export const vi = {
   // #endregion single check
 
   // #region errors
+  lockBusy: ({ pid, path }) =>
+    `Một cửa sổ khác đang kiểm tra hoặc đăng nhập. Hãy chờ xong hoặc dừng ở cửa sổ đó rồi thử lại. Nếu chắc chắn không còn cửa sổ nào đang chạy, ví dụ sau khi mất điện, hãy xóa file ${path} (tiến trình ${pid}).`,
 
   // #endregion errors
 } satisfies Catalog;

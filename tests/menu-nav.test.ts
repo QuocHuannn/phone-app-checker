@@ -87,8 +87,8 @@ describe('a login started because the check had no account', () => {
 
 describe('back', () => {
   it('returns to the screen that opened this one: language, settings, main menu', async () => {
-    // Settings row 2 is the language, and 2 there is Vietnamese: the settings show again, now in Vietnamese.
-    const { screen, count } = await walk(['7', '2', '2', '', '0']);
+    // Settings row 3 is the language, and 2 there is Vietnamese: the settings show again, now in Vietnamese.
+    const { screen, count } = await walk(['7', '3', '2', 'b', '0']);
     const folder = (lang: Lang): string => translate(lang, 'settingsDataDir', { path: '' }).trim();
     expect(count(folder('en'))).toBe(1);
     expect(count(folder('vi'))).toBe(1);

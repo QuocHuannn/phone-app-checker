@@ -348,21 +348,22 @@ describe('the menu on a screen grid (what the user actually sees)', () => {
 });
 
 describe('settings', () => {
-  it('lists the config in an arrow-key list and Enter on the theme row cycles and saves it', async () => {
+  it('lists the config in a panel and Enter on the theme row cycles and saves it', async () => {
     const saved: string[] = [];
     const tty = fakeTty({ columns: 80, rows: 24 });
     const { host } = build(tty.io, { accounts: { telegram: ['a'] }, saveTheme: (theme) => void saved.push(theme) });
     const done = runMenu(host);
     let at = await answer(tty, 'q quit', '7');
     at = await until(tty, 'Esc or b back', at);
-    for (const row of ['Theme: Auto', 'Language: English', 'Remember recent files: on', 'Data folder:', 'Config file:']) {
+    for (const row of ['Apps and daily limits telegram', 'Theme Automatic', 'Language English', 'Remember recent files on', 'Data folder:', 'Config file:']) {
       expect(view(tty)).toContain(row);
     }
-    // Enter activates the highlighted theme row: the next mode is applied and saved.
+    // Enter on the theme row: the next mode is applied and saved.
+    await tty.send(DOWN);
     await tty.send('\r');
     at = await until(tty, 'Theme saved', at);
     expect(saved).toEqual(['dark']);
-    expect(view(tty).slice(at)).toContain('Theme: Dark');
+    expect(view(tty)).toContain('Theme Dark');
     // b goes back to the main menu, 0 quits.
     await tty.send('b');
     await until(tty, 'q quit', at);

@@ -281,18 +281,17 @@ export const ms = {
   reportIntro: 'Membina semula laporan daripada keputusan yang disimpan (tiada semakan baharu dibuat).',
 
   settingsTitle: 'Tetapan',
-  settingsTheme: ({ mode }) => `Tema: ${mode}`,
-  settingsThemeSaved: 'Tema disimpan ke fail konfigurasi.',
-  settingsSaveFailed: ({ reason }) => `Tetapan tidak dapat disimpan (${reason}); ia hanya terpakai untuk sesi ini.`,
-  settingsLanguage: ({ language }) => `Bahasa: ${language}`,
-  settingsLanguageChoose: 'pilih bahasa',
+  settingsTheme: 'Tema',
+  settingsThemeSaved: 'Tema telah disimpan.',
+  settingsSaveFailed: ({ reason }) => `Tidak dapat disimpan, jadi tiada apa-apa berubah. Sebab: ${reason}`,
+  settingsLanguage: 'Bahasa',
+  settingsLanguageChoose: 'Pilih baris ini untuk menukar bahasa.',
   settingsRecents: 'Ingat fail terkini',
   settingsRecentsOn: 'aktif',
   settingsRecentsOff: 'mati',
-  settingsRecentsClear: 'Enter = kosongkan senarai dan berhenti mengingat fail',
+  settingsRecentsClear: 'Pilih baris ini untuk mengosongkan senarai dan berhenti mengingat fail.',
   settingsDataDir: ({ path }) => `Folder data: ${path}`,
   settingsConfigFile: ({ path }) => `Fail konfigurasi: ${path}`,
-  settingsPrompt: ({ max }) => `Tetapan untuk diubah (1-${max}, Enter = kembali): `,
 
   welcomeTitle: 'SELAMAT DATANG',
   welcomeBody: 'Selamat datang ke Phone App Checker. Belum ada akaun yang log masuk; sekurang-kurangnya satu akaun diperlukan untuk menyemak.',
@@ -494,7 +493,7 @@ export const ms = {
   runResumeHint: 'Jalankan arahan yang sama sekali lagi untuk meneruskan (nombor yang selesai tidak diulang).',
   runResumeAt: ({ time }: { time: string }) =>
     `Sambungan semula seterusnya: ${time}. Jalankan arahan yang sama pada masa itu (nombor yang selesai tidak diulang).`,
-  themeAuto: 'Auto (ikut terminal)',
+  themeAuto: 'Automatik (ikut tetingkap)',
   themeDark: 'Gelap',
   themeLight: 'Cerah',
   themeHighContrast: 'Kontras tinggi',
@@ -658,6 +657,31 @@ export const ms = {
 
   // #region settings
   settingsCapInvalid: 'Had harian mestilah nombor bulat, sekurang-kurangnya 1.',
+  settingsApps: 'Aplikasi dan had harian',
+  settingsAppsNone: 'tiada aplikasi dihidupkan',
+  settingsAppsChoose: 'Aplikasi yang digunakan semasa semakan, dan bilangan orang yang boleh dicari setiap akaun dalam sehari.',
+  settingsThemeNext: ({ mode }) => `Pilih baris ini untuk menukarnya kepada: ${mode}`,
+  settingsSessionOnly: 'Ditukar sehingga program ditutup. Salinan program ini tiada tempat untuk menyimpan pilihan.',
+  settingsRecentsStart: 'Pilih baris ini untuk mengingat fail yang anda gunakan mulai sekarang.',
+  settingsRecentsStarted: 'Fail yang anda gunakan mulai sekarang akan diingat.',
+  settingsAppsIntro: 'Had ialah bilangan orang yang boleh dicari setiap akaun dalam sehari. Perubahan berkuat kuasa mulai semakan seterusnya.',
+  settingsLimitRisk: 'Semakin tinggi had, semakin mungkin aplikasi mengehadkan atau menyekat akaun anda.',
+  settingsColUse: 'guna',
+  settingsColLimit: 'had harian',
+  settingsColStandard: 'disyorkan',
+  settingsColAccounts: 'akaun',
+  settingsUseOn: 'hidup',
+  settingsUseOff: 'mati',
+  settingsToggle: 'hidup/mati',
+  settingsEditLimit: 'tukar had',
+  settingsLimitAbove: ({ app, standard }) => `Melebihi ${standard} sehari yang disyorkan: ${app} mungkin mengehadkan atau menyekat akaun.`,
+  settingsNoAccount: ({ app }) => `Belum ada akaun ${app} yang log masuk, jadi aplikasi ini belum boleh digunakan.`,
+  settingsLimitField: ({ app, standard }) => `Had harian setiap akaun ${app}, disyorkan ${standard}`,
+  settingsLimitRaise: ({ app, limit, standard }) => `${limit} sehari melebihi yang disyorkan (${standard}). ${app} mungkin mengehadkan akaun atau menyekatnya selama-lamanya.`,
+  settingsLimitRaiseAsk: 'Tetap gunakan had yang lebih tinggi ini?',
+  settingsNowOn: ({ app }) => `Disimpan: ${app} dihidupkan.`,
+  settingsNowOff: ({ app }) => `Disimpan: ${app} dimatikan.`,
+  settingsNowLimit: ({ app, limit }) => `Disimpan: setiap akaun ${app} mencari paling banyak ${limit} orang sehari.`,
   // #endregion settings
 
   // #region privacy
@@ -695,6 +719,49 @@ export const ms = {
   privPurgeAsk: 'Padam semua ini secara kekal?',
   privNotDeleted: ({ path }) => `Tidak dapat dipadam, padam sendiri: ${path}`,
   privForgottenFiles: 'Senarai dan laporan semakan tersebut ialah fail anda sendiri, jadi ia masih ada:',
+  privTitle: 'Data peribadi',
+  privKeeps: ({ path }) =>
+    `Yang disimpan program pada komputer ini: nombor dengan jawapannya, log dan sejarah, fail terkini, dan log masuk akaun anda. Folder: ${path}`,
+  privEraseOne: 'Padam data seorang',
+  privEraseOneWhy: 'Apabila seseorang meminta anda memadam data tentang dirinya.',
+  privTidy: 'Bersihkan jawapan lama',
+  privTidyWhy: 'Memadam jawapan, log dan sejarah yang lebih lama daripada bilangan hari pilihan anda.',
+  privNumberField: 'Nombor telefon orang yang datanya hendak dipadam, contohnya +84901234567',
+  privNothingHere: ({ number }) =>
+    `Tiada jawapan, log atau sejarah tentang ${number} ditemui. Jika diteruskan, seluruh folder data diperiksa untuk memastikannya.`,
+  privCheckedOn: ({ apps }) => `jawapan daripada: ${apps}`,
+  privForGood: 'Semua ini dipadam secara kekal dan tidak boleh dikembalikan.',
+  privOwnFilesLater: 'Senarai dan hasil anda sendiri tidak diubah. Selepas itu anda melihat fail mana yang masih mengandungi nombor ini.',
+  privWorking: 'Ini mungkin mengambil masa. Jangan tutup tetingkap ini.',
+  privStep: ({ n, m, what }) => `Langkah ${n} daripada ${m}: ${what}`,
+  privStepAnswers: 'memadam jawapan yang disimpan',
+  privStepDatabase: 'membersihkan fail data supaya tiada salinan tertinggal',
+  privStepBackups: 'memadam salinan daripada naik taraf',
+  privStepLogs: 'memadam log',
+  privStepHistory: 'membersihkan sejarah dan fail terkini',
+  privStepSearch: 'memeriksa folder data sekali lagi',
+  privErasedTitle: ({ number }) => `${number} telah dipadam`,
+  privNotErasedTitle: ({ number }) => `${number} belum dipadam sepenuhnya`,
+  privErasedProof: 'Folder data telah diperiksa dan nombor itu tiada lagi di dalamnya.',
+  privStillIn: 'Dalam folder data nombor ini masih ada di:',
+  privLeftFilesHow: 'Tutup tetingkap lain program ini, kemudian cuba lagi. Jika masih ada, minta bantuan orang yang menjaga komputer ini.',
+  privDatabaseLeft: ({ reason }) =>
+    `Jawapan telah dipadam, tetapi fail data belum dapat dibersihkan, jadi salinannya mungkin masih ada di dalamnya. Tutup tetingkap lain program ini, kemudian cuba lagi. (Butiran: ${reason})`,
+  privTryAgain: 'Cuba lagi',
+  privOpenAccounts: 'Buka bahagian akaun untuk membuang akaun',
+  privDone: 'Siap',
+  privAgeWhat: 'Memadam yang lebih lama daripada bilangan hari pilihan anda: jawapan, log dan sejarah. Salinan daripada naik taraf sentiasa dipadam sekali.',
+  privAgeAgain: 'Orang yang masih ada dalam senarai seterusnya akan dicari lagi, dan itu dikira dalam had harian.',
+  privAgeOption: ({ days }) => `Lebih lama daripada ${days} hari`,
+  privAgeOther: 'Bilangan hari lain',
+  privAgeField: 'Lebih lama daripada berapa hari',
+  privAgeInvalid: 'Taip bilangan hari sebagai nombor bulat, sekurang-kurangnya 1.',
+  privFilesStay: 'Senarai dan hasil anda sendiri tidak diubah.',
+  privTidiedTitle: 'Jawapan lama telah dibersihkan',
+  privNotTidiedTitle: 'Belum semuanya dapat dibersihkan',
+  privBusyTitle: 'Tetingkap lain sedang bekerja',
+  privFailedTitle: 'Belum berjaya',
+  privAgainIsSafe: 'Selamat untuk dicuba lagi: yang sudah dipadam tetap terpadam.',
   // #endregion privacy
 
   // #region trial
@@ -755,6 +822,8 @@ export const ms = {
   // #endregion single check
 
   // #region errors
+  lockBusy: ({ pid, path }) =>
+    `Tetingkap lain sedang menyemak atau log masuk. Tunggu sehingga selesai atau hentikan di sana, kemudian cuba lagi. Jika pasti tiada apa-apa sedang berjalan, contohnya selepas bekalan elektrik terputus, padam fail ${path} (proses ${pid}).`,
 
   // #endregion errors
 } satisfies Catalog;

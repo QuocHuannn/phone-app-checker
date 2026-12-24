@@ -343,18 +343,17 @@ export const en = {
 
   // 6 - settings.
   settingsTitle: 'Settings',
-  settingsTheme: ({ mode }: { mode: string }) => `Theme: ${mode}`,
-  settingsThemeSaved: 'Theme saved to the config file.',
-  settingsSaveFailed: ({ reason }: { reason: string }) => `Could not save the setting (${reason}); it applies to this session only.`,
-  settingsLanguage: ({ language }: { language: string }) => `Language: ${language}`,
-  settingsLanguageChoose: 'choose a language',
+  settingsTheme: 'Theme',
+  settingsThemeSaved: 'Theme saved.',
+  settingsSaveFailed: ({ reason }: { reason: string }) => `Not saved, so nothing has changed. Reason: ${reason}`,
+  settingsLanguage: 'Language',
+  settingsLanguageChoose: 'Choose this line to pick another language.',
   settingsRecents: 'Remember recent files',
   settingsRecentsOn: 'on',
   settingsRecentsOff: 'off',
-  settingsRecentsClear: 'Enter = clear the list and stop remembering files',
+  settingsRecentsClear: 'Choose this line to clear the list and stop remembering files.',
   settingsDataDir: ({ path }: { path: string }) => `Data folder: ${path}`,
   settingsConfigFile: ({ path }: { path: string }) => `Config file: ${path}`,
-  settingsPrompt: ({ max }: { max: number }) => `Setting to change (1-${max}, Enter = back): `,
 
   // First-run welcome (shown once, when nothing is logged in and no check has run).
   welcomeTitle: 'WELCOME',
@@ -559,7 +558,7 @@ export const en = {
   runResumeHint: 'Run the same command again to continue (finished numbers are not repeated).',
   runResumeAt: ({ time }: { time: string }) =>
     `Next resume: ${time}. Run the same command again then (finished numbers are not repeated).`,
-  themeAuto: 'Auto (detect from terminal)',
+  themeAuto: 'Automatic (follows the window)',
   themeDark: 'Dark',
   themeLight: 'Light',
   themeHighContrast: 'High contrast',
@@ -734,6 +733,32 @@ export const en = {
 
   // #region settings
   settingsCapInvalid: 'The daily limit must be a whole number, 1 or more.',
+  settingsApps: 'Apps and daily limits',
+  settingsAppsNone: 'no app is on',
+  settingsAppsChoose: 'Which apps a check uses, and how many people each account may look up in a day.',
+  settingsThemeNext: ({ mode }: { mode: string }) => `Choose this line to change it to: ${mode}`,
+  settingsSessionOnly: 'Changed until you close the program. This copy of it has no place to save the choice.',
+  settingsRecentsStart: 'Choose this line to remember the files you use from now on.',
+  settingsRecentsStarted: 'Files you use from now on are remembered.',
+  settingsAppsIntro: 'The limit is how many people each account may look up in a day. Changes apply from the next check.',
+  settingsLimitRisk: 'The higher the limit, the more likely an app restricts or blocks your account.',
+  settingsColUse: 'use',
+  settingsColLimit: 'daily limit',
+  settingsColStandard: 'recommended',
+  settingsColAccounts: 'accounts',
+  settingsUseOn: 'on',
+  settingsUseOff: 'off',
+  settingsToggle: 'on/off',
+  settingsEditLimit: 'change the limit',
+  settingsLimitAbove: ({ app, standard }: { app: string; standard: number }) => `Above the recommended ${standard} a day: ${app} may restrict or block the account.`,
+  settingsNoAccount: ({ app }: { app: string }) => `No ${app} account is logged in yet, so this app cannot be used.`,
+  settingsLimitField: ({ app, standard }: { app: string; standard: number }) => `Daily limit of each ${app} account, recommended ${standard}`,
+  settingsLimitRaise: ({ app, limit, standard }: { app: string; limit: number; standard: number }) =>
+    `${limit} a day is more than the recommended ${standard}. ${app} may restrict the account or block it for good.`,
+  settingsLimitRaiseAsk: 'Use this higher limit anyway?',
+  settingsNowOn: ({ app }: { app: string }) => `Saved: ${app} is on.`,
+  settingsNowOff: ({ app }: { app: string }) => `Saved: ${app} is off.`,
+  settingsNowLimit: ({ app, limit }: { app: string; limit: number }) => `Saved: each ${app} account looks up at most ${limit} people a day.`,
   // #endregion settings
 
   // #region privacy
@@ -773,6 +798,49 @@ export const en = {
   privPurgeAsk: 'Delete all of this for good?',
   privNotDeleted: ({ path }: { path: string }) => `Could not be deleted, delete it yourself: ${path}`,
   privForgottenFiles: 'The lists and reports of those runs are your own files, so they are still there:',
+  privTitle: 'Personal data',
+  privKeeps: ({ path }: { path: string }) =>
+    `The program keeps on this computer: numbers with their answers, run logs and history, recent files, and the logins of your accounts. Folder: ${path}`,
+  privEraseOne: 'Erase one person',
+  privEraseOneWhy: 'For when someone asks you to delete what you keep about them.',
+  privTidy: 'Clean up old answers',
+  privTidyWhy: 'Deletes answers, logs and history older than the number of days you choose.',
+  privNumberField: 'Phone number of the person to erase, for example 0901234567',
+  privNothingHere: ({ number }: { number: string }) =>
+    `No answer, log or history entry about ${number} was found. If you go on, the whole data folder is searched to make sure.`,
+  privCheckedOn: ({ apps }: { apps: string }) => `answers from: ${apps}`,
+  privForGood: 'All of this is deleted for good and cannot be brought back.',
+  privOwnFilesLater: 'Your own lists and results are not changed. Afterwards you see which of them still have this number.',
+  privWorking: 'This can take a while. Keep this window open.',
+  privStep: ({ n, m, what }: { n: number; m: number; what: string }) => `Step ${n} of ${m}: ${what}`,
+  privStepAnswers: 'deleting the saved answers',
+  privStepDatabase: 'cleaning the data file so that no copy stays in it',
+  privStepBackups: 'deleting the copies kept by upgrades',
+  privStepLogs: 'deleting run logs',
+  privStepHistory: 'cleaning the history and the recent files',
+  privStepSearch: 'searching the data folder once more',
+  privErasedTitle: ({ number }: { number: string }) => `${number} is erased`,
+  privNotErasedTitle: ({ number }: { number: string }) => `${number} is not completely erased yet`,
+  privErasedProof: 'The data folder was searched, and the number is not in it any more.',
+  privStillIn: 'The data folder still has the number here:',
+  privLeftFilesHow: 'Close other windows of this program, then try again. If a file stays in this list, ask whoever looks after this computer for help.',
+  privDatabaseLeft: ({ reason }: { reason: string }) =>
+    `The answers are deleted, but copies of them may still be inside the data file, because it could not be cleaned. Close other windows of this program, then try again. (Details: ${reason})`,
+  privTryAgain: 'Try again',
+  privOpenAccounts: 'Go to the accounts, to remove one',
+  privDone: 'Done',
+  privAgeWhat: 'Deletes what is older than the days you choose: answers, run logs and history. Copies kept by an upgrade always go too.',
+  privAgeAgain: 'Whoever is still in your next list is then looked up again, which counts towards the daily limit.',
+  privAgeOption: ({ days }: { days: number }) => `Older than ${days} days`,
+  privAgeOther: 'Another number of days',
+  privAgeField: 'Older than how many days',
+  privAgeInvalid: 'Type the days as a whole number, 1 or more.',
+  privFilesStay: 'Your own lists and results are not changed.',
+  privTidiedTitle: 'Old answers are cleaned up',
+  privNotTidiedTitle: 'Not everything could be cleaned up',
+  privBusyTitle: 'Another window is busy',
+  privFailedTitle: 'This did not work',
+  privAgainIsSafe: 'You can safely try again: what is already deleted stays deleted.',
   // #endregion privacy
 
   // #region trial
@@ -837,6 +905,8 @@ export const en = {
   // #endregion single check
 
   // #region errors
+  lockBusy: ({ pid, path }: { pid: number; path: string }) =>
+    `Another check or login is already running (pid ${pid}, lock ${path}). Wait for it to finish; if nothing is running, delete ${path} (the pid may have been reused after a crash or power cut).`,
 
   // #endregion errors
 };

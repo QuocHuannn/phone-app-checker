@@ -14,7 +14,7 @@ if not defined PHONE_APP_CHECKER_HOME if not defined LOCALAPPDATA goto no_home
 if not defined PHONE_APP_CHECKER_HOME set "PHONE_APP_CHECKER_HOME=%LOCALAPPDATA%\phone-app-checker"
 cd /d "%USERPROFILE%"
 rem See "Phone App Checker.cmd" for how this line works.
-goto #_undefined_# 2>nul || title Phone App Checker & "%PAC_HERE%runtime\node.exe" "%PAC_HERE%app\release\windows\setup.js" install || if not errorlevel 130 ("%PAC_HERE%app\release\windows\stopped.cmd") else if errorlevel 131 ("%PAC_HERE%app\release\windows\stopped.cmd") else "%SystemRoot%\System32\cmd.exe" /d /c exit 130
+goto #_undefined_# 2>nul || title Phone App Checker & "%PAC_HERE%runtime\node.exe" "%PAC_HERE%app\release\windows\setup.js" install || if errorlevel 130 (if errorlevel 131 ("%PAC_HERE%app\release\windows\stopped.cmd") else "%SystemRoot%\System32\cmd.exe" /d /c exit 130) else if errorlevel -1073741510 (if errorlevel -1073741509 ("%PAC_HERE%app\release\windows\stopped.cmd") else "%SystemRoot%\System32\cmd.exe" /d /c exit 130) else ("%PAC_HERE%app\release\windows\stopped.cmd")
 
 :here
 set "PAC_HERE=%~dp0"

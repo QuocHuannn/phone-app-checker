@@ -17,9 +17,10 @@ if not defined PHONE_APP_CHECKER_DEFAULT_LANG set "PHONE_APP_CHECKER_DEFAULT_LAN
 if "%~1"=="" cd /d "%USERPROFILE%"
 rem Going to a label that does not exist ends this script, but cmd still runs the rest of the line. So no script is
 rem running when Ctrl+C is pressed, and cmd does not ask "Terminate batch job (Y/N)?". npm starts its programs like this.
-rem 130 is Ctrl+C, a choice and no error. It is sorted out in the same line, because a script that starts after Ctrl+C
+rem 130 is Ctrl+C, a choice and no error, and so is -1073741510 (0xC000013A), what Windows gives a program that has no
+rem answer of its own to Ctrl+C. "if errorlevel" means "at least". It is sorted out in the same line, because a script that starts after Ctrl+C
 rem gets that question at once.
-goto #_undefined_# 2>nul || title Phone App Checker & "%PAC_HERE%runtime\node.exe" "%PAC_HERE%app\release\windows\start.js" %* || if not errorlevel 130 ("%PAC_HERE%app\release\windows\stopped.cmd") else if errorlevel 131 ("%PAC_HERE%app\release\windows\stopped.cmd") else "%SystemRoot%\System32\cmd.exe" /d /c exit 130
+goto #_undefined_# 2>nul || title Phone App Checker & "%PAC_HERE%runtime\node.exe" "%PAC_HERE%app\release\windows\start.js" %* || if errorlevel 130 (if errorlevel 131 ("%PAC_HERE%app\release\windows\stopped.cmd") else "%SystemRoot%\System32\cmd.exe" /d /c exit 130) else if errorlevel -1073741510 (if errorlevel -1073741509 ("%PAC_HERE%app\release\windows\stopped.cmd") else "%SystemRoot%\System32\cmd.exe" /d /c exit 130) else ("%PAC_HERE%app\release\windows\stopped.cmd")
 
 :here
 set "PAC_HERE=%~dp0"

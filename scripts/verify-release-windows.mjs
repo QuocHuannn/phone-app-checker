@@ -569,6 +569,28 @@ await check('W17', 'uninstalling keeps the data, and deletes it only after a cle
     must(!existsSync(icon) && readFileSync(join(desktop, OPEN_APP), 'utf8') === 'mine', 'the icon is still there, or a file that is not ours is gone');
     await install(an);
   }
+  // A junction in place of a folder of the program, to somebody's source code: the junction goes, the code stays.
+  const code = an.path('Mã nguồn');
+  const sources = ['.git/HEAD', 'src/mine.ts', 'bin/phone-app-checker.js', 'bin/mine.js'];
+  for (const file of sources) {
+    mkdirSync(dirname(join(code, file)), { recursive: true });
+    writeFileSync(join(code, file), 'mine');
+  }
+  const mustBeWhole = (how) => {
+    for (const file of sources) must(existsSync(join(code, file)), `${how} deleted ${file} through a junction`);
+  };
+  const linked = an.programs(current(an));
+  rmSync(join(linked, 'app'), { recursive: true });
+  symlinkSync(code, join(linked, 'app'), 'junction');
+  await install(an);
+  mustBeWhole('installing');
+  must(!existsSync(linked), 'the version with a junction in it is still there');
+  rmSync(an.programs(current(an), 'app', 'bin'), { recursive: true });
+  symlinkSync(join(code, 'bin'), an.programs(current(an), 'app', 'bin'), 'junction');
+  const unlinked = await launch(an, [], { folder: an.programs(), file: UNINSTALL });
+  mustBeWhole('uninstalling');
+  must(unlinked.code === 0 && !existsSync(an.programs()), `uninstalling with a junction in the program ended with ${unlinked.code}`, unlinked);
+  await install(an);
   // Files of the user in all the wrong places, and a junction in the data that leads to more of them.
   const pictures = an.path('Pictures');
   mkdirSync(pictures);
@@ -692,7 +714,9 @@ await check('W20', 'the menu in a real console: drop a file, check, Ctrl+C, no q
     adapters,
     `export { APP_SCOPE } from './index-real.js';
      const check = async (batch) => { await new Promise((done) => setTimeout(done, 700)); return new Map(batch.map(({ e164 }) => [e164, 'yes'])); };
-     export const loadAdapter = async (app) => ({ app, login: async () => {}, open: async () => ({ check, close: async () => {} }) });`,
+     // Long enough for a person to press Ctrl+C.
+     const wait = async () => { console.log('PAC_SLOW'); await new Promise((done) => setTimeout(done, 60_000)); };
+     export const loadAdapter = async (app) => process.env.PAC_SLOW === '1' ? wait() : ({ app, login: async () => {}, open: async () => ({ check, close: async () => {} }) });`,
   );
   const QUESTION = /Terminate batch job/i;
   const user = newUser('Lê Văn Ổi');
@@ -724,6 +748,14 @@ await check('W20', 'the menu in a real console: drop a file, check, Ctrl+C, no q
     must(ended === 130 && existsSync(user.path('lan 2.csv')), `the check ended with ${ended}`, { text: window.said() });
     must(!QUESTION.test(window.said()), 'cmd.exe asked whether to end the script', { text: window.said() });
     note('so did a command');
+
+    // And for one that has no answer of its own to Ctrl+C: Windows ends it, with a code of its own.
+    window = openWindow(user, ['doctor', '--deep'], { env: { PAC_SLOW: '1' } });
+    await window.play([{ see: 'PAC_SLOW', after: 1_000, press: 'ctrl+c' }]);
+    const stopped = await window.exited;
+    must(!QUESTION.test(window.said()) && !window.said().includes('da dung vi co loi'), `Ctrl+C was taken for an error, or cmd.exe asked whether to end the script (${stopped})`, { text: window.said() });
+    must(!IS_WINDOWS || [130, 0xc000013a].includes(stopped), `doctor ended with ${stopped} after Ctrl+C`, { text: window.said() });
+    note(`and one without an answer of its own to it (${stopped})`);
     if (!IS_WINDOWS) return;
 
     // An ordinary script does get the question here: otherwise its absence above would prove nothing.

@@ -216,6 +216,20 @@ function otherVersion(next) {
   return folder;
 }
 
+/** What stands in a folder that should be gone, how old it is, and whether it can be deleted by now: that tells what held it. */
+function whatIsIn(folder) {
+  const age = (path) => `${Math.round((Date.now() - statSync(path).mtimeMs) / 1000)} seconds old`;
+  const inside = statSync(folder).isDirectory() ? filesIn(folder).map((name) => `    ${name}: ${statSync(join(folder, name)).size} bytes, ${age(join(folder, name))}`) : [];
+  const about = `  ${folder}, ${age(folder)}, ${inside.length === 0 ? 'empty' : 'with'}`;
+  let now = 'can be deleted now, so it was held for a while only';
+  try {
+    rmSync(folder, { recursive: true });
+  } catch (error) {
+    now = `cannot be deleted now either: ${error.message}`;
+  }
+  return [about, ...inside, `    ${now}`].join('\n');
+}
+
 const foldersIn = (folder) => readdirSync(folder, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
 const current = (user) => readFileSync(user.programs('current.txt'), 'utf8').trim();
 
@@ -622,10 +636,41 @@ await check('W17', 'uninstalling keeps the data, and deletes it only after a cle
 
   withAccount(an);
   await install(an);
+  // Something holds the copy of node.exe for a few seconds after it has ended, as a virus scanner does.
+  const { command, args, env } = powershellCall(
+    `foreach ($i in 1..1200) {
+       $file = Get-ChildItem -Path (Join-Path $env:PAC_TEMP 'phone-app-checker-*\\node.exe') -ErrorAction SilentlyContinue | Select-Object -First 1
+       if ($file) {
+         try { $held = [IO.File]::Open($file.FullName, 'Open', 'Read', 'Read') } catch { [Threading.Thread]::Sleep(20); continue }
+         # First until it runs, then until it has ended.
+         foreach ($isRunning in $true, $false) {
+           foreach ($n in 1..1200) {
+             $found = Get-Process -Name node -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $file.FullName }
+             if ([bool]$found -eq $isRunning) { break }
+             [Threading.Thread]::Sleep(50)
+           }
+         }
+         [Threading.Thread]::Sleep(3000)
+         [Console]::Out.WriteLine("held $(Test-Path -LiteralPath $file.FullName)")
+         $held.Close()
+         exit 0
+       }
+       [Threading.Thread]::Sleep(50)
+     }`,
+    { PAC_TEMP: an.local('Temp') },
+  );
+  const scanner = spawn(command, args, { env, stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true });
+  let scanned = '';
+  scanner.stdout.on('data', (part) => (scanned += part));
+  const entry = { name: 'the program that plays a virus scanner', said: () => scanned, destroy: () => endTree(scanner) };
+  running.add(entry);
+  const scannerEnded = new Promise((done) => scanner.once('close', done)).then(() => running.delete(entry));
   const deleted = await launch(an, [], { folder: an.programs(), file: UNINSTALL, input: 'XOA\r\n' });
+  await scannerEnded;
+  must(scanned.includes('held True'), `nothing held the copy of node.exe, so this proves nothing: ${scanned}`, deleted);
   must(deleted.code === 0 && !existsSync(an.data()), `uninstalling with data ended with ${deleted.code}`, deleted);
-  const left = [...readdirSync(an.local()), ...readdirSync(an.local('Temp')), ...readdirSync(an.local('Programs'))].filter((name) => name.startsWith('phone-app-checker'));
-  must(left.length === 0, `left behind: ${left.join(', ')}`);
+  const left = [an.local(), an.local('Temp'), an.local('Programs')].flatMap((folder) => readdirSync(folder).filter((name) => name.startsWith('phone-app-checker')).map((name) => join(folder, name)));
+  must(left.length === 0, `left behind:\n${left.map(whatIsIn).join('\n')}`);
 });
 
 await check('W18', 'refuses while a check or an installation runs, not for ever after one that was killed, and in Documents or OneDrive', 'part', async () => {

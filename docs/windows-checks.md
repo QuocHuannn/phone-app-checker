@@ -44,7 +44,7 @@ The runner is Windows **Server** without the protections of a normal PC, so a gr
 | W14 | A login without keys fails and leaves nothing |
 | W15 | Installing twice; the shortcut, also on a moved Desktop; the script that replaces it |
 | W16 | Upgrade while the old version is open |
-| W17 | Uninstalling keeps the data; deletes it after a clear yes; files of the user in the program and data folders stay and are named; no junction is followed: not in the data, not in place of the installation, and not in place of `app` or `app\bin` in a version |
+| W17 | Uninstalling keeps the data; deletes it after a clear yes; files of the user in the program and data folders stay and are named; no junction is followed: not in the data, not in place of the installation, and not in place of `app` or `app\bin` in a version; nothing stays in the temporary folder |
 | W18 | Refuses while a command or an installation runs, but not after one that was killed; refuses Documents and OneDrive |
 | W19 | Data of 0.1.0 and 0.2.0 is upgraded |
 | W20 | The menu in a console: drop a file, check, Ctrl+C, no "Terminate batch job" question; the same for the commands `check` and `doctor`. The apps are played by a stand-in |

@@ -1,0 +1,41 @@
+name: Archive
+
+# Builds and verifies the macOS archive on pull requests that can change it, so a broken build, audit
+# gate or V-check shows up before a release tag. Path-filtered, so it must not be a required check:
+# a required check that never starts would block every other pull request.
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/archive.yml"
+      - "bin/**"
+      - "package*.json"
+      - "release/**"
+      - "scripts/**"
+      - "src/**"
+      - "tsconfig.build.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: archive-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  archive:
+    name: build and verify archive (macos-15)
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - name: Build archive
+        run: npm run release:build
+      - name: Verify archive (clean room, checks V1-V20)
+        run: npm run release:verify

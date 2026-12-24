@@ -12,6 +12,11 @@ Thanks for your interest in phone-app-checker. Please read the [Code of Conduct]
 
 The project is licensed under [GPL-3.0-or-later](LICENSE). By submitting a contribution you agree that it is licensed under GPL-3.0-or-later and that you have the right to submit it. We do not require a CLA or per-file headers; add a `Signed-off-by` line (`git commit -s`) if you want to state this explicitly (Developer Certificate of Origin). If you add a dependency, check its licence is GPL-3.0 compatible and run `npm run licenses` to refresh [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
+Two entries in `package.json` are deliberate:
+
+- `overrides.domutils`: `htmlparser2` 10 (through `@mtcute/html-parser`) only allows the vulnerable `domutils` 3; version 4 fixes the advisories and leaves the parser itself unchanged. Remove it once `@mtcute/html-parser` accepts `htmlparser2` 12.
+- `baileys` is pinned to one exact version. Change it only in its own pull request, after a check with a spare WhatsApp account.
+
 ## Getting set up
 
 Requirements: Node.js >= 22.18 and npm. macOS is the primary platform; Linux is covered by CI.
@@ -50,16 +55,18 @@ Commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 
 Set by the repository owner in GitHub, not by files in this repository:
 
-- **Branch protection on `main`:** require a pull request, and require the status checks `test (macos-14, node 24)`, `test (ubuntu-24.04, node 24)`, `test (ubuntu-24.04, node 22.18.0)`, `npm audit (production)` and `shellcheck` to pass. A single maintainer can keep the admin bypass. Do not allow force pushes or deletion of `main`.
+- **Branch protection on `main`:** require a pull request, and require the status checks `test (macos-15, node 24)`, `test (ubuntu-24.04, node 24)`, `test (ubuntu-24.04, node 22.18.0)`, `npm audit (production)` and `shellcheck` to pass. Do not require `build and verify archive (macos-15)`: it only runs when a pull request touches files that go into the archive, and a required check that never starts blocks the merge. A single maintainer can keep the admin bypass. Do not allow force pushes or deletion of `main`.
 - **Tag ruleset:** restrict creation, update and deletion of tags matching `v*` to maintainers. A published tag is never moved: if an archive is bad, ship the next patch version.
 - Squash or merge commits are both fine; `delete_branch_on_merge` is on. Secret scanning, push protection and Dependabot security updates stay enabled. Hold Dependabot merges while a release is being cut.
 - The `app-request` label is used by the app-request issue template.
 
 ## Releasing (maintainers)
 
-The release path is: pull request, green CI, merge to `main`, annotated tag `vX.Y.Z` on that commit, tag workflow, check the published bytes. The `release` workflow refuses a tag that is not on `main` or that does not match `package.json`, runs the typecheck, licence check and the full tests, builds the archive on `macos-14`, runs `npm run release:verify`, and attaches the archive and its `.sha256` to a GitHub Release whose notes are the `CHANGELOG.md` section for that version plus the consent block in [.github/release-template.md](.github/release-template.md). It uses only the automatic `GITHUB_TOKEN`; never add secrets to it.
+The release path is: pull request, green CI, merge to `main`, annotated tag `vX.Y.Z` on that commit, tag workflow, check the published bytes. The `release` workflow refuses a tag that is not on `main` or that does not match `package.json`, runs the typecheck, licence check and the full tests, builds the archive on `macos-15`, runs `npm run release:verify`, and attaches the archive and its `.sha256` to a GitHub Release whose notes are the `CHANGELOG.md` section for that version plus the consent block in [.github/release-template.md](.github/release-template.md). It uses only the automatic `GITHUB_TOKEN`; never add secrets to it.
 
-**Before you start.** All feature work is merged; CI is green on the exact commit you will tag; `npm audit --omit=dev` reports 0 vulnerabilities (the build fails on any advisory); for a long local job start the sleep guard first (`caffeinate -dimsu -t 43200 &`). The Node pin in `scripts/build-release.sh` (`NODE_VERSION`, `NODE_SHA256`) only changes with its docs.
+**Before you start.** All feature work is merged; CI is green on the exact commit you will tag; `npm audit` and `npm audit --omit=dev` report 0 vulnerabilities (the build fails on any production advisory; the `Weekly audit` workflow looks for new ones every Monday); for a long local job start the sleep guard first (`caffeinate -dimsu -t 43200 &`).
+
+**Check the Node pin against current security releases.** `npm audit` cannot see the Node.js that the archive bundles. Look at the [Node.js security releases](https://nodejs.org/en/blog/vulnerability) and the newest 24.x [release post](https://nodejs.org/en/blog/release); if a security release is newer than `NODE_VERSION` in `scripts/build-release.sh`, update `NODE_VERSION` and `NODE_SHA256` (the `darwin-arm64.tar.gz` line of that release post) and the docs that name the version (`grep -rn "Node 24\." docs README.md`).
 
 **Commands** (from the repository root; replace `X.Y.Z`):
 

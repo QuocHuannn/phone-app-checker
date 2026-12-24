@@ -132,7 +132,8 @@ describe('a login that was given up while its files are open', () => {
 describe.runIf(WINDOWS)('on a real Windows', () => {
   /** A program that keeps `path` open the way Excel does: others may read it, not write, rename or delete it. */
   async function openLikeExcel(path: string, share: 'Read' | 'None' = 'Read', ms = 60_000): Promise<ChildProcess> {
-    const script = `$f = [IO.File]::Open($env:HELD, 'Open', 'ReadWrite', '${share}'); [Console]::Out.WriteLine('open'); Start-Sleep -Milliseconds ${ms}; $f.Close()`;
+    // Not Start-Sleep: PowerShell first loads the module that has it, which can take longer than the time asked for.
+    const script = `$f = [IO.File]::Open($env:HELD, 'Open', 'ReadWrite', '${share}'); [Console]::Out.WriteLine('open'); [Threading.Thread]::Sleep(${ms}); $f.Close()`;
     const child = spawn(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', script], {
       env: { ...process.env, ...POWERSHELL_ENV, HELD: path },
       stdio: ['ignore', 'pipe', 'inherit'],

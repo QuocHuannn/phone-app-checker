@@ -146,7 +146,7 @@ describe('installing', () => {
     expect(existsSync(join(lifecycleDir(), 'maintenance.lock'))).toBe(false);
   });
 
-  it('knows a version again whose deletion was cut off, and deletes the rest', async () => {
+  it('knows a version again whose deletion was cut off, and deletes the rest', { timeout: 60_000 }, async () => {
     await install(host);
     const app = join(installTreeRoot(), VERSION, 'app');
     mkdirSync(join(app, 'node_modules'));

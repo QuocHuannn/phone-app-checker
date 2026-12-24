@@ -5,8 +5,8 @@ import { IS_WINDOWS } from './platform.ts';
 
 /** What a rename answers when another program holds the file open (Windows); on other systems it means no permission. */
 const LOCKED_CODES: ReadonlySet<string> = new Set(['EPERM', 'EACCES', 'EBUSY']);
-/** A virus scanner or a sync client lets go within moments; a spreadsheet program does not, so waiting longer is pointless. */
-const RETRY_DELAYS_MS = [50, 100, 200, 300, 350];
+/** A virus scanner or a sync client lets go within a second or two on a slow computer; a spreadsheet program does not, so waiting longer is pointless. */
+const RETRY_DELAYS_MS = [50, 100, 200, 300, 350, 500, 1_000];
 
 /** Write all of `data`: a full disk or a file-size limit can take only part of a write without failing it; the next write then says why. */
 export function writeAll(fd: number, data: Uint8Array): void {

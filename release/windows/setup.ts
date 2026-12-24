@@ -44,8 +44,24 @@ const ENTRY = join('app', 'bin', 'phone-app-checker.js');
 const VERSION_NAME = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/;
 /** In every icon of ours, so that a file of the same name that is not ours is never replaced and never deleted. */
 const ICON_MARK = 'phone-app-checker desktop icon';
-/** A virus scanner may still be reading what is to be deleted. */
-const DELETE = { recursive: true, force: true, maxRetries: 10, retryDelay: 200 } as const;
+
+/** What Windows answers while another program still has something open. */
+const IN_USE: ReadonlySet<string> = new Set(['EBUSY', 'EPERM', 'ENOTEMPTY']);
+/**
+ * Delete a file or a folder with all in it. A virus scanner may still be reading it, so it is tried for three seconds. Not
+ * with `maxRetries` of `rm`: that waits again in every folder on the way up, which makes minutes of one locked file.
+ */
+async function remove(path: string): Promise<void> {
+  for (const delay of [200, 400, 800, 1_600, undefined]) {
+    try {
+      await rm(path, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      if (delay === undefined || !IN_USE.has((error as NodeJS.ErrnoException).code ?? '')) throw error;
+      await pause(delay);
+    }
+  }
+}
 
 /** What only a person or the real Windows can answer; tests put something else here. */
 export interface SetupHost {
@@ -93,14 +109,14 @@ async function isRunning(folder: string): Promise<boolean> {
 /** Delete the program in `folder`, the folder of a version, and that folder when nothing else is in it. */
 async function removeVersion(folder: string): Promise<void> {
   // node.exe first: should it be running after all, the rest is still there for it.
-  for (const name of PROGRAM.filter((part) => part !== 'app')) await rm(join(folder, name), DELETE);
+  for (const name of PROGRAM.filter((part) => part !== 'app')) await remove(join(folder, name));
   const app = join(folder, 'app');
   const bin = dirname(join(folder, ENTRY));
   for (const [parent, keep] of [[app, 'bin'], [bin, basename(ENTRY)]] as const) {
     if (!existsSync(parent)) continue;
-    for (const name of readdirSync(parent)) if (name !== keep) await rm(join(parent, name), DELETE);
+    for (const name of readdirSync(parent)) if (name !== keep) await remove(join(parent, name));
   }
-  await rm(join(folder, ENTRY), DELETE);
+  await remove(join(folder, ENTRY));
   for (const empty of [bin, app, folder]) removeIfEmpty(empty);
 }
 
@@ -311,7 +327,7 @@ const LOGINS = 'sessions';
 /** Delete the data of the program; returns what else is there. A link among it is deleted itself, never what it leads to. */
 async function removeData({ path, dataDir, outside }: Extract<DataFolder, { state: 'ours' }>): Promise<string[]> {
   const removeFrom = async (folder: string, isOurs: (name: string) => boolean): Promise<void> => {
-    for (const name of readdirSync(folder)) if (isOurs(name)) await rm(join(folder, name), DELETE);
+    for (const name of readdirSync(folder)) if (isOurs(name)) await remove(join(folder, name));
     removeIfEmpty(folder);
   };
   const isInside = outside === undefined && existsSync(dataDir);
@@ -371,7 +387,7 @@ export async function uninstall(host: SetupHost): Promise<void> {
     if (isInstalled) {
       await removeIcon(host);
       for (const folder of versions) await removeVersion(folder);
-      for (const name of [CURRENT, LAUNCHER, UNINSTALLER, SHORTCUT, PICTURE]) await rm(join(base, name), DELETE);
+      for (const name of [CURRENT, LAUNCHER, UNINSTALLER, SHORTCUT, PICTURE]) await remove(join(base, name));
       removeIfEmpty(base);
       say('\nĐã gỡ chương trình. / The program was removed.');
       sayWhatStays(host, othersIn(base));

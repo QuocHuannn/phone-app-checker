@@ -134,12 +134,17 @@ async function quitFrom(tty: FakeTty, from: number): Promise<void> {
   await answer(tty, '↑↓ move · Enter select', '0', again);
 }
 
-/** Menu item 1 up to and including the "use this file?" answer; returns the screen position after it. */
+const PLAN = 'What this check will do';
+
+/** Menu item 1 up to the plan of `csv`; returns the screen position after its title. */
 async function chooseCsv(tty: FakeTty, csv: string): Promise<number> {
   let at = await answer(tty, 'q quit', '1');
-  at = await answer(tty, 'CSV file (b = back): ', `${csv}\r`, at);
-  return answer(tty, 'Use this file? (Enter = continue, b = pick another): ', '\r', at);
+  at = await answer(tty, 'Phone list (Esc or b back): ', `${csv}\r`, at);
+  return until(tty, PLAN, at);
 }
+
+/** Start the check of the plan on screen: Enter alone does. */
+const startPlan = (tty: FakeTty, at: number): Promise<number> => answer(tty, 'Esc or b back', '\r', at);
 
 describe('rich main menu (arrow keys on a real terminal)', () => {
   it('shows the banner with name, version and the accounts strip, the rows with their keys, and the hint footer', async () => {
@@ -661,7 +666,7 @@ describe('login method list and the closing box on a rich terminal', () => {
     });
     const done = runMenu(host);
     let at = await chooseCsv(tty, csv);
-    at = await answer(tty, 'Report file (Enter = ', '\r', at);
+    at = await startPlan(tty, at);
     await until(tty, '╭─ Report saved to', at);
     let box = view(tty).slice(at);
     // The path is long (a temp folder): the title and the Finder hint cut it from the left, keeping the file name.
@@ -676,10 +681,9 @@ describe('login method list and the closing box on a rich terminal', () => {
     // Second run: the menu is back and the file just used is the first choice on the list; 7 numbers are still without an answer.
     at = await until(tty, 'Accounts ready:', at);
     at = await answer(tty, '↑↓ move · Enter select', '1', at);
-    at = await answer(tty, 'Choose the phone list (CSV)', '1', at);
+    at = await answer(tty, 'Choose your phone list', '1', at);
     expect(view(tty).slice(at)).toContain('customers.csv');
-    at = await answer(tty, 'Use this file? (Enter = continue, b = pick another): ', '\r', at);
-    at = await answer(tty, 'Report file (Enter = ', '\r', at);
+    at = await startPlan(tty, await until(tty, PLAN, at));
     // (the fake command writes no file, so no overwrite question comes up)
     // The box wraps long sentences at the window width; each continuation line starts with the box bar.
     await until(tty, 'INCOMPLETE: the report is NOT final.', at);
@@ -705,7 +709,7 @@ describe('login method list and the closing box on a rich terminal', () => {
     });
     const done = runMenu(host);
     let at = await chooseCsv(tty, csv);
-    at = await answer(tty, 'Report file (Enter = ', '\r', at);
+    at = await startPlan(tty, at);
     const end = await until(tty, 'Press Enter for the menu.', at);
     const closing = view(tty).slice(at, end).replaceAll('│ ', '');
     expect(closing).not.toContain('did not succeed');
@@ -727,7 +731,7 @@ describe('login method list and the closing box on a rich terminal', () => {
     const { host } = build(tty.io, { accounts: { telegram: ['a'] }, results: [{ code: 0, report: { path: long, inconclusive: 0 } }] });
     const done = runMenu(host);
     let at = await chooseCsv(tty, csv);
-    at = await answer(tty, 'Report file (Enter = ', '\r', at);
+    at = await startPlan(tty, at);
     await until(tty, '╭─ Report saved to', at);
     const raw = stripAnsi(tty.screen());
     const lines = raw
@@ -744,7 +748,7 @@ describe('login method list and the closing box on a rich terminal', () => {
   });
 });
 
-describe('the file step: recent files, preview, app checklist', () => {
+describe('the file step and the plan: recent files, what was read, app checklist', () => {
   const seed = (...names: string[]): string[] => {
     const recent = openRecentFiles(join(dir, 'data'));
     const paths = names.map((name) => {
@@ -763,16 +767,16 @@ describe('the file step: recent files, preview, app checklist', () => {
     const { host, runs } = build(tty.io, { accounts: { telegram: ['x'] } });
     const done = runMenu(host);
     let at = await answer(tty, 'q quit', '1');
-    at = await until(tty, 'Choose the phone list (CSV)', at);
+    at = await until(tty, 'Choose your phone list', at);
     const picker = view(tty).slice(at);
     expect(picker).toContain('1 b.csv');
     expect(picker).toContain('2 a.csv');
     expect(picker).toContain('missing');
-    expect(picker).toContain('Type or paste a path');
-    await tty.send('2'); // the vanished file: nothing happens
+    expect(picker).toContain('Type or paste where the file is');
+    await tty.send('2'); // the vanished file: only the reason shows
+    at = await until(tty, '⚠ File not found:', at);
     await tty.send('1');
-    at = await answer(tty, 'Use this file? (Enter = continue, b = pick another): ', '\r', at);
-    at = await answer(tty, 'Report file (Enter = ', '\r', at);
+    at = await startPlan(tty, await until(tty, PLAN, at));
     await quitFrom(tty, at);
     await done;
     expect(runs).toHaveLength(1);
@@ -785,10 +789,10 @@ describe('the file step: recent files, preview, app checklist', () => {
     const { host, runs } = build(tty.io, { accounts: { telegram: ['x'] } });
     const done = runMenu(host);
     let at = await answer(tty, 'q quit', '1');
-    at = await answer(tty, 'Choose the phone list (CSV)', 'c', at);
+    at = await answer(tty, 'Choose your phone list', 'c', at);
     at = await answer(tty, 'Clear the recent files and stop remembering them? (y/N; y = yes, n = no · Esc or b back): ', 'y\r', at);
     at = await until(tty, 'Recent files cleared; remembering is now off.', at);
-    at = await answer(tty, 'CSV file (b = back): ', 'b\r', at);
+    at = await answer(tty, 'Phone list (Esc or b back): ', 'b\r', at);
     await quitFrom(tty, at);
     await done;
     expect(runs).toEqual([]);
@@ -803,14 +807,13 @@ describe('the file step: recent files, preview, app checklist', () => {
     const { host, runs } = build(tty.io, { accounts: { telegram: ['x'] } });
     const done = runMenu(host);
     let at = await answer(tty, 'q quit', '1');
-    at = await answer(tty, 'Choose the phone list (CSV)', `${dropped.replaceAll(' ', '\\ ')} `, at);
+    at = await answer(tty, 'Choose your phone list', `${dropped.replaceAll(' ', '\\ ')} `, at);
     // The list waits a moment for the rest of a long path.
-    await vi.waitFor(() => expect(view(tty).slice(at)).toContain('clear 1.csv · phone column "phone"'));
-    at = await answer(tty, 'Use this file? (Enter = continue, b = pick another): ', 'b\r', at);
-    at = await answer(tty, 'Choose the phone list (CSV)', '/nowhere/b.csv', at);
+    await vi.waitFor(() => expect(view(tty).slice(at)).toContain('List clear 1.csv'));
+    at = await answer(tty, PLAN, 'b', at);
+    at = await answer(tty, 'Choose your phone list', '/nowhere/b.csv', at);
     await vi.waitFor(() => expect(view(tty).slice(at)).toContain('File not found: /nowhere/b.csv'));
-    at = await answer(tty, 'CSV file (b = back): ', ESC, at);
-    await vi.waitFor(() => expect(view(tty).slice(at)).toContain('Accounts ready:'));
+    at = await answer(tty, 'File not found: /nowhere/b.csv', ESC, at);
     await quitFrom(tty, at);
     await done;
     expect(runs).toEqual([]);
@@ -823,30 +826,27 @@ describe('the file step: recent files, preview, app checklist', () => {
     const { host, runs } = build(tty.io, { accounts: { telegram: ['x'] } });
     const done = runMenu(host);
     let at = await answer(tty, 'q quit', '1');
-    at = await answer(tty, 'Choose the phone list (CSV)', ESC, at);
+    at = await answer(tty, 'Choose your phone list', ESC, at);
     await quitFrom(tty, at);
     await done;
     expect(runs).toEqual([]);
-    expect(view(tty)).not.toContain('CSV file (b = back)');
+    expect(view(tty)).not.toContain('Phone list (Esc or b back)');
   });
 
-  it('previews the file before the run (rows, usable, unusable, countries) and b goes back to choosing', async () => {
+  it('says what was read before the run, and b goes back to choosing a file', async () => {
     const csv = join(work, 'mixed.csv');
     writeFileSync(csv, 'name,phone\nAn,0901234567\nBinh,+65 9123 4567\nCuong,abc\n');
     const tty = fakeTty({ columns: 100 });
-    const { host, runs } = build(tty.io, { accounts: { telegram: ['a'] } });
+    const { host, runs } = build(tty.io, { accounts: { telegram: ['a'], zalo: ['z'] } });
     const done = runMenu(host);
-    let at = await answer(tty, 'q quit', '1');
-    at = await answer(tty, 'CSV file (b = back): ', `${csv}\r`, at);
-    at = await until(tty, 'Use this file? (Enter = continue, b = pick another): ', at);
-    const preview = view(tty).slice(0, at);
-    expect(preview).toContain('mixed.csv · phone column "phone"');
-    expect(preview).toContain('3 rows · 2 usable numbers · 1 unusable');
-    expect(preview).toContain('Unusable, for example: "abc" (kept in the report)');
-    expect(preview).toContain('Countries: VN 1 · SG 1');
+    let at = await chooseCsv(tty, csv);
+    const plan = view(tty).slice(at).replaceAll('│ ', '');
+    expect(plan).toContain('List mixed.csv Phone "phone"');
+    expect(plan).toContain('3 rows: 2 different numbers, 0 repeated, 1 wrong');
+    expect(plan).toContain('zalo is not asked about 1 foreign number.');
     expect(runs).toEqual([]);
-    await tty.send('b\r');
-    at = await answer(tty, 'CSV file (b = back): ', 'b\r', at);
+    await tty.send('b');
+    at = await answer(tty, 'Phone list (Esc or b back): ', 'b\r', at);
     await quitFrom(tty, at);
     await done;
     expect(runs).toEqual([]);
@@ -859,12 +859,13 @@ describe('the file step: recent files, preview, app checklist', () => {
     const { host, runs } = build(tty.io, { accounts: { telegram: ['a'], whatsapp: ['w'], zalo: ['z'] } });
     const done = runMenu(host);
     let at = await chooseCsv(tty, csv);
+    await tty.send(`${DOWN}\r`);
     at = await until(tty, 'Which apps?', at);
     const list = view(tty).slice(at);
     for (const app of ['telegram', 'whatsapp', 'zalo']) expect(list).toContain(`[x] ${app}`);
     await tty.send(' ');
     await tty.send('\r');
-    at = await answer(tty, 'Report file (Enter = ', '\r', at);
+    at = await startPlan(tty, await until(tty, PLAN, at));
     await quitFrom(tty, at);
     await done;
     expect(runs).toEqual([['check', '--out', join(work, 'customers-result.xlsx'), '--apps', 'whatsapp,zalo', '--with-csv', '--no-wait', '--', csv]]);
@@ -877,13 +878,10 @@ describe('the file step: recent files, preview, app checklist', () => {
     const { host, runs } = build(tty.io, { accounts: { telegram: ['a'], line: ['l'] } });
     const done = runMenu(host);
     let at = await chooseCsv(tty, csv);
-    at = await until(tty, 'Which apps?', at);
-    const list = view(tty).slice(at);
-    expect(list).toContain('[x] telegram');
-    expect(list).toContain('[ ] line');
-    expect(list).toContain('l · turned off in the config');
-    await tty.send('\r');
-    at = await answer(tty, 'Report file (Enter = ', '\r', at);
+    const plan = view(tty).slice(at);
+    expect(plan).toContain('[x] telegram');
+    expect(plan).toMatch(/\[ \] line [\d ]+turned off in Settings/);
+    at = await startPlan(tty, at);
     await quitFrom(tty, at);
     await done;
     expect(runs[0]?.[4]).toBe('telegram');
@@ -896,13 +894,13 @@ describe('the file step: recent files, preview, app checklist', () => {
     const { host } = build(tty.io, { accounts: { telegram: ['a'] } });
     const done = runMenu(host);
     let at = await answer(tty, 'q quit', '1');
-    at = await until(tty, 'Drag the CSV file from Finder into this window', at);
-    at = await answer(tty, 'CSV file (b = back): ', `${csv}\r`, at);
-    at = await until(tty, 'phone column "phone"', at);
+    at = await until(tty, 'Drop an Excel (.xlsx) or CSV file on this window', at);
+    at = await answer(tty, 'Phone list (Esc or b back): ', `${csv}\r`, at);
+    at = await until(tty, 'Phone "phone"', at);
     expect(tty.screen()).not.toContain('pwned');
     expect(tty.screen()).not.toContain(`${ESC}[2J`);
-    at = await answer(tty, 'Use this file? (Enter = continue, b = pick another): ', 'b\r', at);
-    at = await answer(tty, 'CSV file (b = back): ', 'b\r', at);
+    await tty.send('b');
+    at = await answer(tty, 'Phone list (Esc or b back): ', 'b\r', at);
     await quitFrom(tty, at);
     await done;
   });
@@ -914,28 +912,32 @@ describe('the file step: recent files, preview, app checklist', () => {
     const { host, runs } = build(tty.io, { accounts: { telegram: ['a'], whatsapp: ['w'] } });
     const done = runMenu(host);
     let at = await chooseCsv(tty, csv);
+    await tty.send(`${DOWN}\r`);
     at = await until(tty, 'Which apps?', at);
     await tty.send(` ${DOWN} \r`); // untick both, then Enter
     at = await until(tty, 'Tick at least one app with the space bar.', at);
     await tty.send(' \r'); // only the highlighted row is ticked again
-    at = await answer(tty, 'Report file (Enter = ', '\r', at);
+    at = await startPlan(tty, await until(tty, PLAN, at));
     await quitFrom(tty, at);
     await done;
     expect(runs).toHaveLength(1);
     expect(runs[0]?.[4]).toBe('whatsapp');
   });
 
-  it('b at the checklist goes back without running anything', async () => {
+  it('b at the checklist goes back to the plan and changes nothing', async () => {
     const csv = join(work, 'customers.csv');
     writeFileSync(csv, CSV);
     const tty = fakeTty({ columns: 100 });
     const { host, runs } = build(tty.io, { accounts: { telegram: ['a'], whatsapp: ['w'] } });
     const done = runMenu(host);
     let at = await chooseCsv(tty, csv);
-    at = await answer(tty, 'Which apps?', 'b', at);
+    await tty.send(`${DOWN}\r`);
+    at = await answer(tty, 'Which apps?', ' ', at);
+    await tty.send('b');
+    at = await startPlan(tty, await until(tty, PLAN, at));
     await quitFrom(tty, at);
     await done;
-    expect(runs).toEqual([]);
+    expect(runs[0]?.[4]).toBe('telegram,whatsapp');
   });
 });
 

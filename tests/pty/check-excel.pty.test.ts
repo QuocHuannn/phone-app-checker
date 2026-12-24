@@ -5,6 +5,7 @@ import readWorkbook from 'read-excel-file/node';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readReportRows } from '../../src/history.ts';
 import { translator } from '../../src/i18n/index.ts';
+import { canOpenFiles } from '../../src/open-url.ts';
 import { displayWidth } from '../../src/ui.ts';
 import { workbookOrigin } from '../../src/xlsx-read.ts';
 import { offlineProgram, openTerminal, pythonPty, type Step, type Terminal } from '../helpers/pty.ts';
@@ -44,12 +45,11 @@ describe.skipIf(!pythonPty.available())('the menu in a real terminal, Vietnamese
     writeTestWorkbook(list, [{ name: 'Tháng 12', rows: [['Tên', 'SĐT', 'Ghi chú'], ['Chị Lan', '0901 234 567', 'VIP'], ['Anh Minh', 912345678, null], ['Chị Lan', '+84901234567', 'trùng'], ['Cô Hoa', '09012', null]] }]);
     const journey: Step[] = [
       { see: vi('menuCheck'), type: '1' },
-      { see: 'File CSV (b = quay lại):', type: `'${list}'`, press: 'enter' },
-      { see: 'Dùng file này?', press: 'enter' },
-      { see: vi('appsTitle'), press: 'enter' },
-      { see: 'File báo cáo (Enter =', press: 'enter' },
-      { see: vi('finalNextOpen') },
-      { see: '= menu', press: 'enter' },
+      { see: `${vi('listAsk')} (${vi('keyHintBack')}):`, type: `'${list}'`, press: 'enter' },
+      { see: '4 dòng: 2 số khác nhau, 1 trùng, 1 sai số' },
+      { see: `❯ ${vi('planStart')}`, press: 'enter' },
+      // Showing a file in its folder is not possible everywhere.
+      { see: vi(canOpenFiles() ? 'revealPrompt' : 'pressEnterForMenu'), press: 'enter' },
       { see: vi('menuCheck'), type: '0' },
       { see: vi('goodbye') },
     ];

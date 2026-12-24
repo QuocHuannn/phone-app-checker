@@ -1,20 +1,18 @@
 import { accessSync, constants, statSync, type Stats } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Config } from '../config.ts';
-import { describeColumnNumbers, PhoneColumnError, safeLabel, type ParsedInput } from '../csv.ts';
+import type { ParsedInput } from '../csv.ts';
 import { translator } from '../i18n/index.ts';
 import type { RecentEntry } from '../recent.ts';
-import { canSelect, selectMenu, type SelectItem } from '../select.ts';
-import { formatLocalTime } from '../ui.ts';
-import { errorText, recentsFor, shown, t, type MenuContext } from './context.ts';
+import { formatLocalTime, truncatePath } from '../ui.ts';
+import { onSheet, pickPhoneColumn, readSettled } from './columns.ts';
+import { recentsFor, shown, t, type MenuContext } from './context.ts';
 import { readInput, type InputChoice } from './data.ts';
-import { askLine, backHint, confirm, parseYesNo } from './prompts.ts';
+import { askText, confirm } from './prompts.ts';
+import { showPanel, type Panel } from './widgets.ts';
 
-/** Columns the preview lists; a file with more still takes any column's number. */
-const SHOWN_COLUMNS = 12;
-
-/** A phone list the user has confirmed: the file, how to read it, and what was read. */
+/** A phone list the user has chosen: the file, how to read it, and what was read. */
 export interface ChosenInput extends InputChoice {
   parsed: ParsedInput;
 }
@@ -46,8 +44,8 @@ export function normalizeDroppedPath(raw: string, homeDir: string, cwd: string):
   return resolve(cwd, text);
 }
 
-/** Why `path` cannot be used as the input CSV, or `undefined` when it is a readable regular file. */
-function inputProblem(menu: MenuContext, path: string): string | undefined {
+/** Why `path` cannot be used as the phone list, or `undefined` when it is a readable regular file. */
+export function inputProblem(menu: MenuContext, path: string): string | undefined {
   let stat: Stats | undefined;
   try {
     stat = statSync(path, { throwIfNoEntry: false });
@@ -76,188 +74,98 @@ function recentWhen(menu: MenuContext, at: number): string {
   return formatLocalTime(at, translator(menu.lang));
 }
 
-/** Ask for the input CSV until it is a readable file; `undefined` = the user went back. */
-async function typedCsvPath(menu: MenuContext, fallback: string | undefined): Promise<string | undefined> {
-  const { host, say } = menu;
-  const hint = fallback === undefined ? t(menu, 'askCsvHintBack') : t(menu, 'askCsvHintDefault', { path: shown(fallback) });
-  for (;;) {
-    const answer = await askLine(menu, t(menu, 'askCsvPrompt', { hint }));
-    if (answer === undefined) return undefined;
-    const path = normalizeDroppedPath(answer, host.homeDir, host.cwd) ?? fallback;
-    // An empty answer with no default asks again; every prompt tells the user about `b`.
-    if (path === undefined) continue;
-    const problem = inputProblem(menu, path);
-    if (problem === undefined) return path;
-    say(problem);
-  }
+/** A folder as people know it, with `~` for their own, cut from the left to `max` columns. */
+export function shownFolder(menu: MenuContext, folder: string, max: number): string {
+  const { homeDir } = menu.host;
+  const short = folder === homeDir || folder.startsWith(`${homeDir}${sep}`) ? `~${folder.slice(homeDir.length)}` : folder;
+  return truncatePath(shown(short), max, menu.ui.icons.ellipsis);
 }
 
-/** One remembered CSV as the picker's "N. name — folder · when" row. */
-function recentRowText(menu: MenuContext, entry: RecentEntry & { exists: boolean }): string {
-  return `${shown(basename(entry.path))} — ${shown(dirname(entry.path))} · ${recentWhen(menu, entry.at)}`;
+/** Widest a folder is shown beside a recent file. */
+const FOLDER_MAX = 32;
+
+type FileChoice = { kind: 'recent'; path: string } | { kind: 'typed'; text: string } | { kind: 'type' } | { kind: 'clear' };
+
+/** The files used before and the other ways to name one; `problem`: why the last answer could not be used. */
+function filePanel(menu: MenuContext, entries: readonly (RecentEntry & { exists: boolean })[], problem: string | undefined): Panel<FileChoice> {
+  const { ui } = menu;
+  return {
+    title: t(menu, 'listTitle'),
+    body: [...(problem === undefined ? [] : [{ text: `${ui.icons.warn} ${problem}`, paint: ui.yellow }]), t(menu, 'listDrop')],
+    rows: entries.map(({ path, at, exists }, index) => ({
+      value: { kind: 'recent', path },
+      key: String(index + 1),
+      cells: [shown(basename(path)), exists ? recentWhen(menu, at) : t(menu, 'recentMissing'), shownFolder(menu, dirname(path), FOLDER_MAX)],
+      ...(exists ? {} : { off: t(menu, 'fileNotFound', { path: shown(path) }) }),
+    })),
+    actions: [
+      { value: { kind: 'type' }, label: t(menu, 'listType'), key: 't' },
+      { value: { kind: 'clear' }, label: t(menu, 'recentClear'), key: 'c' },
+    ],
+  };
 }
 
 /**
- * Choose the input CSV: the last five files used (when remembering is on and they still exist), then
- * a typed/dragged path. `b` goes back; Enter on the typed question accepts `fallback` when there is one.
+ * Ask for the phone list: one of the last files used, a file dropped on the window, or a path that is typed. Asks again
+ * until it is a readable file. `fallback`: what Enter alone means where there is no list of files. `undefined`: back.
  */
-async function pickCsvPath(menu: MenuContext, cfg: Config, fallback?: string): Promise<string | undefined> {
-  const { host, say } = menu;
+export async function pickFile(menu: MenuContext, cfg: Config, { fallback, problem }: { fallback?: string | undefined; problem?: string | undefined } = {}): Promise<string | undefined> {
+  const { homeDir, cwd } = menu.host;
   const recents = recentsFor(menu, cfg);
-  const entries = recents?.listWithMissing() ?? [];
-  if (canSelect(host.io, menu.ui) && entries.length > 0) {
-    say(t(menu, 'pickCsvDrag'));
-    const items: SelectItem<{ kind: 'path'; path: string } | { kind: 'type' } | { kind: 'clear' }>[] = [
-      ...entries.map((entry, index) => ({
-        value: { kind: 'path' as const, path: entry.path },
-        label: shown(basename(entry.path)),
-        detail: entry.exists ? `${shown(dirname(entry.path))} · ${recentWhen(menu, entry.at)}` : t(menu, 'recentMissing'),
-        key: String(index + 1),
-        enabled: entry.exists,
-      })),
-      { value: { kind: 'type' as const }, label: t(menu, 'pickCsvType'), key: 't' },
-      { value: { kind: 'clear' as const }, label: t(menu, 'recentClear'), key: 'c' },
-    ];
-    const result = await selectMenu(host.io, menu.ui, { title: t(menu, 'pickCsvTitle'), items, hint: backHint(menu), acceptsText: true });
-    if (!result.picked) {
-      const dropped = result.text === undefined ? undefined : normalizeDroppedPath(result.text, host.homeDir, host.cwd);
-      if (dropped === undefined) return undefined;
-      const problem = inputProblem(menu, dropped);
-      if (problem === undefined) return dropped;
-      say(problem);
-    } else if (result.value.kind === 'path') {
-      return result.value.path;
-    } else if (result.value.kind === 'clear') {
-      const clear = await confirm(menu, t(menu, 'recentConfirm'), false);
-      if (clear === undefined) return pickCsvPath(menu, cfg, fallback);
-      if (clear) {
-        recents?.disable();
-        say(t(menu, 'recentCleared'));
-      }
-    }
-    // "type a path", a dropped file that cannot be used, a cleared list or a refused clear all land on the typed question.
-    return typedCsvPath(menu, fallback);
-  }
-  if (entries.length > 0) {
-    say(t(menu, 'pickCsvDrag'));
-    entries.forEach((entry, index) => say(`  ${index + 1}. ${recentRowText(menu, entry)}${entry.exists ? '' : ` (${t(menu, 'recentMissing')})`}`));
-    say(`  c. ${t(menu, 'recentClear')}`);
-    for (;;) {
-      const answer = await askLine(menu, t(menu, 'askCsvPrompt', { hint: t(menu, 'pickCsvRecentHint') }));
+  let trouble = problem;
+  for (;;) {
+    const entries = recents?.listWithMissing() ?? [];
+    let text: string | undefined;
+    if (entries.length > 0) {
+      const panel = filePanel(menu, entries, trouble);
+      const first = panel.rows?.find(({ off }) => off === undefined)?.value;
+      const answer = (await showPanel<FileChoice>(menu, panel, { ...(first === undefined ? {} : { focus: first }), fromText: (dropped) => ({ kind: 'typed', text: dropped }) }))?.value;
       if (answer === undefined) return undefined;
-      if (answer === 'c') {
-        if (await confirm(menu, t(menu, 'recentConfirm'), false)) {
+      if (answer.kind === 'clear') {
+        if ((await confirm(menu, t(menu, 'recentConfirm'), false)) === true) {
           recents?.disable();
-          say(t(menu, 'recentCleared'));
+          menu.say(t(menu, 'recentCleared'));
         }
-        return typedCsvPath(menu, fallback);
-      }
-      const num = /^\d+$/.test(answer) ? Number(answer) : 0;
-      if (num >= 1 && num <= entries.length) {
-        const entry = entries[num - 1] as RecentEntry & { exists: boolean };
-        if (entry.exists) return entry.path;
-        say(t(menu, 'fileNotFound', { path: shown(entry.path) }));
+        trouble = undefined;
         continue;
       }
-      const path = normalizeDroppedPath(answer, host.homeDir, host.cwd) ?? fallback;
-      if (path === undefined) continue;
-      const problem = inputProblem(menu, path);
-      if (problem === undefined) return path;
-      say(problem);
+      if (answer.kind === 'recent') text = answer.path;
+      if (answer.kind === 'typed') text = normalizeDroppedPath(answer.text, homeDir, cwd);
+    } else {
+      menu.say(trouble === undefined ? t(menu, 'listIntro') : `${menu.ui.yellow(menu.ui.icons.warn)} ${trouble}`);
     }
-  }
-  say(t(menu, 'askCsvIntro'));
-  return typedCsvPath(menu, fallback);
-}
-
-/** `Columns: 1 name · 2 phone (type a number ...)`: untitled columns and titles that look like data show their number only. */
-function columnsLine(menu: MenuContext, titles: readonly string[]): string {
-  const list = titles.slice(0, SHOWN_COLUMNS).map((title, index) => `${index + 1} ${safeLabel(title)}`.trimEnd());
-  if (titles.length > SHOWN_COLUMNS) list.push(menu.ui.icons.ellipsis);
-  return `  ${t(menu, 'previewColumns', { list: list.join(' · ') })}`;
-}
-
-/**
- * Show what the chosen file will give the run - rows, usable numbers, unusable examples and the
- * countries found - from the same reader the check command uses (local, no network).
- */
-function showPreview(menu: MenuContext, path: string, parsed: ParsedInput, usable: number): void {
-  const { say, ui } = menu;
-  const column = parsed.hasHeader ? safeLabel(parsed.column) : parsed.column;
-  say(`${usable > 0 ? ui.icons.ok : ui.icons.warn} ${t(menu, 'previewTitle', { name: shown(basename(path)), column })}`);
-  const unusable = parsed.entries.filter((entry) => entry.phone === null);
-  say(`  ${t(menu, 'previewCounts', { rows: parsed.rows, usable, unusable: unusable.length })}`);
-  if (unusable.length > 0) {
-    const examples = unusable.slice(0, 2).map((entry) => shown(JSON.stringify(entry.input)));
-    say(`  ${t(menu, 'previewUnusable', { examples: examples.join(', ') })}`);
-  }
-  const countries = new Map<string, number>();
-  for (const entry of parsed.entries) {
-    if (entry.phone !== null && entry.phone.country !== '') countries.set(entry.phone.country, (countries.get(entry.phone.country) ?? 0) + 1);
-  }
-  if (countries.size > 0) {
-    const list = [...countries.entries()].sort((a, b) => b[1] - a[1]).map(([country, count]) => `${country} ${count}`).join(' · ');
-    say(`  ${t(menu, 'previewCountries', { list })}`);
+    if (text === undefined) {
+      const typed = await askText(menu, { question: t(menu, 'listAsk'), ...(fallback === undefined ? {} : { fallback }) });
+      if (typed === undefined) {
+        if (entries.length > 0) continue;
+        return undefined;
+      }
+      text = typed === fallback ? fallback : normalizeDroppedPath(typed, homeDir, cwd);
+    }
+    if (text === undefined) continue;
+    trouble = inputProblem(menu, text);
+    if (trouble === undefined) return text;
   }
 }
 
 /**
- * The question under a preview: Enter (or a yes word) keeps the file, a column number reads it again with that column, `b`
- * or a no word goes back to picking one. Without a usable number there is nothing to continue with, so Enter asks again.
+ * Let the user choose a phone list for something else than a check: the file, and its sheet and phone column where only a
+ * person can tell. `fallback`: the file offered to somebody who has no recent ones. `undefined`: back.
  */
-async function confirmCsv(menu: MenuContext, question: 'previewPrompt' | 'previewPromptNone' | 'previewPromptPick', columns: number): Promise<'use' | 'back' | { column: string }> {
+export async function pickList(menu: MenuContext, cfg: Config, fallback?: string): Promise<ChosenInput | undefined> {
+  let problem: string | undefined;
   for (;;) {
-    const answer = await askLine(menu, t(menu, question));
-    if (answer === undefined) return 'back';
-    if (/^\d+$/.test(answer) && Number(answer) >= 1 && Number(answer) <= columns) return { column: String(Number(answer)) };
-    const parsed = answer === '' ? true : parseYesNo(answer, menu.lang);
-    if (parsed === false) return 'back';
-    if (parsed === true && question === 'previewPrompt') return 'use';
-    if (parsed === undefined) menu.say(t(menu, 'confirmRetry'));
-  }
-}
-
-/** Preview `path` and settle its phone column with the user; `undefined` = pick another file. */
-async function previewCsv(menu: MenuContext, cfg: Config, path: string): Promise<ChosenInput | undefined> {
-  let column: string | undefined;
-  for (;;) {
-    let parsed: ParsedInput | undefined;
-    let titles: readonly string[];
-    let undecided = false;
-    try {
-      parsed = await readInput({ path, column }, cfg);
-      titles = parsed.titles;
-    } catch (error) {
-      undecided = error instanceof PhoneColumnError && error.choices.length > 0;
-      if (error instanceof PhoneColumnError && undecided) {
-        menu.say(`${menu.ui.icons.warn} ${t(menu, 'previewUndecided', { list: describeColumnNumbers(error.titles, error.choices) })}`);
-      } else menu.say(t(menu, 'commandError', { error: errorText(menu, error) }));
-      // Only the phone column can be put right by naming one; any other problem needs another file.
-      if (!(error instanceof PhoneColumnError)) return undefined;
-      titles = error.titles;
-    }
-    const usable = parsed === undefined ? 0 : parsed.entries.filter((entry) => entry.phone !== null).length;
-    if (parsed !== undefined) showPreview(menu, path, parsed, usable);
-    if (titles.length > 1) menu.say(columnsLine(menu, titles));
-    if (parsed?.someoneElse === true) menu.say(`${menu.ui.icons.warn} ${t(menu, 'csvSomeoneElse', { name: safeLabel(parsed.column) })}`);
-    const others = parsed === undefined ? '' : describeColumnNumbers(titles, parsed.otherPhoneColumns);
-    if (others !== '') menu.say(`${menu.ui.icons.warn} ${t(menu, 'previewOtherPhones', { list: others })}`);
-    const answer = await confirmCsv(menu, undecided ? 'previewPromptPick' : usable > 0 ? 'previewPrompt' : 'previewPromptNone', titles.length);
-    if (answer === 'back') return undefined;
-    if (answer === 'use') {
-      if (parsed !== undefined) return { path, parsed, ...(column === undefined ? {} : { column }) };
-      continue;
-    }
-    column = answer.column;
-  }
-}
-
-/** The file question plus the preview gate in one loop; `b` backtracks a file at a time. */
-export async function pickCsvAndPreview(menu: MenuContext, cfg: Config, fallback?: string): Promise<ChosenInput | undefined> {
-  for (;;) {
-    const path = await pickCsvPath(menu, cfg, fallback);
+    const path = await pickFile(menu, cfg, { fallback, problem });
     if (path === undefined) return undefined;
-    const chosen = await previewCsv(menu, cfg, path);
-    if (chosen !== undefined) return chosen;
+    const read = (start: InputChoice) => readSettled(menu, start, (choice) => readInput(choice, cfg), (parsed) => parsed);
+    let settled = await read({ path });
+    if ('choice' in settled && settled.choice.column === undefined && (settled.result.otherPhoneColumns.length > 0 || settled.result.someoneElse)) {
+      // There is no plan to look at here, where another column could be taken, so the guess is shown for a yes.
+      const { choice, result } = settled;
+      const confirmed = await pickPhoneColumn(menu, onSheet(choice, result.sheet), { reason: t(menu, 'columnConfirm'), input: result });
+      settled = confirmed === undefined ? {} : await read(confirmed);
+    }
+    if ('choice' in settled) return { ...settled.choice, parsed: settled.result };
+    problem = settled.problem;
   }
 }

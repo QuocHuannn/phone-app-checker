@@ -42,20 +42,6 @@ export const en = {
   answerYes: 'y, yes',
   answerNo: 'n, no',
 
-  // Asking for the CSV and the report.
-  askCsvIntro: 'Drag the CSV file from Finder into this window (or type its path), then press Enter.',
-  askCsvPrompt: ({ hint }: { hint: string }) => `CSV file (${hint}): `,
-  askCsvHintBack: 'b = back',
-  askCsvHintDefault: ({ path }: { path: string }) => `b = back · Enter = ${path}`,
-  askReportPrompt: ({ path }: { path: string }) => `Report file (Enter = ${path}; b = back): `,
-  reportExists: ({ path }: { path: string }) => `File ${path} already exists and is not an earlier report of this phone list. Overwrite it and lose its contents`,
-
-  // Choosing apps.
-  appsLoggedInHeader: 'Logged-in apps:',
-  appsChoosePrompt: 'Check which apps? (Enter = all, or numbers separated by commas; b = back): ',
-  appSelectionUnknown: ({ token }: { token: string }) =>
-    `Did not understand "${token}". Type numbers from the list above (for example 1,2) or press Enter to choose all.`,
-
   // Command results and configuration.
   commandError: ({ error }: { error: string }) => `Error: ${error}`,
   commandFailed: ({ code }: { code: number }) => `The command did not succeed (code ${code}). You are still in the menu.`,
@@ -362,7 +348,6 @@ export const en = {
   welcomeLogin: 'Press 2 to log in an app account.',
   welcomeGuide: 'Press 6 to read the guide and warnings first.',
 
-
   // 5 - run history.
   historyTitle: 'RUN HISTORY',
   historyRow: ({ when, csv, appCount, rows, report }: { when: string; csv: string; appCount: number; rows: number; report: string }) =>
@@ -384,11 +369,7 @@ export const en = {
   // v0.2.0: recent files, CSV preview, checklist, QR gate, accounts actions, guide pages.
   accountsWord: ({ count }: { count: number }) => (count === 1 ? '1 account' : `${count} accounts`),
   accountsNone: 'none',
-  pickCsvTitle: 'Choose the phone list (CSV)',
-  pickCsvDrag: 'Drag a CSV file from Finder into this window, or pick one you used before.',
-  pickCsvType: 'Type or paste a path',
-  pickCsvRecentHint: 'a number from the list, or b = back',
-  recentClear: 'clear the list and stop remembering files',
+  recentClear: 'Clear the list and stop remembering files',
   recentConfirm: 'Clear the recent files and stop remembering them?',
   recentCleared: 'Recent files cleared; remembering is now off.',
   recentMissing: 'missing',
@@ -396,12 +377,6 @@ export const en = {
   recentWhenMinutes: ({ count }: { count: number }) => `${count} min ago`,
   recentWhenHours: ({ count }: { count: number }) => `${count} h ago`,
   recentWhenYesterday: 'yesterday',
-  previewTitle: ({ name, column }: { name: string; column: string }) => `${name} · phone column "${column}"`,
-  previewCounts: ({ rows, usable, unusable }: { rows: number; usable: number; unusable: number }) =>
-    `${rows} rows · ${usable} usable numbers · ${unusable} unusable`,
-  previewUnusable: ({ examples }: { examples: string }) => `Unusable, for example: ${examples} (kept in the report)`,
-  previewCountries: ({ list }: { list: string }) => `Countries: ${list}`,
-  previewPrompt: 'Use this file? (Enter = continue, b = pick another): ',
   appsTitle: 'Which apps?',
   appsPickNone: 'Tick at least one app with the space bar.',
   accountsTitle: 'Accounts',
@@ -568,12 +543,7 @@ export const en = {
   homeRestingCount: ({ count }: { count: number }) => `${count} resting`,
   homeDisabledCount: ({ count }: { count: number }) => `${count} disabled`,
   homeConfigProblem: ({ reason }: { reason: string }) => `The configuration file cannot be used, so checks and logins will not work: ${reason}`,
-  previewColumns: ({ list }: { list: string }) => `Columns: ${list} (type a number to use another one)`,
-  previewPromptNone: 'No usable phone number in this column. Type the number of another column, or b = pick another file: ',
   appsOff: 'turned off in the config',
-  appsChoosePromptOn: ({ apps }: { apps: string }) => `Check which apps? (Enter = ${apps}, or numbers separated by commas; b = back): `,
-  appsChooseNumbers: 'Check which apps? (numbers separated by commas; b = back): ',
-  reportPickAnother: 'Nothing was changed. Choose another name for the report.',
   reportFolderMissing: ({ path }: { path: string }) => `The folder ${path} does not exist. Create it`,
   reportFolderFailed: ({ path }: { path: string }) => `The folder ${path} could not be created. Choose another place for the report.`,
   reportFolderReadOnly: ({ path }: { path: string }) => `The folder ${path} does not allow new files. Choose another place for the report.`,
@@ -595,17 +565,10 @@ export const en = {
     `${app} account "${account}" is disabled: ${reason}. Clearing the flag here does not unlock it: check the app on the phone, then log in again.`,
   resetLoginInstead: 'Log in again now?',
   resetConfirm: 'Use this account again right away anyway?',
-  previewOtherPhones: ({ list }: { list: string }) =>
-    `This file has other phone columns: ${list}. Make sure this is the column of the people who agreed; type a number to switch.`,
   cliOtherPhones: ({ list }: { list: string }) =>
     `this file has other phone columns: ${list}; make sure this is the right one, or switch with --column <number>`,
-  reportDiffers: ({ path }: { path: string }) =>
-    `File ${path} is a report with other numbers, or made from another file or phone column. Overwrite it`,
   csvSomeoneElse: ({ name }: { name: string }) =>
     `The column "${name}" looks like somebody else's number, not the customer's. Continue only if these people agreed to be checked.`,
-  previewUndecided: ({ list }: { list: string }) =>
-    `Cannot tell which column holds the numbers of the people to check: ${list}. One is titled as somebody else's number, another holds phone numbers too.`,
-  previewPromptPick: 'Type the number of the column to check, or b = pick another file: ',
 
   // #region home
 
@@ -626,6 +589,127 @@ export const en = {
   planNothingToAsk: 'nothing to ask',
   planNote:
     '"saved": recent answers that are used again. "not asked": numbers this app is not checked for. "earliest finish": when the check waits through rests and daily limits and nothing goes wrong. "days": when it stops at the daily limit instead and is continued every day.',
+
+  // Choosing the list, its sheet and its columns.
+  listTitle: 'Choose your phone list',
+  listDrop: 'Drop an Excel (.xlsx) or CSV file on this window, or pick one you used before.',
+  listIntro: 'Drop an Excel (.xlsx) or CSV file on this window, or type where it is. Then press Enter.',
+  listAsk: 'Phone list',
+  listType: 'Type or paste where the file is',
+  listReading: 'Reading the file...',
+  sheetTitle: 'Which sheet has the list?',
+  sheetSeveral: 'More than one sheet of this file has phone numbers.',
+  sheetOnlyHidden: 'Only a hidden sheet of this file has phone numbers. Choose it only if that is the list you mean.',
+  sheetGone: 'The sheet used last time is not in this file any more.',
+  sheetSingle: 'This file has only one sheet.',
+  sheetColName: 'sheet name',
+  sheetColNumbers: 'phone numbers',
+  sheetPickColumn: 'several columns',
+  sheetIsHidden: 'hidden sheet',
+  columnTitle: 'Which column has the numbers to look up?',
+  columnColName: 'column',
+  columnColPhones: 'valid numbers',
+  columnColSamples: 'examples',
+  columnUndecided: 'Several columns have phone numbers, and one of them is titled as somebody else\'s. Choose the column of the people who agreed.',
+  columnNotFound: 'No column looks like phone numbers. Choose the right one, or go back and take another file.',
+  columnEmpty: ({ name }: { name: string }) => `${name} has no valid phone number. Choose another column, or go back and take another file.`,
+  columnMoved: ({ title }: { title: string }) => `The column "${title}" is not where it was last time. Choose it again.`,
+  columnConfirm: 'More than one column may hold phone numbers. Check that this is the right one.',
+  columnOther: 'This looks like the number of somebody else (family, staff, a referrer), not of the customer.',
+  columnIsConsent: 'Now used as the consent column.',
+  columnIsPhone: 'Now used as the phone column.',
+  columnCounted: ({ rows }: { rows: number }) => `Counted in the first ${rows} rows.`,
+
+  // Who agreed.
+  agreeTitle: 'Which column says who agreed?',
+  agreeHow: 'Only people with a clear yes in it (yes, x, ok or a date) are looked up. Empty cells and other answers are left out.',
+  agreeAgain: 'The sheet or the columns are different now, so choose the consent column again.',
+  agreeColYes: 'agreed',
+  agreeNone: 'No column',
+  agreeNoneMeans: 'everybody in the list is looked up',
+  unclearTitle: 'Which of these answers mean yes?',
+  unclearHow: 'Tick what means yes. Whatever you do not tick is not looked up. This is for this check only.',
+  unclearColAnswer: 'written in the file',
+  unclearColRows: 'rows',
+  unclearMore: ({ count }: { count: number }) => `${count} other answers do not fit here. Maybe this column is not about consent.`,
+  unclearNone: 'Tick an answer, or press Esc to change nothing.',
+  unclearKeep: 'Esc or b changes nothing',
+
+  // The plan of a check.
+  planTitle: 'What this check will do',
+  planTitleJob: 'Continue the unfinished check',
+  planLabelList: 'List',
+  planLabelColumn: 'Phone',
+  planLabelAgree: 'Consent',
+  planLabelRows: 'Numbers',
+  planLabelResult: 'Result',
+  planAgreeNone: 'not used, everybody in the list is looked up',
+  planAgreeLeftOut: ({ title, count }: { title: string; count: number }) => `${title}, ${count} ${count === 1 ? 'row' : 'rows'} not looked up`,
+  planCounts: ({ rows, check, duplicate, invalid }: { rows: number; check: number; duplicate: number; invalid: number }) =>
+    `${rows} ${rows === 1 ? 'row' : 'rows'}: ${check} different ${check === 1 ? 'number' : 'numbers'}, ${duplicate} repeated, ${invalid} wrong`,
+  planCountsAgree: ({ rows, check, duplicate, invalid, noConsent }: { rows: number; check: number; duplicate: number; invalid: number; noConsent: number }) =>
+    `${rows} ${rows === 1 ? 'row' : 'rows'}: ${check} different ${check === 1 ? 'number' : 'numbers'}, ${duplicate} repeated, ${invalid} wrong, ${noConsent} without consent`,
+  planWithCsv: ({ name }: { name: string }) => `${name} (and .csv)`,
+  planResultUpdate: 'updates the last result',
+  planResultTaken: 'a file with this name exists',
+  planResultReplace: 'replaces the file that is there',
+  planColPerDay: 'most a day',
+  planNotChosen: 'not chosen',
+  planAccountDead: 'account cannot be used',
+  planLate: ({ app, count, left }: { app: string; count: number; left: number }) =>
+    `Today ${app} can only be asked about ${count}, the other ${left} on later days.`,
+  planLateNow: ({ app }: { app: string }) => `${app} cannot be asked now: its account rests or is at today's limit.`,
+  planDone: ({ clock }: { clock: string }) => `If nothing goes wrong, it is done at about ${clock}.`,
+  planDoneSlowest: ({ clock, app }: { clock: string; app: string }) => `If nothing goes wrong, it is done at about ${clock}. Slowest is ${app}.`,
+  planEndUnknown: 'How long this takes cannot be said.',
+  planAllKnown: 'Every number already has a recent answer, so no app is asked again.',
+  planForeign: ({ app, count }: { app: string; count: number }) => `${app} is not asked about ${count} foreign ${count === 1 ? 'number' : 'numbers'}.`,
+  planOnlyAgreed: 'Only look up people who agreed to it.',
+  planSomeoneElse: ({ title }: { title: string }) => `${title} looks like somebody else's number. Did these people agree?`,
+  planOtherPhones: ({ list }: { list: string }) => `Other phone columns: ${list}. Is this the right one?`,
+  planManyWrong: 'More than half of the rows have no valid number. Right column?',
+  planAgreeOffer: ({ title }: { title: string }) => `column ${title} is not used, everybody is looked up`,
+  planUnclear: ({ count, list }: { count: number; list: string }) => `${count} ${count === 1 ? 'row is' : 'rows are'} unclear, so not looked up: ${list}.`,
+  planResultOpen: 'The result file is open in another program. Close it there.',
+  planAppOff: 'turned off in Settings',
+  planTooBig: 'The list is too large for one Excel sheet, so the result is saved as .csv.',
+  planJobSince: ({ time }: { time: string }) => `Started ${time}. Finished numbers are not asked again.`,
+  planJobCut: ({ time }: { time: string }) => `Started ${time}, then cut off. The answers so far are kept.`,
+  planJobChanged: ({ before, rows }: { before: number; rows: number }) => `The list has changed: ${before} rows then, ${rows} now.`,
+  planJobGone: ({ name }: { name: string }) => `${name} is not where it was. Choose the file again; answers you already have are used again.`,
+  planStart: 'Start',
+  planStartToday: 'Start, and stop at today\'s limit',
+  planStartWait: 'Start, and wait until all is done (computer stays on and plugged in)',
+  planStartWrite: 'Write the result file from the answers there are',
+  planPickApps: 'Choose apps',
+  planPickColumn: 'Change the phone column',
+  planPickAgree: 'Choose the consent column',
+  planPickUnclear: 'Go through the unclear answers',
+  planPickSheet: 'Change the sheet',
+  planPickPlace: 'Change where the result is saved',
+  planPickMore: 'Change the apps, columns or where the result is saved',
+  planPickTitle: 'What do you want to change?',
+  planLogin: 'Log in an account',
+  planOffNoApp: 'no app is chosen',
+  planOffNobody: 'nobody has a clear yes',
+  planOffPlace: 'the result cannot be saved there',
+  planOffResting: 'the accounts rest or have used up today\'s limit',
+  planOffNoAccount: 'no account can be used',
+  planTickOff: 'Turned off in Settings. A tick here is for this check only.',
+
+  // Where the result goes.
+  placeTitle: 'Where to save the result?',
+  placeAsk: 'Save the result as',
+  placeEdited: ({ name }: { name: string }) => `${name} is the last result, but somebody changed and saved it since. It may have notes in it.`,
+  placeForeign: ({ name }: { name: string }) => `There is already a file ${name}, and it is not a result of this program.`,
+  placeOtherList: ({ name }: { name: string }) => `${name} is the result of another list, or has numbers that are not in this one.`,
+  placeOpen: ({ name }: { name: string }) => `${name} is open in another program, for example Excel. It cannot be written until you close it there.`,
+  placeFree: ({ name }: { name: string }) => `Save as ${name} and keep the old file`,
+  placeClosed: 'I have closed it, go on',
+  placeReplace: 'Replace the old file',
+  placeReplaceAsk: ({ name }: { name: string }) => `Replace ${name}? What is in it now will be lost.`,
+  placeNoFolder: ({ path }: { path: string }) => `The folder ${path} is not there. Choose another place for the result.`,
+  placeOther: 'Choose another name or folder',
 
   // #endregion plan
 

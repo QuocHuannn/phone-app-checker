@@ -1,89 +1,233 @@
+import { basename, dirname, extname } from 'node:path';
 import type { Config } from '../config.ts';
-import { canSelect } from '../select.ts';
+import { formatConsentYes } from '../consent.ts';
+import { translator } from '../i18n/index.ts';
+import { isWorkbookPath } from '../report.ts';
 import type { App } from '../types.ts';
 import { closeRun } from './closing.ts';
-import { configOrReport, recentsFor, shown, t, type MenuContext } from './context.ts';
-import { loggedInApps } from './data.ts';
-import { pickCsvAndPreview } from './input.ts';
-import { back, go, replace, type Nav } from './nav.ts';
-import { askReportPath } from './output.ts';
-import { askLine, confirm } from './prompts.ts';
+import { onSheet, pickConsentColumn, pickPhoneColumn, pickSheet, pickUnclear, reading, readSettled, type UnclearAnswer } from './columns.ts';
+import { configOrReport, errorText, recentsFor, shown, t, type MenuContext } from './context.ts';
+import { loggedInApps, type CheckPlan, type InputChoice, type Job } from './data.ts';
+import { inputProblem, pickFile, shownFolder, type ChosenInput } from './input.ts';
+import { back, go, replace, type Nav, type ScreenParams } from './nav.ts';
+import { choosePlace, confirmPlace, placeProblem, type Place } from './output.ts';
+import { appsPanel, morePanel, planPanel, type PlanAction, type PlanView } from './plan.ts';
+import { confirm } from './prompts.ts';
 import { runCheck } from './run.ts';
-import { pickMany } from './widgets.ts';
+import { pickMany, showPanel } from './widgets.ts';
 
-/**
- * Pick apps by number or name ("1,3", "telegram zalo") out of `available`; Enter = `preselected`.
- * Returns an error message for input that names nothing usable.
- */
-function parseAppSelection(menu: MenuContext, answer: string, available: readonly App[], preselected: readonly App[]): App[] | string {
-  const tokens = answer.split(/[\s,;]+/).filter((token) => token !== '');
-  if (tokens.length === 0) return [...preselected];
-  const picked = new Set<App>();
-  for (const token of tokens) {
-    const name = token.toLowerCase();
-    const app = /^\d+$/.test(token) ? available[Number(token) - 1] : available.find((candidate) => candidate === name);
-    if (app === undefined) return t(menu, 'appSelectionUnknown', { token: shown(token) });
-    picked.add(app);
-  }
-  return available.filter((app) => picked.has(app));
+/** What the user has decided about a check so far. */
+interface Draft {
+  choice: InputChoice;
+  /** Absent: the apps that are turned on in the settings. */
+  ticked?: readonly App[] | undefined;
+  /** Where the user wants the result; absent: the usual place. */
+  place?: { out: string; force: boolean } | undefined;
+  /** Goes on with this job, as long as nothing of its list is chosen anew. */
+  job?: Job | undefined;
+  /** Unclear answers that count as a yes. */
+  accepted: readonly UnclearAnswer[];
+  /** Why the consent column has to be chosen again: one the user had chosen is never dropped without a word. */
+  askConsent?: string | undefined;
+  /** Go through the unclear answers of the consent column that was just chosen. */
+  askUnclear?: boolean | undefined;
+  notice?: string | undefined;
 }
 
+/** What a plan is made for: the apps with an account, and those of them that are turned off. */
+interface Apps {
+  available: readonly App[];
+  off: ReadonlySet<App>;
+}
+
+/** The list read another way: a new check, whose consent column is asked for again when it got lost on the way. */
+function reread(menu: MenuContext, draft: Draft, choice: InputChoice): Draft {
+  const isConsentLost = draft.choice.consentColumn !== undefined && choice.consentColumn === undefined;
+  return { ...draft, choice, job: undefined, notice: undefined, ...(isConsentLost ? { accepted: [], askConsent: t(menu, 'agreeAgain') } : {}) };
+}
+
+const withAccepted = (draft: Draft, accepted: readonly UnclearAnswer[]): Draft => ({
+  ...draft,
+  accepted,
+  askUnclear: false,
+  choice: { ...draft.choice, consentYes: accepted.length === 0 ? undefined : formatConsentYes(accepted.map(({ text }) => text)) },
+});
+
 /**
- * Which logged-in apps the check uses. A checklist on a rich terminal (space ticks, Enter runs),
- * the numbered prompt elsewhere; `b` goes back. `undefined` when the user backs out. Apps turned off in the config are
- * offered but never preselected: pressing Enter must not contact them.
+ * The questions a plan raises that must be settled before it is shown: a column that moved, a consent column to choose
+ * again, its unclear answers. The next draft, `undefined` when nothing is open, or `back`.
  */
-async function chooseApps(menu: MenuContext, cfg: Config, logged: Map<App, string[]>): Promise<App[] | undefined> {
-  const available = [...logged.keys()];
-  if (available.length === 1) return [...available];
-  const enabled = available.filter((app) => cfg.apps[app].enabled);
-  const names = (app: App): string => (logged.get(app) ?? []).map(shown).join(', ');
-  const off = (app: App): string => (cfg.apps[app].enabled ? '' : ` · ${t(menu, 'appsOff')}`);
-  if (canSelect(menu.host.io, menu.ui)) {
-    const rows = available.map((app) => ({ value: app, cells: [app, `${names(app)}${off(app)}`] }));
-    return pickMany(menu, () => ({ title: t(menu, 'appsTitle'), rows }), { ticked: enabled, required: t(menu, 'appsPickNone') });
+async function settleQuestions(menu: MenuContext, draft: Draft, plan: CheckPlan): Promise<Draft | 'back' | undefined> {
+  const { choice, job } = draft;
+  const { input, movedColumn, target, workbookProblem } = plan;
+  if (movedColumn === 'phone') {
+    const { consentColumn: _column, ...rest } = choice;
+    const next = await pickPhoneColumn(menu, rest, { reason: t(menu, 'columnMoved', { title: job?.source.columnTitle ?? '' }) });
+    return next === undefined ? 'back' : reread(menu, draft, next);
   }
-  menu.say(t(menu, 'appsLoggedInHeader'));
-  available.forEach((app, index) => {
-    menu.say(`  ${index + 1}. ${app} (${names(app)})${off(app)}`);
-  });
-  const question =
-    enabled.length === available.length
-      ? t(menu, 'appsChoosePrompt')
-      : enabled.length === 0
-        ? t(menu, 'appsChooseNumbers')
-        : t(menu, 'appsChoosePromptOn', { apps: enabled.join(', ') });
+  const askConsent = movedColumn === 'consent' ? t(menu, 'columnMoved', { title: job?.source.consentTitle ?? '' }) : draft.askConsent;
+  if (askConsent !== undefined) {
+    const next = await pickConsentColumn(menu, choice, input, askConsent);
+    return next === undefined ? 'back' : { ...draft, choice: next, job: undefined, accepted: [], askConsent: undefined, askUnclear: true };
+  }
+  if (draft.askUnclear === true && input.consent !== undefined && input.consent.unclear.length > 0) {
+    return withAccepted(draft, (await pickUnclear(menu, input.consent, draft.accepted)) ?? draft.accepted);
+  }
+  if (workbookProblem !== undefined && isWorkbookPath(target.path)) {
+    return { ...draft, place: { out: `${target.path.slice(0, -extname(target.path).length)}.csv`, force: false } };
+  }
+  return undefined;
+}
+
+/** The changes a choice below the plan leads to; the same draft when the user thinks better of it. */
+async function change(menu: MenuContext, action: PlanAction, draft: Draft, plan: CheckPlan): Promise<Draft> {
+  const { choice, accepted } = draft;
+  const { input } = plan;
+  if (action === 'column') {
+    const next = await pickPhoneColumn(menu, onSheet(choice, input.sheet), { input });
+    return next === undefined ? draft : reread(menu, draft, next);
+  }
+  if (action === 'consent') {
+    const next = await pickConsentColumn(menu, choice, input);
+    return next === undefined ? draft : { ...draft, choice: next, job: undefined, accepted: [], askUnclear: true };
+  }
+  if (action === 'unclear' && input.consent !== undefined) {
+    const next = await pickUnclear(menu, input.consent, accepted);
+    return next === undefined ? draft : withAccepted(draft, next);
+  }
+  // The sheet.
+  let sheets;
+  try {
+    sheets = await reading(menu, () => menu.data.sheets(choice.path));
+  } catch (error) {
+    return { ...draft, notice: errorText(menu, error) };
+  }
+  if (sheets.length < 2) return { ...draft, notice: t(menu, 'sheetSingle') };
+  const next = await pickSheet(menu, choice.path, sheets, input.sheet === undefined ? {} : { current: input.sheet.index });
+  return next === undefined || next.sheet === input.sheet?.name ? draft : reread(menu, draft, next);
+}
+
+/** Widest a folder is shown in the plan. */
+const FOLDER_MAX = 40;
+
+function viewOf(menu: MenuContext, draft: Draft, plan: CheckPlan, { available, off }: Apps): PlanView {
+  const { path } = plan.target;
+  const usable = plan.apps.filter(({ accounts }) => accounts > 0).map(({ app }) => app);
+  const folder = dirname(path);
+  return {
+    plan,
+    ticked: (draft.ticked ?? available.filter((app) => !off.has(app))).filter((app) => usable.includes(app)),
+    off,
+    listName: shown(basename(draft.choice.path)),
+    resultName: folder === dirname(draft.choice.path) ? shown(basename(path)) : `${shownFolder(menu, folder, FOLDER_MAX)}/${shown(basename(path))}`,
+    force: draft.place?.force === true,
+    placeProblem: plan.target.state === 'blocked' ? placeProblem(menu, plan.target) : undefined,
+    job: draft.job,
+    notice: draft.notice,
+  };
+}
+
+async function start(menu: MenuContext, cfg: Config, draft: Draft, { target, force }: Place, apps: readonly App[], wait: boolean): Promise<Nav> {
+  const { choice, job } = draft;
+  menu.lastCsv = choice.path;
+  recentsFor(menu, cfg)?.add(choice.path);
+  menu.say(t(menu, 'checkStarting', { apps: apps.join(', ') }));
+  // With other apps it is another job: under the old name, what is left to do on the old ones would be forgotten.
+  const isSameJob = job !== undefined && job.apps.length === apps.length && job.apps.every((app) => apps.includes(app));
+  const result = await runCheck(menu, { input: choice, apps, out: target.path, force, wait, ...(isSameJob ? { resume: job.id } : {}) });
+  await closeRun(menu, target.path, result, true);
+  return back;
+}
+
+/** The plan of one list until it is started; `problem`: the list cannot be used, and why unless the user went back. */
+async function planList(menu: MenuContext, cfg: Config, apps: Apps, first: Draft): Promise<Nav | { problem?: string }> {
+  const tr = translator(menu.lang);
+  let draft = first;
   for (;;) {
-    const answer = await askLine(menu, question);
-    if (answer === undefined) return undefined;
-    const picked = parseAppSelection(menu, answer, available, enabled);
-    if (typeof picked === 'string') menu.say(picked);
-    else if (picked.length > 0) return picked;
+    const { job, place } = draft;
+    const settled = await readSettled(
+      menu,
+      draft.choice,
+      (choice) => menu.data.plan({ ...choice, apps: apps.available, out: place?.out ?? job?.report, job: choice === draft.choice ? job : undefined }),
+      (plan) => plan.input,
+    );
+    if (!('choice' in settled)) return settled;
+    if (settled.choice !== draft.choice) {
+      // When the list of a job needs another phone column, its columns have moved: the place of the consent column is no longer known.
+      const { consentColumn, ...rest } = settled.choice;
+      draft = reread(menu, draft, job === undefined ? settled.choice : rest);
+      continue;
+    }
+    let plan = settled.result;
+    const next = await settleQuestions(menu, draft, plan);
+    if (next === 'back') return {};
+    if (next !== undefined) {
+      draft = next;
+      continue;
+    }
+
+    // Until something about the list changes, the plan holds: other apps and another place need no new reading.
+    const { choice } = draft;
+    while (draft.choice === choice) {
+      const input: ChosenInput = { ...choice, parsed: plan.input };
+      const view = viewOf(menu, draft, plan, apps);
+      let action = (await showPanel(menu, planPanel(view, menu.ui, tr)))?.value;
+      draft = { ...draft, notice: undefined };
+      if (action === undefined) return {};
+      if (action === 'more') {
+        action = (await showPanel(menu, morePanel(view, menu.ui, tr)))?.value;
+        if (action === undefined) continue;
+      }
+      if (action === 'start' || action === 'wait') {
+        const agreed = view.force ? { target: plan.target, force: true } : await confirmPlace(menu, input, plan.target);
+        if (agreed !== undefined) return start(menu, cfg, draft, agreed, view.ticked, action === 'wait');
+      } else if (action === 'login') {
+        return replace(go('login', { then: { to: 'check', params: draft.job === undefined ? { list: choice.path } : { job: draft.job } } }));
+      } else if (action === 'apps') {
+        const ticked = await pickMany(menu, (now) => appsPanel(view, now, menu.ui, tr), { ticked: view.ticked, required: tr('appsPickNone') });
+        if (ticked !== undefined) draft = { ...draft, ticked };
+      } else if (action === 'place') {
+        const chosen = await choosePlace(menu, input, plan.target.path);
+        if (chosen !== undefined) {
+          plan = { ...plan, target: chosen.target };
+          draft = { ...draft, place: { out: chosen.target.path, force: chosen.force } };
+        }
+      } else draft = await change(menu, action, draft, plan);
+    }
   }
 }
 
-/** "1 Check a CSV file": the list, the apps and the report, then the run. Without an account it leads to a login that comes back here. */
-export async function checkScreen(menu: MenuContext): Promise<Nav> {
-  const { say } = menu;
+/**
+ * "Check a list": the file, then one plan to look at and change, then the run. Opened with a job it starts at the plan with
+ * what was chosen then. Without an account it leads to a login that comes back here.
+ */
+export async function checkScreen(menu: MenuContext, params: ScreenParams['check']): Promise<Nav> {
   const cfg = configOrReport(menu);
   if (cfg === undefined) return back;
-  const logged = loggedInApps(cfg);
-  if (logged.size === 0) {
-    say(t(menu, 'checkNoAccounts'));
+  const available = [...loggedInApps(cfg).keys()];
+  if (available.length === 0) {
+    menu.say(t(menu, 'checkNoAccounts'));
     // In place of this screen: whoever gives up the login wants the main menu, not the same question again.
-    return (await confirm(menu, t(menu, 'checkLoginNow'), true)) ? replace(go('login', { then: go('check') })) : back;
+    return (await confirm(menu, t(menu, 'checkLoginNow'), true)) ? replace(go('login', { then: { to: 'check', params } })) : back;
   }
-  const input = await pickCsvAndPreview(menu, cfg);
-  if (input === undefined) return back;
-  const apps = await chooseApps(menu, cfg, logged);
-  if (apps === undefined) return back;
-  const target = await askReportPath(menu, cfg, input);
-  if (target === undefined) return back;
-  menu.lastCsv = input.path;
-  recentsFor(menu, cfg)?.add(input.path);
-
-  say(t(menu, 'checkStarting', { apps: apps.join(', ') }));
-  const result = await runCheck(menu, { input, apps, ...target, wait: false });
-  await closeRun(menu, target.out, result, true);
-  return back;
+  const apps: Apps = { available, off: new Set(available.filter((app) => !cfg.apps[app].enabled)) };
+  const { job, list } = params ?? {};
+  const given = job?.input ?? (list === undefined ? undefined : { path: list });
+  let problem: string | undefined;
+  if (given !== undefined) {
+    problem = job?.file === 'missing' ? t(menu, 'planJobGone', { name: shown(basename(given.path)) }) : inputProblem(menu, given.path);
+    if (problem === undefined) {
+      const ended = await planList(menu, cfg, apps, { choice: given, job, ticked: job?.apps, accepted: [] });
+      if ('to' in ended) return ended;
+      if (ended.problem === undefined) return back;
+      problem = ended.problem;
+    }
+  }
+  for (;;) {
+    const path = await pickFile(menu, cfg, { problem });
+    if (path === undefined) return back;
+    const ended = await planList(menu, cfg, apps, { choice: { path }, accepted: [] });
+    if ('to' in ended) return ended;
+    problem = ended.problem;
+  }
 }

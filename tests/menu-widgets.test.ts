@@ -237,6 +237,15 @@ describe('showPanel on a terminal', () => {
     expect(await picked).toEqual({ value: 'open' });
   });
 
+  it('Space chooses like Enter where nothing is ticked', async () => {
+    const { menu, tty } = richMenu();
+    const pending = showPanel(menu, { title: 'T', rows: [{ value: 'a', cells: ['a'], off: 'gone' }, { value: 'b', cells: ['b'] }] }, { focus: 'a' });
+    await tty.send(' ');
+    await tty.send(DOWN);
+    await tty.send(' ');
+    expect(await pending).toEqual({ value: 'b' });
+  });
+
   it('a choice that is off says why and cannot be chosen, by Enter or by its key', async () => {
     const { menu, tty, grid } = richMenu();
     const pending = showPanel(menu, { title: 'T', actions: [{ value: 'x', label: 'Start', key: '1', off: 'no usable number' }, { value: 'y', label: 'Column', key: '2' }] });

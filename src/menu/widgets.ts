@@ -465,7 +465,8 @@ function runPanel<V, R>(
             view.focus = choices.indexOf(byKey);
             return act.tick === undefined ? act.enter(byKey) : act.tick(byKey);
           }
-          if (at !== undefined && char === ' ') return act.tick?.(at);
+          // Without ticks the space bar does what Enter does, as on a button.
+          if (at !== undefined && char === ' ') return (act.tick ?? act.enter)(at);
           const rowKey = at?.keys.find((candidate) => candidate.key.toLowerCase() === char);
           if (at !== undefined && rowKey !== undefined) return act.key?.(rowKey.key, at);
           return char === 'b' || char === 'q' ? { result: undefined } : undefined;

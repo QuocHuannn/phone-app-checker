@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { closeSync, constants, linkSync, mkdirSync, openSync, readFileSync, unlinkSync, writeSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { UserError } from './user-error.ts';
 
 export const LOCK_FILE = 'check.lock';
 /** Serialises stale-lock recovery; present only for the instant a recovery is in progress. */
@@ -231,10 +232,7 @@ export function acquireRunLock(dataDir: string, options: LockOptions = {}): RunL
     const owner = readLockPid(path);
     if (owner === undefined) continue; // vanished between EEXIST and read: retry at once
     if (owner > 0 && isAlive(owner)) {
-      throw new Error(
-        `Another check or login is already running (pid ${owner}, lock ${path}). Wait for it to finish; ` +
-          `if nothing is running, delete ${path} (the pid may have been reused after a crash or power cut).`,
-      );
+      throw new UserError('lockBusy', [{ pid: owner, path }]);
     }
     if (!reclaimStale(path, owner, isAlive, pid, hooks)) sleep(RETRY_DELAY_MS);
   }

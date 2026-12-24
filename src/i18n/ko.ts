@@ -280,18 +280,17 @@ export const ko = {
   reportIntro: '저장된 결과로 보고서를 다시 만듭니다 (새로 확인하지 않습니다).',
 
   settingsTitle: '설정',
-  settingsTheme: ({ mode }) => `테마: ${mode}`,
-  settingsThemeSaved: '테마가 설정 파일에 저장되었습니다.',
-  settingsSaveFailed: ({ reason }) => `설정을 저장하지 못했습니다 (${reason}). 이번 실행에만 적용됩니다.`,
-  settingsLanguage: ({ language }) => `언어: ${language}`,
-  settingsLanguageChoose: '언어 선택',
+  settingsTheme: '테마',
+  settingsThemeSaved: '테마를 저장했습니다.',
+  settingsSaveFailed: ({ reason }) => `저장하지 못해 아무것도 바뀌지 않았습니다. 이유: ${reason}`,
+  settingsLanguage: '언어',
+  settingsLanguageChoose: '이 줄을 선택하면 다른 언어로 바꿀 수 있습니다.',
   settingsRecents: '최근 파일 기억',
   settingsRecentsOn: '켜짐',
   settingsRecentsOff: '꺼짐',
-  settingsRecentsClear: 'Enter = 목록을 지우고 파일 기억 중지',
+  settingsRecentsClear: '이 줄을 선택하면 목록을 지우고 파일을 더 이상 기억하지 않습니다.',
   settingsDataDir: ({ path }) => `데이터 폴더: ${path}`,
   settingsConfigFile: ({ path }) => `설정 파일: ${path}`,
-  settingsPrompt: ({ max }) => `변경할 설정 (1-${max}, Enter = 돌아가기): `,
 
   welcomeTitle: '환영합니다',
   welcomeBody: 'Phone App Checker에 오신 것을 환영합니다. 아직 로그인된 계정이 없습니다. 확인하려면 계정이 하나 이상 필요합니다.',
@@ -493,7 +492,7 @@ export const ko = {
   runResumeHint: '같은 명령을 다시 실행하면 계속됩니다 (완료된 번호는 반복되지 않습니다).',
   runResumeAt: ({ time }) =>
     `다음 재개: ${time}. 그때 같은 명령을 다시 실행하세요 (완료된 번호는 반복되지 않습니다).`,
-  themeAuto: '자동 (터미널 감지)',
+  themeAuto: '자동 (창 색상에 맞춤)',
   themeDark: '다크',
   themeLight: '라이트',
   themeHighContrast: '고대비',
@@ -649,6 +648,31 @@ export const ko = {
 
   // #region settings
   settingsCapInvalid: '일일 한도는 1 이상의 정수여야 합니다.',
+  settingsApps: '앱과 일일 한도',
+  settingsAppsNone: '켜진 앱이 없음',
+  settingsAppsChoose: '확인에 사용할 앱과 계정마다 하루에 조회할 수 있는 사람 수입니다.',
+  settingsThemeNext: ({ mode }) => `이 줄을 선택하면 다음으로 바뀝니다: ${mode}`,
+  settingsSessionOnly: '프로그램을 닫을 때까지만 적용됩니다. 이 사본에는 선택을 저장할 곳이 없습니다.',
+  settingsRecentsStart: '이 줄을 선택하면 지금부터 사용하는 파일을 기억합니다.',
+  settingsRecentsStarted: '지금부터 사용하는 파일을 기억합니다.',
+  settingsAppsIntro: '한도는 계정마다 하루에 조회할 수 있는 사람 수입니다. 변경 사항은 다음 확인부터 적용됩니다.',
+  settingsLimitRisk: '한도가 높을수록 앱이 계정을 제한하거나 차단할 가능성이 커집니다.',
+  settingsColUse: '사용',
+  settingsColLimit: '일일 한도',
+  settingsColStandard: '권장',
+  settingsColAccounts: '계정 수',
+  settingsUseOn: '켜짐',
+  settingsUseOff: '꺼짐',
+  settingsToggle: '켜기/끄기',
+  settingsEditLimit: '한도 변경',
+  settingsLimitAbove: ({ app, standard }) => `권장 한도 하루 ${standard}명을 넘었습니다. ${app}에서 계정을 제한하거나 차단할 수 있습니다.`,
+  settingsNoAccount: ({ app }) => `로그인된 ${app} 계정이 없어 아직 이 앱을 사용할 수 없습니다.`,
+  settingsLimitField: ({ app, standard }) => `${app} 계정별 일일 한도, 권장 ${standard}`,
+  settingsLimitRaise: ({ app, limit, standard }) => `하루 ${limit}명은 권장 한도 ${standard}명보다 많습니다. ${app}에서 계정을 제한하거나 영구 차단할 수 있습니다.`,
+  settingsLimitRaiseAsk: '그래도 이 높은 한도를 사용할까요?',
+  settingsNowOn: ({ app }) => `저장됨: ${app} 켜짐.`,
+  settingsNowOff: ({ app }) => `저장됨: ${app} 꺼짐.`,
+  settingsNowLimit: ({ app, limit }) => `저장됨: ${app} 계정마다 하루 최대 ${limit}명을 조회합니다.`,
   // #endregion settings
 
   // #region privacy
@@ -683,6 +707,47 @@ export const ko = {
   privPurgeAsk: '모두 완전히 삭제할까요?',
   privNotDeleted: ({ path }) => `삭제하지 못했습니다. 직접 삭제하세요: ${path}`,
   privForgottenFiles: '해당 실행의 목록과 보고서는 사용자의 파일이므로 그대로 있습니다:',
+  privTitle: '개인 데이터',
+  privKeeps: ({ path }) => `이 컴퓨터에 보관하는 것: 조회한 번호와 답변, 실행 로그와 기록, 최근 파일, 계정 로그인 정보. 폴더: ${path}`,
+  privEraseOne: '한 사람의 데이터 지우기',
+  privEraseOneWhy: '누군가 자신에 대한 데이터를 지워 달라고 할 때 사용합니다.',
+  privTidy: '오래된 답변 정리',
+  privTidyWhy: '선택한 일수보다 오래된 답변, 로그, 기록을 삭제합니다.',
+  privNumberField: '데이터를 지울 사람의 전화번호, 예: +84901234567',
+  privNothingHere: ({ number }) => `${number}에 대한 답변, 로그, 기록을 찾지 못했습니다. 계속하면 데이터 폴더 전체를 검색해 확인합니다.`,
+  privCheckedOn: ({ apps }) => `답변이 있는 앱: ${apps}`,
+  privForGood: '모두 완전히 삭제되며 되돌릴 수 없습니다.',
+  privOwnFilesLater: '사용자의 목록과 결과 파일은 바뀌지 않습니다. 끝나면 이 번호가 남아 있는 파일을 알려 드립니다.',
+  privWorking: '시간이 걸릴 수 있습니다. 이 창을 닫지 마세요.',
+  privStep: ({ n, m, what }) => `${n}/${m}단계: ${what}`,
+  privStepAnswers: '저장된 답변 삭제',
+  privStepDatabase: '사본이 남지 않도록 데이터 파일 정리',
+  privStepBackups: '업그레이드 때 남긴 사본 삭제',
+  privStepLogs: '실행 로그 삭제',
+  privStepHistory: '실행 기록과 최근 파일 정리',
+  privStepSearch: '데이터 폴더 다시 검색',
+  privErasedTitle: ({ number }) => `${number} 지우기 완료`,
+  privNotErasedTitle: ({ number }) => `${number}이(가) 아직 완전히 지워지지 않음`,
+  privErasedProof: '데이터 폴더를 검색했고 이 번호는 더 이상 없습니다.',
+  privStillIn: '데이터 폴더에서 이 번호가 아직 남아 있는 곳:',
+  privLeftFilesHow: '이 프로그램의 다른 창을 닫고 다시 시도하세요. 그래도 남아 있으면 이 컴퓨터를 관리하는 사람에게 도움을 요청하세요.',
+  privDatabaseLeft: ({ reason }) =>
+    `답변은 삭제했지만 데이터 파일을 정리하지 못해 사본이 남아 있을 수 있습니다. 이 프로그램의 다른 창을 닫고 다시 시도하세요. (세부 정보: ${reason})`,
+  privTryAgain: '다시 시도',
+  privOpenAccounts: '계정 화면을 열어 계정 제거',
+  privDone: '완료',
+  privAgeWhat: '선택한 일수보다 오래된 답변, 실행 로그, 기록을 삭제합니다. 업그레이드 때 남긴 사본도 항상 함께 삭제됩니다.',
+  privAgeAgain: '다음 목록에 남아 있는 사람은 다시 조회되며 일일 한도에 포함됩니다.',
+  privAgeOption: ({ days }) => `${days}일보다 오래된 것`,
+  privAgeOther: '다른 일수',
+  privAgeField: '며칠보다 오래된 것을 지울까요',
+  privAgeInvalid: '일수를 1 이상의 정수로 입력하세요.',
+  privFilesStay: '사용자의 목록과 결과 파일은 바뀌지 않습니다.',
+  privTidiedTitle: '오래된 답변을 정리했습니다',
+  privNotTidiedTitle: '일부는 정리하지 못했습니다',
+  privBusyTitle: '다른 창이 작업 중입니다',
+  privFailedTitle: '완료하지 못했습니다',
+  privAgainIsSafe: '다시 시도해도 안전합니다. 이미 삭제된 것은 그대로 삭제된 상태입니다.',
   // #endregion privacy
 
   // #region trial
@@ -739,6 +804,8 @@ export const ko = {
   // #endregion single check
 
   // #region errors
+  lockBusy: ({ pid, path }) =>
+    `다른 창에서 확인 또는 로그인이 진행 중입니다. 끝날 때까지 기다리거나 그 창에서 중지한 뒤 다시 시도하세요. 정전 등으로 실행 중인 창이 없는 것이 확실하면 ${path} 파일을 삭제하세요 (프로세스 ${pid}).`,
 
   // #endregion errors
 } satisfies Catalog;

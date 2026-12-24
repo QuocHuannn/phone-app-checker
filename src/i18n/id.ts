@@ -281,18 +281,17 @@ export const id = {
   reportIntro: 'Membuat ulang laporan dari hasil yang tersimpan (tanpa pemeriksaan baru).',
 
   settingsTitle: 'Pengaturan',
-  settingsTheme: ({ mode }) => `Tema: ${mode}`,
-  settingsThemeSaved: 'Tema disimpan ke file konfigurasi.',
-  settingsSaveFailed: ({ reason }) => `Pengaturan tidak dapat disimpan (${reason}); hanya berlaku untuk sesi ini.`,
-  settingsLanguage: ({ language }) => `Bahasa: ${language}`,
-  settingsLanguageChoose: 'pilih bahasa',
+  settingsTheme: 'Tema',
+  settingsThemeSaved: 'Tema disimpan.',
+  settingsSaveFailed: ({ reason }) => `Tidak tersimpan, jadi tidak ada yang berubah. Alasannya: ${reason}`,
+  settingsLanguage: 'Bahasa',
+  settingsLanguageChoose: 'Pilih baris ini untuk mengganti bahasa.',
   settingsRecents: 'Ingat file terbaru',
   settingsRecentsOn: 'aktif',
   settingsRecentsOff: 'nonaktif',
-  settingsRecentsClear: 'Enter = hapus daftar dan berhenti mengingat file',
+  settingsRecentsClear: 'Pilih baris ini untuk menghapus daftar dan berhenti mengingat file.',
   settingsDataDir: ({ path }) => `Folder data: ${path}`,
   settingsConfigFile: ({ path }) => `File konfigurasi: ${path}`,
-  settingsPrompt: ({ max }) => `Pengaturan yang diubah (1-${max}, Enter = kembali): `,
 
   welcomeTitle: 'SELAMAT DATANG',
   welcomeBody: 'Selamat datang di Phone App Checker. Belum ada akun yang masuk; pemeriksaan memerlukan setidaknya satu akun.',
@@ -494,7 +493,7 @@ export const id = {
   runResumeHint: 'Jalankan perintah yang sama lagi untuk melanjutkan (nomor yang sudah selesai tidak diulang).',
   runResumeAt: ({ time }) =>
     `Lanjut berikutnya: ${time}. Jalankan perintah yang sama lagi pada waktu itu (nomor yang sudah selesai tidak diulang).`,
-  themeAuto: 'Otomatis (deteksi terminal)',
+  themeAuto: 'Otomatis (mengikuti jendela)',
   themeDark: 'Gelap',
   themeLight: 'Terang',
   themeHighContrast: 'Kontras tinggi',
@@ -656,6 +655,31 @@ export const id = {
 
   // #region settings
   settingsCapInvalid: 'Batas harian harus berupa bilangan bulat, minimal 1.',
+  settingsApps: 'Aplikasi dan batas harian',
+  settingsAppsNone: 'belum ada aplikasi yang aktif',
+  settingsAppsChoose: 'Aplikasi yang dipakai saat pemeriksaan, dan berapa orang yang boleh dicari tiap akun dalam sehari.',
+  settingsThemeNext: ({ mode }) => `Pilih baris ini untuk mengubahnya menjadi: ${mode}`,
+  settingsSessionOnly: 'Berlaku sampai program ditutup. Salinan program ini tidak punya tempat untuk menyimpan pilihan.',
+  settingsRecentsStart: 'Pilih baris ini untuk mengingat file yang Anda pakai mulai sekarang.',
+  settingsRecentsStarted: 'File yang Anda pakai mulai sekarang akan diingat.',
+  settingsAppsIntro: 'Batas adalah jumlah orang yang boleh dicari tiap akun dalam sehari. Perubahan berlaku mulai pemeriksaan berikutnya.',
+  settingsLimitRisk: 'Makin tinggi batasnya, makin mungkin aplikasi membatasi atau memblokir akun Anda.',
+  settingsColUse: 'pakai',
+  settingsColLimit: 'batas harian',
+  settingsColStandard: 'disarankan',
+  settingsColAccounts: 'akun',
+  settingsUseOn: 'aktif',
+  settingsUseOff: 'mati',
+  settingsToggle: 'aktif/mati',
+  settingsEditLimit: 'ubah batas',
+  settingsLimitAbove: ({ app, standard }) => `Di atas yang disarankan, ${standard} per hari: ${app} bisa membatasi atau memblokir akun.`,
+  settingsNoAccount: ({ app }) => `Belum ada akun ${app} yang masuk, jadi aplikasi ini belum bisa dipakai.`,
+  settingsLimitField: ({ app, standard }) => `Batas harian tiap akun ${app}, disarankan ${standard}`,
+  settingsLimitRaise: ({ app, limit, standard }) => `${limit} per hari melebihi yang disarankan (${standard}). ${app} bisa membatasi akun atau memblokirnya selamanya.`,
+  settingsLimitRaiseAsk: 'Tetap pakai batas yang lebih tinggi ini?',
+  settingsNowOn: ({ app }) => `Tersimpan: ${app} aktif.`,
+  settingsNowOff: ({ app }) => `Tersimpan: ${app} mati.`,
+  settingsNowLimit: ({ app, limit }) => `Tersimpan: tiap akun ${app} mencari paling banyak ${limit} orang per hari.`,
   // #endregion settings
 
   // #region privacy
@@ -693,6 +717,49 @@ export const id = {
   privPurgeAsk: 'Hapus semua ini secara permanen?',
   privNotDeleted: ({ path }) => `Tidak bisa dihapus, hapus sendiri: ${path}`,
   privForgottenFiles: 'Daftar dan laporan dari pemeriksaan itu adalah file Anda sendiri, jadi masih ada:',
+  privTitle: 'Data pribadi',
+  privKeeps: ({ path }) =>
+    `Yang disimpan program di komputer ini: nomor beserta jawabannya, log dan riwayat, file terbaru, dan data masuk akun Anda. Folder: ${path}`,
+  privEraseOne: 'Hapus data satu orang',
+  privEraseOneWhy: 'Untuk saat seseorang meminta Anda menghapus data tentang dirinya.',
+  privTidy: 'Bersihkan jawaban lama',
+  privTidyWhy: 'Menghapus jawaban, log, dan riwayat yang lebih lama dari jumlah hari pilihan Anda.',
+  privNumberField: 'Nomor telepon orang yang datanya dihapus, misalnya +84901234567',
+  privNothingHere: ({ number }) =>
+    `Tidak ditemukan jawaban, log, atau riwayat tentang ${number}. Jika dilanjutkan, seluruh folder data diperiksa untuk memastikan.`,
+  privCheckedOn: ({ apps }) => `jawaban dari: ${apps}`,
+  privForGood: 'Semua ini dihapus secara permanen dan tidak bisa dikembalikan.',
+  privOwnFilesLater: 'Daftar dan hasil milik Anda tidak diubah. Setelahnya Anda melihat file mana yang masih berisi nomor ini.',
+  privWorking: 'Ini bisa memakan waktu. Jangan tutup jendela ini.',
+  privStep: ({ n, m, what }) => `Langkah ${n} dari ${m}: ${what}`,
+  privStepAnswers: 'menghapus jawaban tersimpan',
+  privStepDatabase: 'membersihkan file data agar tidak ada salinan yang tersisa',
+  privStepBackups: 'menghapus salinan dari pembaruan',
+  privStepLogs: 'menghapus log',
+  privStepHistory: 'membersihkan riwayat dan file terbaru',
+  privStepSearch: 'memeriksa folder data sekali lagi',
+  privErasedTitle: ({ number }) => `${number} sudah dihapus`,
+  privNotErasedTitle: ({ number }) => `${number} belum terhapus sepenuhnya`,
+  privErasedProof: 'Folder data sudah diperiksa dan nomor itu tidak ada lagi di dalamnya.',
+  privStillIn: 'Di folder data nomor ini masih ada di:',
+  privLeftFilesHow: 'Tutup jendela lain program ini, lalu coba lagi. Jika masih ada, mintalah bantuan orang yang mengurus komputer ini.',
+  privDatabaseLeft: ({ reason }) =>
+    `Jawaban sudah dihapus, tetapi file data belum bisa dibersihkan, jadi salinannya mungkin masih ada di dalamnya. Tutup jendela lain program ini, lalu coba lagi. (Detail: ${reason})`,
+  privTryAgain: 'Coba lagi',
+  privOpenAccounts: 'Buka bagian akun untuk menghapus akun',
+  privDone: 'Selesai',
+  privAgeWhat: 'Menghapus yang lebih lama dari jumlah hari pilihan Anda: jawaban, log, dan riwayat. Salinan dari pembaruan selalu ikut dihapus.',
+  privAgeAgain: 'Orang yang masih ada di daftar berikutnya akan dicari lagi, dan itu dihitung dalam batas harian.',
+  privAgeOption: ({ days }) => `Lebih lama dari ${days} hari`,
+  privAgeOther: 'Jumlah hari lain',
+  privAgeField: 'Lebih lama dari berapa hari',
+  privAgeInvalid: 'Ketik jumlah hari sebagai bilangan bulat, minimal 1.',
+  privFilesStay: 'Daftar dan hasil milik Anda tidak diubah.',
+  privTidiedTitle: 'Jawaban lama sudah dibersihkan',
+  privNotTidiedTitle: 'Belum semuanya bisa dibersihkan',
+  privBusyTitle: 'Jendela lain sedang bekerja',
+  privFailedTitle: 'Belum berhasil',
+  privAgainIsSafe: 'Aman untuk dicoba lagi: yang sudah dihapus tetap terhapus.',
   // #endregion privacy
 
   // #region trial
@@ -754,6 +821,8 @@ export const id = {
   // #endregion single check
 
   // #region errors
+  lockBusy: ({ pid, path }) =>
+    `Jendela lain sedang memeriksa atau masuk ke akun. Tunggu sampai selesai atau hentikan di sana, lalu coba lagi. Jika yakin tidak ada yang berjalan, misalnya setelah listrik padam, hapus file ${path} (proses ${pid}).`,
 
   // #endregion errors
 } satisfies Catalog;

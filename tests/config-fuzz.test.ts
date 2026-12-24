@@ -1,12 +1,13 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import { isSupportedCountry } from 'libphonenumber-js/max';
 import { afterAll, describe, expect, it } from 'vitest';
 import { DEFAULT_APPS, loadConfig, type Config } from '../src/config.ts';
 import { APPS } from '../src/types.ts';
 import { THEME_MODES } from '../src/ui.ts';
 import { Prng } from './helpers/prng.ts';
+import { allow, DENIED, deny } from './helpers/permissions.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'checker-config-fuzz-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -90,9 +91,9 @@ describe('loadConfig: files that are not a config', () => {
     if (process.getuid?.() !== 0) {
       const locked = join(dir, 'locked.json');
       writeFileSync(locked, '{}');
-      chmodSync(locked, 0o000);
-      expect(() => loadConfig(locked)).toThrow(/^Config error:.*cannot read \(EACCES\)/);
-      chmodSync(locked, 0o600);
+      deny(locked, 'reading');
+      expect(() => loadConfig(locked)).toThrow(new RegExp(`^Config error:.*cannot read \\(${DENIED}\\)`));
+      allow(locked);
     }
   });
 
@@ -304,6 +305,7 @@ describe('loadConfig: random structures never escape as anything but a config er
     mkdirSync(join(dir, 'home'), { recursive: true });
     writeFileSync(join(dir, 'home', 'checker.config.json'), JSON.stringify({ dataDir: 'store' }));
     expect(loadConfig(undefined, join(dir, 'home')).dataDir).toBe(join(dir, 'home', 'store'));
-    expect(load(JSON.stringify({ dataDir: '/var/tmp/x' })).dataDir).toBe('/var/tmp/x');
+    const elsewhere = resolve('/var/tmp/x');
+    expect(load(JSON.stringify({ dataDir: elsewhere })).dataDir).toBe(elsewhere);
   });
 });

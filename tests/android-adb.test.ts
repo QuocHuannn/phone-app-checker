@@ -1,4 +1,5 @@
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -14,13 +15,32 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-/** A throwaway executable standing in for the adb binary: runs `body` as a POSIX shell script. */
+const NO_SCRIPTS = process.platform === 'win32';
+
+/**
+ * A throwaway executable standing in for the adb binary: runs `body` as a POSIX shell script. Windows starts no script as a
+ * program, so what needs it is skipped there; the real adb of the runner is asked instead (see "the real adb").
+ */
 function fakeAdb(body: string): string {
   const path = join(dir, 'adb');
   writeFileSync(path, `#!/bin/sh\n${body}\n`);
   chmodSync(path, 0o755);
   return path;
 }
+
+const REAL_ADB = join(process.env.ANDROID_HOME ?? '', 'platform-tools', 'adb.exe');
+
+describe.runIf(process.platform === 'win32' && existsSync(REAL_ADB))('the real adb (Windows, where the Android tools are installed)', () => {
+  it('answers with an empty list, also when it has to start its server first', async () => {
+    try {
+      execFileSync(REAL_ADB, ['kill-server'], { stdio: 'ignore', windowsHide: true });
+      // The server outlives the command. If it kept our pipes open, the answer would never end.
+      expect(await listDevices(REAL_ADB)).toEqual([]);
+    } finally {
+      execFileSync(REAL_ADB, ['kill-server'], { stdio: 'ignore', windowsHide: true });
+    }
+  });
+});
 
 describe('quoting', () => {
   it('shQuote survives single quotes and shell metacharacters', () => {
@@ -70,7 +90,7 @@ describe('device discovery against an adb binary', () => {
     expect((error as AdbError).message).toContain('platform-tools');
   });
 
-  it('parses `adb devices` output', async () => {
+  it.skipIf(NO_SCRIPTS)('parses `adb devices` output', async () => {
     const adb = fakeAdb('printf "List of devices attached\\nemulator-5554\\tdevice\\nR58M\\tunauthorized\\n\\n"');
     expect(await listDevices(adb)).toEqual([
       { serial: 'emulator-5554', state: 'device' },
@@ -78,18 +98,18 @@ describe('device discovery against an adb binary', () => {
     ]);
   });
 
-  it('picks the only ready device, ignoring unauthorized ones', async () => {
+  it.skipIf(NO_SCRIPTS)('picks the only ready device, ignoring unauthorized ones', async () => {
     const adb = fakeAdb('printf "List of devices attached\\nemulator-5554\\tdevice\\nR58M\\tunauthorized\\n"');
     expect((await Adb.connect({ adbPath: adb })).serial).toBe('emulator-5554');
   });
 
-  it('refuses to guess between several ready devices', async () => {
+  it.skipIf(NO_SCRIPTS)('refuses to guess between several ready devices', async () => {
     const adb = fakeAdb('printf "List of devices attached\\na\\tdevice\\nb\\tdevice\\n"');
     await expect(Adb.connect({ adbPath: adb })).rejects.toMatchObject({ kind: 'ambiguous-device' });
     expect((await Adb.connect({ adbPath: adb, serial: 'b' })).serial).toBe('b');
   });
 
-  it('reports no device and unauthorized devices distinctly', async () => {
+  it.skipIf(NO_SCRIPTS)('reports no device and unauthorized devices distinctly', async () => {
     const none = fakeAdb('printf "List of devices attached\\n"');
     await expect(Adb.connect({ adbPath: none })).rejects.toMatchObject({ kind: 'no-device' });
     await expect(Adb.connect({ adbPath: none, serial: 'x' })).rejects.toMatchObject({ kind: 'no-device' });
@@ -98,7 +118,7 @@ describe('device discovery against an adb binary', () => {
   });
 });
 
-describe('device commands', () => {
+describe.skipIf(NO_SCRIPTS)('device commands', () => {
   const devices = 'if [ "$1" = devices ]; then printf "List of devices attached\\nd1\\tdevice\\n"; exit 0; fi';
 
   it('classifies adb stderr: offline device -> disconnected, other failures -> command-failed', async () => {
@@ -223,7 +243,7 @@ describe('parseTar', () => {
   });
 });
 
-describe('Adb.readFileSet', () => {
+describe.skipIf(NO_SCRIPTS)('Adb.readFileSet', () => {
   async function readSet(names: string[], listing: string, tar: Buffer, dirName = '/data/data/com.viber.voip/databases') {
     const tarPath = join(dir, 'archive.tar');
     const log = join(dir, 'adb.log');

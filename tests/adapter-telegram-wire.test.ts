@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -9,6 +9,7 @@ import type * as Mtcute from '@mtcute/node';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { telegramAdapter } from '../src/adapters/telegram.ts';
 import type { AdapterContext, PhoneNumber } from '../src/types.ts';
+import { expectMode } from './helpers/modes.ts';
 
 // The real adapter on the real mtcute client and the real session file; only the TCP connection is replaced, so what is
 // counted here is what Telegram would receive. Nothing answers: `getMe`, the one call `open()` needs answered, is a stub.
@@ -127,7 +128,7 @@ describe('a Telegram session written by an earlier version', () => {
     await check;
     // One plain file again, for the owner only, still holding the login.
     expect(readdirSync(dir)).toEqual(['session.sqlite']);
-    expect(statSync(join(dir, 'session.sqlite')).mode & 0o777).toBe(0o600);
+    expectMode(join(dir, 'session.sqlite'), 0o600);
     const db = new DatabaseSync(join(dir, 'session.sqlite'), { readOnly: true });
     try {
       expect(db.prepare('SELECT dc, key FROM auth_keys').all()).toEqual([{ dc: 2, key: AUTH_KEY }]);

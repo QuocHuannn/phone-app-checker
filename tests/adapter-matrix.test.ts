@@ -1,10 +1,11 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addressHash, matrixAdapter, normalizeServerUrl } from '../src/adapters/matrix.ts';
 import type { Lang } from '../src/i18n/index.ts';
 import { AccountBanned, RateLimited, type AdapterContext, type PhoneNumber } from '../src/types.ts';
+import { expectMode } from './helpers/modes.ts';
 
 // Test doubles for the two prompts only; the adapter, its HTTP mapping and its file writes are real.
 const prompts = vi.hoisted(() => ({
@@ -411,7 +412,7 @@ describe('matrix login()', () => {
     expect(saved).not.toContain(PASSWORD);
     expect(saved).not.toContain(HOMESERVER_TOKEN);
     expect(saved).not.toContain(OPENID_TOKEN);
-    expect(statSync(credentialsFile()).mode & 0o777).toBe(0o600);
+    expectMode(credentialsFile(), 0o600);
     expect(existsSync(`${credentialsFile()}.tmp`)).toBe(false);
     // What login saved is what a later run opens.
     await expect(matrixAdapter.open(ctx())).resolves.toBeDefined();

@@ -1,4 +1,5 @@
-import { closeSync, constants, fchmodSync, fstatSync, lstatSync, openSync, type Stats } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { accessSync, closeSync, constants, fchmodSync, fstatSync, lstatSync, openSync, unlinkSync, type Stats } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -48,6 +49,20 @@ export function hardenDirectory(dir: string, check: (stat: Stats) => void = () =
   } finally {
     closeSync(fd);
   }
+}
+
+/**
+ * Throws when no file can be made in the folder `dir`. Windows is asked by making one: `access` looks there at the
+ * read-only attribute only, which says nothing about a folder.
+ */
+export function assertWritableFolder(dir: string): void {
+  if (!IS_WINDOWS) {
+    accessSync(dir, constants.W_OK | constants.X_OK);
+    return;
+  }
+  const probe = join(dir, `.phone-app-checker-${randomBytes(8).toString('hex')}.tmp`);
+  closeSync(openSync(probe, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600));
+  unlinkSync(probe);
 }
 
 /** Where Windows programs keep what belongs to one user of this computer. */

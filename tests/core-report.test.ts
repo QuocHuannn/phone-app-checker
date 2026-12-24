@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -9,6 +9,7 @@ import { createUi, displayWidth, stripAnsi } from '../src/ui.ts';
 import { Store } from '../src/store.ts';
 import { APPS, type App, type CheckStatus } from '../src/types.ts';
 import { COLS, countsFor, REPORT_HEADER, reportLine, statusesFor } from './helpers/report-rows.ts';
+import { expectPrivate } from './helpers/modes.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 const ESC = '\u001b';
@@ -150,7 +151,7 @@ describe('report', () => {
     writeReport(path, rows);
     expect(readFileSync(path, 'utf8')).toBe(formatReportCsv(rows));
     expect(existsSync(`${path}.tmp`)).toBe(false);
-    expect(statSync(path).mode & 0o077).toBe(0);
+    expectPrivate(path);
   });
 });
 

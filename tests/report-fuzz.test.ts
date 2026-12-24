@@ -8,6 +8,8 @@ import { formatReportCsv, neutralizeFormula, REPORT_COLUMNS, writeReport, type R
 import { normalizePhone } from '../src/phone.ts';
 import { Prng } from './helpers/prng.ts';
 import { reportRows, SAMPLE_STATUSES, statusesFor } from './helpers/report-rows.ts';
+import { expectMode } from './helpers/modes.ts';
+import { allow, DENIED, deny } from './helpers/permissions.ts';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -132,7 +134,7 @@ describe('writing the report', () => {
     }
     expect(performance.now() - started).toBeLessThan(45_000); // generous: stays valid on a loaded machine
     expect(readdirSync(dir)).toEqual(['report.csv']);
-    expect(statSync(out).mode & 0o777).toBe(0o600);
+    expectMode(out, 0o600);
     expect(readFileSync(out, 'utf8').split('\n')).toHaveLength(100_002);
   });
 
@@ -157,9 +159,9 @@ describe('writing the report', () => {
     const out = join(dir, 'report.csv');
     writeReport(out, reportRows(1, 0, 10));
     const before = readFileSync(out);
-    chmodSync(dir, 0o500);
-    expect(() => writeReport(out, reportRows(2, 0, 10))).toThrow(/EACCES/);
-    chmodSync(dir, 0o700);
+    deny(dir, 'changes');
+    expect(() => writeReport(out, reportRows(2, 0, 10))).toThrow(DENIED);
+    allow(dir);
     expect(readFileSync(out).equals(before)).toBe(true);
     expect(readdirSync(dir)).toEqual(['report.csv']);
   });
@@ -169,9 +171,12 @@ describe('writing the report', () => {
     const out = join(dir, 'report.csv');
     writeReport(out, reportRows(1, 0, 10));
     chmodSync(out, 0o400);
-    writeReport(out, reportRows(2, 0, 10));
-    expect(readFileSync(out, 'utf8')).toContain('writer-2-');
-    expect(statSync(out).mode & 0o777).toBe(0o600);
+    const written = writeReport(out, reportRows(2, 0, 10));
+    // Windows does not replace a file that is marked read-only: it stays, and the report goes beside it.
+    if (process.platform === 'win32') expect([written, readFileSync(out, 'utf8').includes('writer-1-')]).toEqual([join(dir, 'report-2.csv'), true]);
+    else expect(written).toBe(out);
+    expect(readFileSync(written, 'utf8')).toContain('writer-2-');
+    expectMode(written, 0o600);
   });
 
   it('a missing output directory is an error, not a silent mkdir', () => {

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { bootstrapHome, exampleConfigPath, packageVersion, readBuildInfo } from '../src/home.ts';
 import { Store } from '../src/store.ts';
+import { expectMode } from './helpers/modes.ts';
 
 let dir: string;
 let logs: string[];
@@ -18,15 +19,14 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-const mode = (path: string) => statSync(path).mode & 0o777;
 
 describe('bootstrapHome', () => {
   it('creates the home (700) and a config (600) equal to the bundled example', () => {
     const home = join(dir, 'Application Support', 'phone-app-checker');
     expect(bootstrapHome(home, log)).toBe(true);
     const file = join(home, 'checker.config.json');
-    expect(mode(home)).toBe(0o700);
-    expect(mode(file)).toBe(0o600);
+    expectMode(home, 0o700);
+    expectMode(file, 0o600);
     expect(readFileSync(file)).toEqual(readFileSync(exampleConfigPath()));
     expect(logs).toHaveLength(1);
     expect(logs[0]).toContain(`First run: created ${file}`);
@@ -49,7 +49,7 @@ describe('bootstrapHome', () => {
     mkdirSync(home, { mode: 0o755 });
     chmodSync(home, 0o755);
     expect(bootstrapHome(home, log)).toBe(true);
-    expect(mode(home)).toBe(0o700);
+    expectMode(home, 0o700);
   });
 
   it('refuses a symlinked home', () => {
@@ -97,8 +97,8 @@ describe('bootstrapHome', () => {
       process.env.HOME = userHome;
       const target = pick(userHome);
       expect(() => bootstrapHome(target, log)).toThrow(/home directory/);
-      expect(mode(userHome)).toBe(0o755);
-      expect(mode(join(dir, 'Users'))).toBe(0o755);
+      expectMode(userHome, 0o755);
+      expectMode(join(dir, 'Users'), 0o755);
       expect(() => statSync(join(target, 'checker.config.json'))).toThrow();
       expect(logs).toEqual([]);
     });
@@ -194,7 +194,7 @@ describe('destructive-path ownership: shared folders and the installation tree',
       mkdirSync(shared, { recursive: true });
       chmodSync(shared, 0o755);
       expect(() => use(shared)).toThrow(new RegExp(`your ${name} folder.*own files.*${label}`, 's'));
-      expect(mode(shared)).toBe(0o755);
+      expectMode(shared, 0o755);
       expect(readdirSync(shared).filter((entry) => entry !== 'Application Support' && entry !== 'bin')).toEqual([]);
       expect(logs).toEqual([]);
     });
@@ -206,7 +206,7 @@ describe('destructive-path ownership: shared folders and the installation tree',
       writeFileSync(join(documents, 'checker.config.json'), '{}');
       writeFileSync(join(documents, 'sentinel.txt'), 'precious');
       expect(() => use(documents)).toThrow(/your Documents folder/);
-      expect(mode(documents)).toBe(0o755);
+      expectMode(documents, 0o755);
       expect(readFileSync(join(documents, 'sentinel.txt'), 'utf8')).toBe('precious');
     });
 
@@ -216,7 +216,7 @@ describe('destructive-path ownership: shared folders and the installation tree',
       symlinkSync(userHome, join(dir, 'via-link'));
       expect(() => use(join(dir, 'via-link', 'Documents'))).toThrow(/your Documents folder/);
       expect(() => use(`${userHome}/Library/../Documents/`)).toThrow(/your Documents folder/);
-      expect(mode(join(userHome, 'Documents'))).toBe(0o755);
+      expectMode(join(userHome, 'Documents'), 0o755);
     });
 
     it('refuses a shared folder under another letter case on a case-insensitive volume', () => {
@@ -266,7 +266,7 @@ describe('destructive-path ownership: shared folders and the installation tree',
         chmodSync(dropbox, 0o755);
         expect(() => use(dropbox)).toThrow(/synced folder/);
         expect(() => use(join(dropbox, 'phone-app-checker'))).toThrow(/synced folder/);
-        expect(mode(dropbox)).toBe(0o755);
+        expectMode(dropbox, 0o755);
         expect(readdirSync(dropbox)).toEqual([]);
       });
 
@@ -305,7 +305,7 @@ describe('destructive-path ownership: shared folders and the installation tree',
         }
         expect(() => use(join(userHome, 'Library', 'CloudStorage', 'Dropbox'))).toThrow(/symlink|synced folder/); // the link itself
         expect(readdirSync(external)).toEqual(before);
-        expect(mode(external)).toBe(0o755);
+        expectMode(external, 0o755);
         expect(logs).toEqual([]);
       });
 

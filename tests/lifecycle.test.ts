@@ -1,5 +1,5 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -12,6 +12,7 @@ import {
   lifecycleDir,
 } from '../src/lock.ts';
 import type { Adapter, App } from '../src/types.ts';
+import { allow, DENIED, deny } from './helpers/permissions.ts';
 
 let root: string;
 let lc: string;
@@ -36,7 +37,7 @@ function deadPid(): number {
 }
 
 function livePid(): number {
-  const child = spawn('sleep', ['120'], { stdio: 'ignore' });
+  const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)'], { stdio: 'ignore' });
   sleepers.push(child);
   if (child.pid === undefined) throw new Error('spawn failed');
   return child.pid;
@@ -54,8 +55,13 @@ const registrations = (): string[] => (existsSync(join(lc, LIFECYCLE_SHARED)) ? 
 describe('lifecycleDir', () => {
   it('is derived from the given home, outside the app home and the installation tree', () => {
     const dir = lifecycleDir('/Users/someone');
-    expect(dir.startsWith('/Users/someone/')).toBe(true);
     expect(dir.endsWith(LIFECYCLE_DIR_NAME)).toBe(true);
+    if (process.platform === 'win32') {
+      // There it does not depend on a home, and the program is in %LOCALAPPDATA%\\Programs.
+      expect(dir).toBe(join(process.env.LOCALAPPDATA ?? '', LIFECYCLE_DIR_NAME));
+      return;
+    }
+    expect(dir.startsWith('/Users/someone/')).toBe(true);
     if (process.platform === 'darwin') {
       expect(dir).toBe(`/Users/someone/Library/Application Support/${LIFECYCLE_DIR_NAME}`);
     }
@@ -124,10 +130,12 @@ describe('acquireLifecycleShared', () => {
     expect(existsSync(barrier)).toBe(true); // never broken automatically
   });
 
-  it('a pid that may not be signalled (EPERM, pid 1) counts as alive, like install.sh/uninstall.sh: refused with the repair path', () => {
-    writeBarrier(1);
+  it('a pid that may not be signalled (EPERM) counts as alive, like install.sh/uninstall.sh: refused with the repair path', () => {
+    // The first process of macOS and Linux; on Windows the kernel is process 4.
+    const pid = process.platform === 'win32' ? 4 : 1;
+    writeBarrier(pid);
     expect(() => acquireLifecycleShared(lc)).toThrow(
-      new RegExp(`in progress \\(pid 1, ${escapeRe(barrier)}\\).*If nothing is running, delete ${escapeRe(barrier)}`, 's'),
+      new RegExp(`in progress \\(pid ${pid}, ${escapeRe(barrier)}\\).*If nothing is running, delete ${escapeRe(barrier)}`, 's'),
     );
     expect(registrations()).toEqual([]);
   });
@@ -155,11 +163,11 @@ describe('acquireLifecycleShared', () => {
   describe.skipIf(process.getuid?.() === 0)('unreadable barrier', () => {
     it('is an error, not "no barrier"', () => {
       writeBarrier(livePid());
-      chmodSync(barrier, 0o000);
+      deny(barrier, 'reading');
       try {
-        expect(() => acquireLifecycleShared(lc)).toThrow(/Cannot read the lock .*EACCES/s);
+        expect(() => acquireLifecycleShared(lc)).toThrow(new RegExp(`Cannot read the lock .*${DENIED}`, 's'));
       } finally {
-        chmodSync(barrier, 0o600);
+        allow(barrier);
       }
       expect(registrations()).toEqual([]);
     });

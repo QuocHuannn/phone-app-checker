@@ -1,9 +1,10 @@
-import { accessSync, closeSync, constants, existsSync, lstatSync, openSync, readdirSync, readSync, realpathSync, statSync, unlinkSync } from 'node:fs';
+import { closeSync, constants, existsSync, lstatSync, openSync, readdirSync, readSync, realpathSync, statSync, unlinkSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { stringify } from 'csv-stringify/sync';
 import { stringify as createCsvStringifier } from 'csv-stringify';
 import { APP_SCOPE } from './adapters/index.ts';
 import type { InputEntry } from './csv.ts';
+import { assertWritableFolder } from './platform.ts';
 import { replaceFile, writeAll } from './replace-file.ts';
 import { safeStat } from './safe-stat.ts';
 import { isFresh } from './scheduler.ts';
@@ -332,7 +333,7 @@ export function checkReportFolder(path: string): void {
     throw new ReportTargetError('no_folder', `--out ${path}: the folder ${folder} does not exist; create it first or choose another place`);
   }
   try {
-    accessSync(folder, constants.W_OK | constants.X_OK);
+    assertWritableFolder(folder);
   } catch {
     throw new ReportTargetError('read_only_folder', `--out ${path}: the folder ${folder} is not writable; choose another place`);
   }

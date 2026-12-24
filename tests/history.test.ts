@@ -7,6 +7,7 @@ import { countsOf, openRunHistory, readReportRows, RunHistory, summaryOf, type R
 import { formatReportCsv, summarize, type ReportRow } from '../src/report.ts';
 import { statusesFor } from './helpers/report-rows.ts';
 import { AccountBanned, type Adapter, type App, type CheckStatus } from '../src/types.ts';
+import { expectMode } from './helpers/modes.ts';
 
 let dir: string;
 let data: string;
@@ -114,7 +115,7 @@ describe('privacy and failure', () => {
   it('writes runs.json owner-only, and keeps a corrupt file harmless', () => {
     const history = open();
     history.add(entry());
-    expect(statSync(stored()).mode & 0o777).toBe(0o600);
+    expectMode(stored(), 0o600);
     writeFileSync(stored(), 'not json {{');
     expect(open().list()).toEqual([]);
   });
@@ -276,7 +277,7 @@ describe('recording a real check', () => {
     });
     await program.parseAsync(['--config', config, 'check', csv, '--out', out, '--apps', 'telegram'], { from: 'user' });
 
-    expect(statSync(stored()).mode & 0o777).toBe(0o600);
+    expectMode(stored(), 0o600);
     const list = open().list();
     expect(list).toHaveLength(1);
     const written = statSync(out);

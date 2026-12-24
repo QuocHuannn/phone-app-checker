@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -9,6 +9,7 @@ import { qrPng } from './helpers/png.ts';
 import type * as ZcaJs from 'zca-js';
 import { zaloAdapter } from '../src/adapters/zalo.ts';
 import { AccountBanned, RateLimited, type AdapterContext, type PhoneNumber } from '../src/types.ts';
+import { expectMode } from './helpers/modes.ts';
 
 // Test double for the zca-js client only; ZaloApiError and the QR event enum are real.
 const fake = vi.hoisted(() => ({
@@ -308,7 +309,7 @@ describe('zalo login()', () => {
     await zaloAdapter.login(ctx());
     const file = join(dir, 'credentials.json');
     expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual(CREDENTIALS);
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expectMode(file, 0o600);
     expect(existsSync(join(dir, 'login-qr.png'))).toBe(false);
   });
 
@@ -389,7 +390,7 @@ describe('zalo login()', () => {
           }),
         );
         await vi.waitFor(() => expect(logs.join('\n')).toContain('scan this picture instead'));
-        expect(statSync(qrPath).mode & 0o777).toBe(0o600);
+        expectMode(qrPath, 0o600);
         callback(gotInfo);
         return {};
       };

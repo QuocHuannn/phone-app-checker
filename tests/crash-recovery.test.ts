@@ -1,14 +1,18 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { unfinishedRun } from '../src/job.ts';
 import { LOCK_FILE, RECLAIM_FILE } from '../src/lock.ts';
 import { Store, type AccountState } from '../src/store.ts';
 import { APPS, type App } from '../src/types.ts';
 import { Prng } from './helpers/prng.ts';
 import { COLS, REPORT_HEADER } from './helpers/report-rows.ts';
+import { closeWindow, openWindow, pressCtrlC } from './helpers/windows-console.ts';
+import { homeEnv } from './helpers/home-env.ts';
 import { truth } from './helpers/truth.ts';
+import { expectMode } from './helpers/modes.ts';
 
 /*
  * Real-process tests: the actual CLI entry (src/cli.ts main) runs in a child process with a test
@@ -19,6 +23,7 @@ import { truth } from './helpers/truth.ts';
 const FIXTURE = join(import.meta.dirname, 'fixtures', 'cli-child.ts');
 const APPS_UNDER_TEST: App[] = ['telegram', 'whatsapp', 'zalo'];
 const HEADER = REPORT_HEADER;
+const WINDOWS = process.platform === 'win32';
 
 interface Running {
   child: ChildProcess;
@@ -66,8 +71,10 @@ function workspace(count: number, seed = 1, minIntervalMs = 0): Workspace {
 function start(ws: Workspace, args: string[], env: Record<string, string> = {}): Running {
   const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', FIXTURE, '--config', ws.config, ...args], {
     // HOME inside the workspace: the lifecycle registrations of (SIGKILLed) children stay out of the real home.
-    env: { ...process.env, HOME: join(ws.dir, 'home'), CRASH_DELAY_MS: '3', ...env },
+    env: { ...process.env, ...homeEnv(join(ws.dir, 'home')), CRASH_DELAY_MS: '3', ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
+    // Windows: a console of its own, so that Ctrl+C reaches nobody else.
+    windowsHide: true,
   });
   live.push(child);
   let stdout = '';
@@ -113,6 +120,12 @@ async function untilStderr(running: Running, text: string): Promise<void> {
     if (running.child.exitCode !== null) throw new Error(`process exited before printing "${text}": ${running.stderr()}`);
     await pause(10);
   }
+}
+
+/** Ask the process to stop. On Windows `kill` would end it at once, so there Ctrl+C is really pressed. */
+async function interrupt({ child }: Running, signal: NodeJS.Signals): Promise<void> {
+  if (WINDOWS) await pressCtrlC(child.pid as number);
+  else child.kill(signal);
 }
 
 function isAlive(pid: number): boolean {
@@ -313,14 +326,15 @@ describe('real process: locking', () => {
 });
 
 describe('real process: signals', () => {
-  it.each(['SIGTERM', 'SIGINT', 'SIGHUP'] as const)('%s finishes the batch, writes the report, exits 130 and frees the lock; a rerun completes without repeats', async (signal) => {
+  // Windows has no SIGTERM, and SIGHUP is the closed window, which has its own test below.
+  it.each(WINDOWS ? (['SIGINT'] as const) : (['SIGTERM', 'SIGINT', 'SIGHUP'] as const))('%s finishes the batch, writes the report, exits 130 and frees the lock; a rerun completes without repeats', async (signal) => {
     const ws = workspace(150);
     const out = join(ws.dir, 'report.csv');
     const log1 = join(ws.dir, 'sent-1.log');
     const hold = join(ws.dir, 'release');
     const first = start(ws, checkArgs(ws, out), { CRASH_HOLD_FILE: hold, CRASH_HOLD_AFTER: '7', CRASH_SENT_LOG: log1 });
     expect(await first.waitForCall(7)).toBe(true);
-    first.child.kill(signal);
+    await interrupt(first, signal);
     // Wait for the process to report the signal while it is still inside the held batch, then let the batch finish.
     await untilStderr(first, 'Interrupt received');
     writeFileSync(hold, '');
@@ -352,9 +366,9 @@ describe('real process: signals', () => {
     const log = join(ws.dir, 'sent.log');
     const running = start(ws, checkArgs(ws, out), { CRASH_HOLD_FILE: hold, CRASH_HOLD_AFTER: '3', CRASH_SENT_LOG: log });
     expect(await running.waitForCall(3)).toBe(true);
-    running.child.kill('SIGINT');
+    await interrupt(running, 'SIGINT');
     await untilStderr(running, 'Interrupt received'); // the first interrupt was handled: a second one now means "quit"
-    running.child.kill('SIGINT');
+    await interrupt(running, 'SIGINT');
     const exit = await running.exited;
     expect(exit.code).toBe(130);
     expect(existsSync(join(ws.dataDir, LOCK_FILE))).toBe(false);
@@ -364,6 +378,60 @@ describe('real process: signals', () => {
       expect(state.usedToday, state.app).toBe(sentLines(log).filter((line) => line.startsWith(`${state.app} `)).length);
     }
   }, 60_000);
+});
+
+describe.runIf(WINDOWS)('real process: its console window is closed (Windows)', () => {
+  /** A check in a window of its own, inside its seventh platform call. */
+  async function checkInWindow(ws: Workspace, hold: string, sent: string) {
+    const files = { stdout: join(ws.dir, 'stdout.txt'), stderr: join(ws.dir, 'stderr.txt') };
+    const env = { ...homeEnv(join(ws.dir, 'home')), CRASH_DELAY_MS: '3', CRASH_HOLD_FILE: hold, CRASH_HOLD_AFTER: '7', CRASH_SENT_LOG: sent };
+    const args = ['--disable-warning=ExperimentalWarning', FIXTURE, '--config', ws.config, ...checkArgs(ws, join(ws.dir, 'report.csv'))];
+    const running = await openWindow(args, env, files);
+    const read = (path: string): string => (existsSync(path) ? readFileSync(path, 'utf8') : '');
+    while (!read(files.stdout).includes('CALL 7 ')) {
+      if (!isAlive(running.pid)) throw new Error(`the check ended early: ${read(files.stderr)}`);
+      await pause(20);
+    }
+    return { ...running, stderr: () => read(files.stderr) };
+  }
+
+  it('a batch that is answered in time is saved, the report is written and the lock is free', async () => {
+    const ws = workspace(150);
+    const hold = join(ws.dir, 'release');
+    const sent = join(ws.dir, 'sent-1.log');
+    const running = await checkInWindow(ws, hold, sent);
+    await closeWindow(running.pid);
+    while (!running.stderr().includes('Interrupt received')) await pause(10);
+    writeFileSync(hold, '');
+    expect(await running.exited).toBe(130);
+    expect(existsSync(join(ws.dataDir, LOCK_FILE))).toBe(false);
+    expect(readFileSync(join(ws.dir, 'report.csv'), 'utf8').split('\n')[0]).toBe(HEADER);
+    const stored = committed(ws);
+    expect(APPS_UNDER_TEST.reduce((total, app) => total + stored[app].size, 0)).toBe(sentLines(sent).length);
+  }, 120_000);
+
+  it('a batch that stays without an answer does not keep the program: it leaves by itself, and the job can go on', async () => {
+    const ws = workspace(150);
+    const sent = join(ws.dir, 'sent-1.log');
+    const running = await checkInWindow(ws, join(ws.dir, 'never'), sent);
+    const closedAt = Date.now();
+    await closeWindow(running.pid);
+    // 129 is our own exit. Windows would have ended the process after 5 s with another code.
+    expect(await running.exited).toBe(129);
+    expect(Date.now() - closedAt).toBeLessThan(15_000);
+    expect(existsSync(join(ws.dataDir, LOCK_FILE))).toBe(false);
+    // Everything that was answered is stored, and every number that was sent is charged.
+    const before = committed(ws);
+    for (const app of APPS_UNDER_TEST) for (const [e164, status] of before[app]) expect(status).toBe(truth(app, e164));
+    for (const state of accountStates(ws)) {
+      expect(state.usedToday, state.app).toBe(sentLines(sent).filter((line) => line.startsWith(`${state.app} `)).length);
+    }
+    expect(unfinishedRun(ws.dataDir)).toMatchObject({ interrupted: true });
+
+    const again = start(ws, checkArgs(ws, join(ws.dir, 'report.csv')));
+    expect((await again.exited).code, again.stderr()).toBe(0);
+    expect(reportBody(join(ws.dir, 'report.csv'))).toEqual(expectedRows(ws));
+  }, 120_000);
 });
 
 describe('real process: SIGKILL while the report is being written', () => {
@@ -401,7 +469,7 @@ describe('real process: SIGKILL while the report is being written', () => {
     const orphans = readdirSync(ws.dir).filter((name) => name.endsWith('.tmp'));
     expect(orphans.length).toBeLessThanOrEqual(killed);
     // An abandoned temp file holds customer data, so it must be as private as the report.
-    for (const name of orphans) expect(statSync(join(ws.dir, name)).mode & 0o777, name).toBe(0o600);
+    for (const name of orphans) expectMode(join(ws.dir, name), 0o600, name);
     // The next run replaces the report normally even with orphaned temp files around, and once they
     // are old enough to be nobody's work in progress it deletes them.
     const longAgo = Date.now() / 1000 - 3600;

@@ -52,6 +52,8 @@ jobs:
         run: |
           export HOME="$RUNNER_TEMP/home" USERPROFILE="$RUNNER_TEMP/home"
           npm run smoke
+      - name: Smoke test (the real program, offline)
+        run: node --disable-warning=ExperimentalWarning tests/smoke/program-smoke.ts
 
   audit:
     name: npm audit (production)

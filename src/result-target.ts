@@ -1,10 +1,11 @@
-import { accessSync, constants, lstatSync } from 'node:fs';
+import { lstatSync } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
 import type { ParsedInput } from './csv.ts';
 import { openRunHistory, readReportRows } from './history.ts';
 import { translate, type Lang } from './i18n/index.ts';
 import { readPhoneFile } from './input.ts';
 import { inputState } from './job.ts';
+import { assertWritableFolder } from './platform.ts';
 import { isOpenInSpreadsheet } from './replace-file.ts';
 import { checkReportFolder, checkReportTarget, freeSibling, isPriorReport, isWorkbookPath, ReportTargetError, type ReportTargetProblem } from './report.ts';
 import { workbookOrigin } from './xlsx-read.ts';
@@ -41,7 +42,7 @@ export function resultName(list: string, lang: Lang): string {
 export function proposeResult(list: string, lang: Lang, cwd: string): string {
   const folder = dirname(list);
   try {
-    accessSync(folder, constants.W_OK);
+    assertWritableFolder(folder);
     return join(folder, resultName(list, lang));
   } catch {
     return join(cwd, resultName(list, lang));

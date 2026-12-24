@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { finishAccountRemovals, removeAccount } from '../src/accounts.ts';
@@ -6,6 +6,7 @@ import { listAccountNames, loadConfig } from '../src/config.ts';
 import { localDay, Store } from '../src/store.ts';
 import type { App } from '../src/types.ts';
 import { commandEnv, filesWith, NOW, type CommandEnv } from './helpers/command-env.ts';
+import { allow, deny } from './helpers/permissions.ts';
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -157,14 +158,14 @@ describe('an interrupted removal', () => {
     const locked = join(login('telegram', 'a'), 'keys');
     mkdirSync(locked);
     writeFileSync(join(locked, 'key'), 'secret-key');
-    chmodSync(locked, 0o500);
+    deny(locked, 'changes');
     await env.run(['account-remove', 'telegram', 'a', '--yes']);
     expect(env.printed.join('\n')).toContain('could not be deleted yet');
     expect(names('telegram')).toEqual(['b']);
 
     expect(finishAccountRemovals(env.dataDir)).toBe(false);
     const removed = join(env.dataDir, 'sessions', '.removed');
-    chmodSync(join(removed, readdirSync(removed)[0] ?? '', 'keys'), 0o700);
+    allow(join(removed, readdirSync(removed)[0] ?? '', 'keys'));
     expect(finishAccountRemovals(env.dataDir)).toBe(true);
     expect(filesWith(env.dataDir, 'secret-key')).toEqual([]);
   });

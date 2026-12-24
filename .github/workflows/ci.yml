@@ -25,10 +25,6 @@ jobs:
           - { os: ubuntu-24.04, node: "24" }
           - { os: ubuntu-24.04, node: "22.18.0" }
           - { os: windows-2025, node: "24" }
-    defaults:
-      run:
-        # Git Bash on Windows, so that every system runs the same lines.
-        shell: bash
     steps:
       - uses: actions/checkout@v7
         with:
@@ -44,14 +40,18 @@ jobs:
         run: npm run licenses:check
       - name: Tests (isolated HOME)
         # The suite also isolates HOME itself (tests/setup/); this keeps child processes and npm away from the runner's real home too.
+        # Every system in its own shell: Git Bash would give an administrator of Windows rights that no user has.
+        env:
+          HOME: ${{ runner.temp }}/home
+          USERPROFILE: ${{ runner.temp }}/home
         run: |
-          export HOME="$RUNNER_TEMP/home" USERPROFILE="$RUNNER_TEMP/home"
-          mkdir -p "$HOME"
+          node -e "fs.mkdirSync(process.env.HOME, { recursive: true })"
           npm test
       - name: Smoke test (test-only adapter)
-        run: |
-          export HOME="$RUNNER_TEMP/home" USERPROFILE="$RUNNER_TEMP/home"
-          npm run smoke
+        env:
+          HOME: ${{ runner.temp }}/home
+          USERPROFILE: ${{ runner.temp }}/home
+        run: npm run smoke
       - name: Smoke test (the real program, offline)
         run: node --disable-warning=ExperimentalWarning tests/smoke/program-smoke.ts
 

@@ -57,11 +57,13 @@ export function discardLogin(accountDir: string): void {
 export function clearDiscardedLogins(dataDir: string): void {
   for (const app of APPS) {
     const root = join(dataDir, 'sessions', app);
-    if (!existsSync(root)) continue;
-    for (const name of readdirSync(root)) {
-      const dir = join(root, name);
-      if (existsSync(join(dir, DISCARDED_LOGIN))) discardLogin(dir);
+    let names: string[];
+    try {
+      names = readdirSync(root);
+    } catch {
+      continue; // No account of this app yet.
     }
+    for (const name of names) if (existsSync(join(root, name, DISCARDED_LOGIN))) discardLogin(join(root, name));
   }
 }
 

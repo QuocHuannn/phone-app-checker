@@ -2,7 +2,7 @@ import { chmodSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { CATALOGS, DEFAULT_LANG, LANG_ENV, LANGS, LANGUAGE_NAMES, parseLang, resolveLang, translate, type Lang } from '../src/i18n/index.ts';
+import { CATALOGS, DEFAULT_LANG, DEFAULT_LANG_ENV, LANG_ENV, LANGS, LANGUAGE_NAMES, parseLang, resolveLang, translate, type Lang } from '../src/i18n/index.ts';
 import { LANG_FILE, readLanguageFile, writeLanguageFile } from '../src/i18n/store.ts';
 import { expectMode } from './helpers/modes.ts';
 import { allow, deny } from './helpers/permissions.ts';
@@ -230,6 +230,15 @@ describe('resolveLang', () => {
     expect(resolveLang({ env: { [LANG_ENV]: 'zh' }, stored: 'vi' })).toBe('zh');
     expect(resolveLang({ env: {}, stored: 'vi' })).toBe('vi');
     expect(resolveLang({ env: {} })).toBe('en');
+  });
+
+  it('the default of a launcher counts only while nothing was chosen, and an unknown one not at all', () => {
+    const env = { [DEFAULT_LANG_ENV]: 'vi' };
+    expect(resolveLang({ env })).toBe('vi');
+    expect(resolveLang({ env, stored: 'en' })).toBe('en');
+    expect(resolveLang({ env: { ...env, [LANG_ENV]: 'ko' } })).toBe('ko');
+    expect(resolveLang({ flag: 'id', env })).toBe('id');
+    expect(resolveLang({ env: { [DEFAULT_LANG_ENV]: 'klingon' } })).toBe('en');
   });
 
   it('treats an empty flag or variable as not set', () => {

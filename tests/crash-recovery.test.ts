@@ -73,8 +73,6 @@ function start(ws: Workspace, args: string[], env: Record<string, string> = {}):
     // HOME inside the workspace: the lifecycle registrations of (SIGKILLed) children stay out of the real home.
     env: { ...process.env, ...homeEnv(join(ws.dir, 'home')), CRASH_DELAY_MS: '3', ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
-    // Windows: a console of its own, so that Ctrl+C reaches nobody else.
-    windowsHide: true,
   });
   live.push(child);
   let stdout = '';
@@ -114,18 +112,45 @@ function start(ws: Workspace, args: string[], env: Record<string, string> = {}):
 const checkArgs = (ws: Workspace, out: string) => ['check', ws.csv, '--out', out, '--apps', APPS_UNDER_TEST.join(',')];
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-/** Wait until the process printed `text` on stderr (polling the condition, not guessing a delay). */
-async function untilStderr(running: Running, text: string): Promise<void> {
-  while (!running.stderr().includes(text)) {
-    if (running.child.exitCode !== null) throw new Error(`process exited before printing "${text}": ${running.stderr()}`);
-    await pause(10);
-  }
+/** A process that can be asked to stop. */
+interface Stoppable extends Pick<Running, 'stderr' | 'waitForCall' | 'exited'> {
+  pid: number;
+  interrupt: (signal: NodeJS.Signals) => Promise<void>;
 }
 
-/** Ask the process to stop. On Windows `kill` would end it at once, so there Ctrl+C is really pressed. */
-async function interrupt({ child }: Running, signal: NodeJS.Signals): Promise<void> {
-  if (WINDOWS) await pressCtrlC(child.pid as number);
-  else child.kill(signal);
+/** Start in a console window of its own (Windows). */
+async function startInWindow(ws: Workspace, args: string[], env: Record<string, string>): Promise<Stoppable> {
+  const files = { stdout: join(ws.dir, 'stdout.txt'), stderr: join(ws.dir, 'stderr.txt') };
+  const read = (path: string): string => (existsSync(path) ? readFileSync(path, 'utf8') : '');
+  const { pid, exited } = await openWindow(['--disable-warning=ExperimentalWarning', FIXTURE, '--config', ws.config, ...args], { ...homeEnv(join(ws.dir, 'home')), CRASH_DELAY_MS: '3', ...env }, files);
+  return {
+    pid,
+    stderr: () => read(files.stderr),
+    waitForCall: async (n) => {
+      while (!read(files.stdout).includes(`CALL ${n} `)) {
+        if (!isAlive(pid)) return false;
+        await pause(20);
+      }
+      return true;
+    },
+    exited: exited.then((code) => ({ code, signal: null })),
+    interrupt: () => pressCtrlC(pid),
+  };
+}
+
+/** On Windows a signal would end the process at once, so there Ctrl+C is really pressed, in a window. */
+async function startStoppable(ws: Workspace, args: string[], env: Record<string, string>): Promise<Stoppable> {
+  if (WINDOWS) return startInWindow(ws, args, env);
+  const { child, ...running } = start(ws, args, env);
+  return { ...running, pid: child.pid as number, interrupt: async (signal) => void child.kill(signal) };
+}
+
+/** Wait until the process printed `text` on stderr (polling the condition, not guessing a delay). */
+async function untilStderr({ stderr, pid }: Stoppable, text: string): Promise<void> {
+  while (!stderr().includes(text)) {
+    if (!isAlive(pid)) throw new Error(`process exited before printing "${text}": ${stderr()}`);
+    await pause(10);
+  }
 }
 
 function isAlive(pid: number): boolean {
@@ -332,9 +357,9 @@ describe('real process: signals', () => {
     const out = join(ws.dir, 'report.csv');
     const log1 = join(ws.dir, 'sent-1.log');
     const hold = join(ws.dir, 'release');
-    const first = start(ws, checkArgs(ws, out), { CRASH_HOLD_FILE: hold, CRASH_HOLD_AFTER: '7', CRASH_SENT_LOG: log1 });
+    const first = await startStoppable(ws, checkArgs(ws, out), { CRASH_HOLD_FILE: hold, CRASH_HOLD_AFTER: '7', CRASH_SENT_LOG: log1 });
     expect(await first.waitForCall(7)).toBe(true);
-    await interrupt(first, signal);
+    await first.interrupt(signal);
     // Wait for the process to report the signal while it is still inside the held batch, then let the batch finish.
     await untilStderr(first, 'Interrupt received');
     writeFileSync(hold, '');
@@ -364,11 +389,11 @@ describe('real process: signals', () => {
     const out = join(ws.dir, 'report.csv');
     const hold = join(ws.dir, 'release');
     const log = join(ws.dir, 'sent.log');
-    const running = start(ws, checkArgs(ws, out), { CRASH_HOLD_FILE: hold, CRASH_HOLD_AFTER: '3', CRASH_SENT_LOG: log });
+    const running = await startStoppable(ws, checkArgs(ws, out), { CRASH_HOLD_FILE: hold, CRASH_HOLD_AFTER: '3', CRASH_SENT_LOG: log });
     expect(await running.waitForCall(3)).toBe(true);
-    await interrupt(running, 'SIGINT');
+    await running.interrupt('SIGINT');
     await untilStderr(running, 'Interrupt received'); // the first interrupt was handled: a second one now means "quit"
-    await interrupt(running, 'SIGINT');
+    await running.interrupt('SIGINT');
     const exit = await running.exited;
     expect(exit.code).toBe(130);
     expect(existsSync(join(ws.dataDir, LOCK_FILE))).toBe(false);
@@ -382,17 +407,10 @@ describe('real process: signals', () => {
 
 describe.runIf(WINDOWS)('real process: its console window is closed (Windows)', () => {
   /** A check in a window of its own, inside its seventh platform call. */
-  async function checkInWindow(ws: Workspace, hold: string, sent: string) {
-    const files = { stdout: join(ws.dir, 'stdout.txt'), stderr: join(ws.dir, 'stderr.txt') };
-    const env = { ...homeEnv(join(ws.dir, 'home')), CRASH_DELAY_MS: '3', CRASH_HOLD_FILE: hold, CRASH_HOLD_AFTER: '7', CRASH_SENT_LOG: sent };
-    const args = ['--disable-warning=ExperimentalWarning', FIXTURE, '--config', ws.config, ...checkArgs(ws, join(ws.dir, 'report.csv'))];
-    const running = await openWindow(args, env, files);
-    const read = (path: string): string => (existsSync(path) ? readFileSync(path, 'utf8') : '');
-    while (!read(files.stdout).includes('CALL 7 ')) {
-      if (!isAlive(running.pid)) throw new Error(`the check ended early: ${read(files.stderr)}`);
-      await pause(20);
-    }
-    return { ...running, stderr: () => read(files.stderr) };
+  async function checkInWindow(ws: Workspace, hold: string, sent: string): Promise<Stoppable> {
+    const running = await startInWindow(ws, checkArgs(ws, join(ws.dir, 'report.csv')), { CRASH_HOLD_FILE: hold, CRASH_HOLD_AFTER: '7', CRASH_SENT_LOG: sent });
+    expect(await running.waitForCall(7), running.stderr()).toBe(true);
+    return running;
   }
 
   it('a batch that is answered in time is saved, the report is written and the lock is free', async () => {
@@ -401,9 +419,9 @@ describe.runIf(WINDOWS)('real process: its console window is closed (Windows)', 
     const sent = join(ws.dir, 'sent-1.log');
     const running = await checkInWindow(ws, hold, sent);
     await closeWindow(running.pid);
-    while (!running.stderr().includes('Interrupt received')) await pause(10);
+    await untilStderr(running, 'Interrupt received');
     writeFileSync(hold, '');
-    expect(await running.exited).toBe(130);
+    expect((await running.exited).code).toBe(130);
     expect(existsSync(join(ws.dataDir, LOCK_FILE))).toBe(false);
     expect(readFileSync(join(ws.dir, 'report.csv'), 'utf8').split('\n')[0]).toBe(HEADER);
     const stored = committed(ws);
@@ -417,7 +435,7 @@ describe.runIf(WINDOWS)('real process: its console window is closed (Windows)', 
     const closedAt = Date.now();
     await closeWindow(running.pid);
     // 129 is our own exit. Windows would have ended the process after 5 s with another code.
-    expect(await running.exited).toBe(129);
+    expect((await running.exited).code).toBe(129);
     expect(Date.now() - closedAt).toBeLessThan(15_000);
     expect(existsSync(join(ws.dataDir, LOCK_FILE))).toBe(false);
     // Everything that was answered is stored, and every number that was sent is charged.

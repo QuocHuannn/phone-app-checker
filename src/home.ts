@@ -1,4 +1,4 @@
-import { closeSync, constants, existsSync, fchmodSync, lstatSync, mkdirSync, readFileSync, unlinkSync, writeSync, type Stats } from 'node:fs';
+import { closeSync, constants, existsSync, fchmodSync, lstatSync, mkdirSync, readFileSync, unlinkSync, writeSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_CONFIG_FILE } from './config.ts';
@@ -95,17 +95,16 @@ export function ensureHomeDirectory(dir: string): void {
   // overlapping the installation tree, on physical paths.
   assertSafeAppRoot(dir, 'app home');
   if (existing === undefined) mkdirSync(dir, { recursive: true, mode: 0o700 });
-  let refusal: Error | undefined;
-  const refuseOthers = (stat: Stats): void => {
-    const uid = process.getuid?.();
-    if (uid === undefined || stat.uid === uid) return;
-    refusal = new Error(`${dir} is owned by uid ${stat.uid}, not by the current user (${uid}); refusing to use it as the app home.`);
-    throw refusal;
-  };
+  const current = process.getuid?.();
   try {
-    hardenDirectory(dir, refuseOthers);
+    hardenDirectory(dir, ({ uid }) => {
+      if (current !== undefined && uid !== current) {
+        throw new Error(`${dir} is owned by uid ${uid}, not by the current user (${current}); refusing to use it as the app home.`);
+      }
+    });
   } catch (error) {
-    throw refusal ?? new Error(`Cannot use ${dir} as the app home: ${(error as Error).message}`, { cause: error });
+    if ((error as NodeJS.ErrnoException).code === undefined) throw error; // Our own refusal.
+    throw new Error(`Cannot use ${dir} as the app home: ${(error as Error).message}`, { cause: error });
   }
 }
 

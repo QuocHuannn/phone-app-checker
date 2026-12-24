@@ -6,10 +6,7 @@ import { windowsProgram } from '../../src/platform.ts';
  * process at once and no handler runs.
  */
 
-const POWERSHELL = windowsProgram('System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-
-/** Joins the console of the process `$target`, as only a process that shares it may touch it. */
-const ATTACH = `
+const NATIVE = `
 $ErrorActionPreference = 'Stop'
 Add-Type -Namespace Native -Name Console -MemberDefinition @'
 [DllImport("kernel32.dll")] public static extern bool FreeConsole();
@@ -19,7 +16,12 @@ Add-Type -Namespace Native -Name Console -MemberDefinition @'
 [DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow();
 [DllImport("user32.dll", SetLastError = true)] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
 '@
-$ignored = [Native.Console]::FreeConsole()
+`;
+
+const POWERSHELL = windowsProgram('System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+
+/** Joins the console of the process `$target`, as only a process that shares it may touch it. */
+const ATTACH = `${NATIVE}$ignored = [Native.Console]::FreeConsole()
 if (-not [Native.Console]::AttachConsole([uint32]$env:TARGET_PID)) { exit 21 }
 `;
 
@@ -54,7 +56,7 @@ async function send(script: string, pid: number): Promise<void> {
   await promise;
 }
 
-/** Press Ctrl+C in the console of `pid`. Start that process with `windowsHide`, which gives it a console of its own. */
+/** Press Ctrl+C in the console of `pid`, a process from `openWindow`. */
 export const pressCtrlC = (pid: number): Promise<void> => send(CTRL_C, pid);
 
 /** Close the console window of `pid`, a process from `openWindow`. */
@@ -69,7 +71,9 @@ export interface WindowProcess {
 export async function openWindow(args: readonly string[], env: Record<string, string>, files: { stdout: string; stderr: string }): Promise<WindowProcess> {
   const quoted = args.map((arg) => `"${arg}"`).join(' ');
   const host = powershell(
-    `$ErrorActionPreference = 'Stop'
+    // A program may be started so that it ignores Ctrl+C, and hands that on to what it starts: a test runner often is.
+    `${NATIVE}
+$ignored = [Native.Console]::SetConsoleCtrlHandler([IntPtr]::Zero, $false)
 $child = Start-Process -FilePath $env:WINDOW_NODE -ArgumentList $env:WINDOW_ARGS -WindowStyle Minimized -PassThru -RedirectStandardOutput $env:WINDOW_STDOUT -RedirectStandardError $env:WINDOW_STDERR
 $ignored = $child.Handle
 [Console]::Out.WriteLine("PID $($child.Id)")

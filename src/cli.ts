@@ -688,6 +688,7 @@ export function createProgram(deps: CliDeps = {}): Command {
         stopGently();
       };
       // Closing the window can send SIGHUP more than once (zsh passes it on again), so it never counts as a second Ctrl-C.
+      let callOff: (() => void) | undefined;
       const onWindowClosed = () => {
         stopGently();
         // Every answer is stored as it comes, the lock goes with the process, and the record still says `running`: the menu
@@ -708,7 +709,6 @@ export function createProgram(deps: CliDeps = {}): Command {
       const letSleep = deps.services?.keepAwake();
       const history = openRunHistory(cfg.dataDir);
       let entry: RunEntry | undefined;
-      let callOff: (() => void) | undefined;
       try {
         mentionWithheldAnswers(store, input, tr);
         const covered = reportApps(store, input, apps, options.out);

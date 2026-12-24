@@ -127,7 +127,9 @@ describe.runIf(WINDOWS)('on a real Windows', () => {
     const store = Store.open(join(home, 'data'));
     store.saveResults('telegram', new Map([['+84901234567', 'yes']]), 1);
     store.close();
-    expect(Store.open(join(home, 'data')).allResults('telegram').size).toBe(1);
+    const again = Store.open(join(home, 'data'));
+    expect(again.allResults('telegram').size).toBe(1);
+    again.close();
   });
 
   it('refuses a link or a junction as a private folder or file, and never opens through one', () => {

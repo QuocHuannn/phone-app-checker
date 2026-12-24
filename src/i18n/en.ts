@@ -613,23 +613,123 @@ export const en = {
   // #endregion closing
 
   // #region accounts
-
+  acctRemoveAsk: ({ app, account }: { app: string; account: string }) =>
+    `Remove the ${app} account "${account}" from this computer? To use it again you will have to log in again.`,
+  acctRemoveNone: ({ app, account }: { app: string; account: string }) => `There is no ${app} account "${account}" on this computer.`,
+  acctRemoveBusy: ({ app, account }: { app: string; account: string }) =>
+    `The files of the ${app} account "${account}" are in use, so nothing was removed. Close other windows of this program and try again.`,
+  acctRemoved: ({ app, account }: { app: string; account: string }) => `The ${app} account "${account}" was removed from this computer.`,
+  acctRemoveLater: 'Some of its files could not be deleted yet. Nothing uses them any more, and they will be deleted the next time you use the program.',
+  acctRemoveUsage: ({ count }: { count: number }) =>
+    `The numbers it checked today (${count}) still count if you log in again under the same name.`,
+  acctRemoveUnlink: ({ app }: { app: string }) =>
+    `${app} itself still lists this computer. Open ${app} on the phone, find the list of linked devices or active sessions, and remove this computer there.`,
+  acctLoginResting: ({ time }: { time: string }) =>
+    `This account still has to rest until ${time}: logging in again does not change that the app asked it to slow down, or that its last lookups failed.`,
   // #endregion accounts
 
   // #region settings
-
+  settingsCapInvalid: 'The daily limit must be a whole number, 1 or more.',
   // #endregion settings
 
   // #region privacy
-
+  privNumberPrompt: 'Phone number of the person to erase: ',
+  numberInvalid: 'This is not a valid phone number. Check the digits; a foreign number needs "+" and its country code.',
+  numberNoTerminal: 'The question for the number would not be visible, because the output does not go to the screen. Pipe the number in instead.',
+  privNeedYes: 'Nothing was changed: there is nobody here to ask for confirmation. Add --yes to confirm.',
+  privCancelled: 'Nothing was changed.',
+  privFound: ({ number }: { number: string }) => `Stored on this computer about ${number}:`,
+  privNothingFound: ({ number }: { number: string }) =>
+    `No answer, log or history entry about ${number} was found. Erasing also cleans the free space of the database file.`,
+  privEraseAsk: ({ number }: { number: string }) => `Erase ${number} for good?`,
+  privRemoved: 'Deleted:',
+  privPeople: ({ count }: { count: number }) => `people: ${count}`,
+  privAnswers: ({ count }: { count: number }) => `saved answers: ${count}`,
+  privAttempts: ({ count }: { count: number }) => `notes about lookups without an answer: ${count}`,
+  privBackups: ({ count }: { count: number }) =>
+    `copies of the database kept by an upgrade: ${count} (needed only to go back to the older version)`,
+  privLogs: ({ count }: { count: number }) => `run logs and temporary files: ${count}`,
+  privRuns: ({ count }: { count: number }) => `entries in the run history: ${count}`,
+  privRecentFiles: ({ count }: { count: number }) => `entries in the list of recent files: ${count}`,
+  privDatabaseProblem: ({ reason }: { reason: string }) =>
+    `The answers were deleted, but the database file could not be cleaned (${reason}), so copies of them may still be inside it. Close other windows of this program, then run the same command again.`,
+  privErased: ({ number }: { number: string }) =>
+    `${number} is erased: the data folder was searched, and the number is not in it any more.`,
+  privNotErased: ({ number }: { number: string }) => `${number} is NOT completely erased. The data folder still has it here:`,
+  privLeftInLogin: ({ app, account }: { app: string; account: string }) =>
+    `the login of the ${app} account "${account}", where the app keeps contacts of its own; removing that account deletes it`,
+  privOwnFiles: 'Your own files are never changed. Take the person out of these yourself:',
+  privFileContains: ({ path }: { path: string }) => `${path} (contains the number)`,
+  privFileUnsearched: ({ path }: { path: string }) => `${path} (could not be searched: open it and look)`,
+  privFilesClean: ({ count }: { count: number }) => `Other lists and reports the program knows of, without this number: ${count}.`,
+  privElsewhere: 'Not erased: copies made elsewhere (backups, cloud folders, email) and what the messaging apps received when the number was looked up.',
+  privLookedUpAgain: 'If the number is still in the next list you check, it will be looked up again.',
+  privNothingOlder: ({ days }: { days: number }) => `Nothing stored is older than ${days} ${days === 1 ? 'day' : 'days'}.`,
+  privFoundOlder: ({ days }: { days: number }) => `Older than ${days} ${days === 1 ? 'day' : 'days'}, with the copies kept by upgrades:`,
+  privPurgeAsk: 'Delete all of this for good?',
+  privNotDeleted: ({ path }: { path: string }) => `Could not be deleted, delete it yourself: ${path}`,
+  privForgottenFiles: 'The lists and reports of those runs are your own files, so they are still there:',
   // #endregion privacy
 
   // #region trial
-
+  trialColPhone: 'Phone number',
+  trialColAsked: 'asked',
+  trialColJudged: 'answered',
+  trialColAgree: 'right',
+  trialColWrongYes: 'wrong yes',
+  trialColWrongNotFound: 'wrong not_found',
+  trialColUnknown: 'no answer',
+  trialPlace: ({ row, app }: { row: number; app: string }) => `row ${row} (${app})`,
+  trialNoColumns: ({ apps }: { apps: string }) =>
+    `The file has no column named after an app (${apps}). Add one per app you want to try, or start from an empty file made with --template.`,
+  trialUnclear: ({ places }: { places: string }) => `Nothing was looked up. These cells are neither yes, no nor empty: ${places}.`,
+  trialConflict: ({ places }: { places: string }) =>
+    `Nothing was looked up. These rows repeat a number with a different answer: ${places}.`,
+  trialNeedsFile: 'Name the file with the numbers and the answers you know. To make an empty one first, use --template with a file name.',
+  trialNothingToJudge: 'The file has no known answer for the apps that are turned on. Write yes or no under an app, or choose apps with --apps.',
+  trialInvalidRows: ({ rows }: { rows: string }) => `Left out, because the phone number is not valid: rows ${rows}`,
+  trialTemplateWritten: ({ path }: { path: string }) => `An empty trial file was written to ${path}`,
+  trialTemplateHow: 'Write one person per row. Under each app write yes or no; leave the cell empty when you do not know. Use people who agreed to it.',
+  trialTemplateExists: ({ path }: { path: string }) =>
+    `${path} already exists and was left as it is. Choose another name for the empty trial file.`,
+  trialTemplateEnding: ({ endings }: { endings: string }) => `The name of the empty trial file must end in ${endings}`,
+  trialVerdictWrong: ({ app, wrong, judged }: { app: string; wrong: number; judged: number }) =>
+    `${app}: ${wrong} of ${judged} answers ${wrong === 1 ? 'is' : 'are'} wrong. Find out why before you use the results of this app.`,
+  trialVerdictRight: ({ app, judged }: { app: string; judged: number }) =>
+    `${app}: all ${judged} answers are right. That shows the app works here, not that it is never wrong.`,
+  trialVerdictTooFew: ({ app, judged, least, each }: { app: string; judged: number; least: number; each: number }) =>
+    `${app}: nothing wrong so far, but ${judged} ${judged === 1 ? 'answer is' : 'answers are'} too few to judge. Use at least ${least} people, with ${each} or more who have the app and ${each} or more who do not.`,
+  trialVerdictNoAnswer: ({ app }: { app: string }) => `${app}: no answer at all, so this says nothing about the app.`,
+  trialRowsWrongNotFound: ({ rows }: { rows: string }) => `has the app, but was not found: rows ${rows}`,
+  trialRowsWrongYes: ({ rows }: { rows: string }) => `does not have the app, but was reported as yes: rows ${rows}`,
+  trialRowsUnknown: ({ rows }: { rows: string }) => `no answer: rows ${rows}`,
+  trialRowsOutOfScope: ({ rows }: { rows: string }) =>
+    `not asked, because the app is not checked for numbers of that country: rows ${rows}`,
+  trialSaved: ({ count }: { count: number }) =>
+    `Answers that were already saved and not asked again: ${count}. Add --ask-again to ask the apps now.`,
+  trialAppsOff: ({ apps }: { apps: string }) =>
+    `Turned off, so their known answers were not used: ${apps}. Name them with --apps to try them.`,
   // #endregion trial
 
   // #region single check
-
+  oneNumberPrompt: 'Phone number to check: ',
+  oneConsentAsk: 'Has this person agreed that you look up which apps they use?',
+  oneNeedConsent: 'Nothing was looked up. Add --consent to confirm that this person agreed to be checked.',
+  oneNotAsked: 'Nothing was looked up.',
+  oneAsking: ({ number, apps }: { number: string; apps: string }) =>
+    `Looking up ${number} on ${apps}. This can take a few minutes: every account pauses between two lookups.`,
+  oneYes: 'yes, has an account',
+  oneNotFound: 'not found (the person may also have hidden the number)',
+  oneSaved: ({ time }: { time: string }) => `saved answer from ${time}`,
+  oneOutOfScope: 'not asked: this app is not checked for numbers of this country',
+  oneNoAccount: 'no answer: no account can be used, log one in first',
+  oneResting: ({ time }: { time: string }) => `no answer: the account is resting until ${time}`,
+  oneDailyCap: ({ time }: { time: string }) => `no answer: today's limit is used up, more from ${time}`,
+  oneStopped: 'no answer: stopped before it came',
+  oneFailed: 'no answer: the app did not say, or the lookup failed',
+  oneOlderYes: ({ time }: { time: string }) => `an older answer from ${time} was yes`,
+  oneOlderNotFound: ({ time }: { time: string }) => `an older answer from ${time} was not found`,
+  lookupStopping: 'Stopping: waiting for the lookups that are out (Ctrl-C again to quit at once)...',
   // #endregion single check
 
   // #region errors

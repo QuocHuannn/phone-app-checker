@@ -118,6 +118,12 @@ export const DEFAULT_APPS: Record<App, AppConfig> = {
   },
 };
 
+/** The daily cap an app starts with, and whether `dailyCap` is above it: a higher one makes a blocked account more likely. */
+export function compareDailyCap(app: App, dailyCap: number): { standard: number; above: boolean } {
+  const standard = DEFAULT_APPS[app].dailyCap;
+  return { standard, above: dailyCap > standard };
+}
+
 export const DEFAULT_CONFIG_FILE = 'checker.config.json';
 
 /** Environment variable that switches the CLI to release mode: config and data live in this directory. */
@@ -308,6 +314,41 @@ function mergeApp(app: App, base: AppConfig, raw: unknown): AppConfig {
   return merged;
 }
 
+/**
+ * The settings in a config document of the current version, checked and completed with the defaults; `dataDir` is still as
+ * written. Throws a `Config error` on the first setting that cannot be used. Whatever writes a config runs it first: a
+ * file it refuses would keep every command, the menu included, from starting.
+ */
+export function readConfigObject(raw: Record<string, unknown>): Config {
+  for (const key of Object.keys(raw)) {
+    if (!TOP_LEVEL_KEYS.includes(key)) fail(`unknown setting "${key}"`);
+  }
+  const defaultRegion = raw.defaultRegion ?? 'VN';
+  if (typeof defaultRegion !== 'string' || !/^[A-Z]{2}$/.test(defaultRegion)) {
+    fail('defaultRegion must be a 2-letter country code such as "VN"');
+  }
+  // "UK" is not ISO (the United Kingdom is "GB"): an unknown code would silently mark every
+  // national number in the CSV invalid.
+  if (!lp().isSupportedCountry(defaultRegion)) fail(`defaultRegion "${defaultRegion}" is not a known country code (for example VN, SG, US, GB)`);
+  const dataDir = raw.dataDir ?? './data';
+  if (typeof dataDir !== 'string' || dataDir.trim() === '') fail('dataDir must be a non-empty string');
+  const maxAgeDays = raw.maxAgeDays ?? 30;
+  if (typeof maxAgeDays !== 'number' || !Number.isFinite(maxAgeDays) || maxAgeDays < 0) {
+    fail('maxAgeDays must be a non-negative number');
+  }
+  const theme = (raw.theme ?? 'auto') as ThemeMode;
+  if (!(THEME_MODES as readonly string[]).includes(theme)) fail(`theme must be one of ${THEME_MODES.join(', ')}`);
+
+  const rawApps = raw.apps ?? {};
+  if (!isPlainObject(rawApps)) fail('apps must be an object');
+  for (const key of Object.keys(rawApps)) {
+    if (!(APPS as readonly string[]).includes(key)) fail(`unknown app "${key}" in apps`);
+  }
+  const apps = {} as Record<App, AppConfig>;
+  for (const app of APPS) apps[app] = mergeApp(app, DEFAULT_APPS[app], rawApps[app]);
+  return { defaultRegion, dataDir, maxAgeDays, theme, apps };
+}
+
 /** Config file that `loadConfig(path, home)` reads: an explicit `path` is cwd-relative, else `<home or cwd>/checker.config.json`. */
 export function configFilePath(path?: string, home?: string): string {
   return path !== undefined ? resolve(path) : join(home === undefined ? process.cwd() : resolve(home), DEFAULT_CONFIG_FILE);
@@ -358,32 +399,7 @@ export function loadConfig(path?: string, home?: string): Config {
       fail(`${file}: ${(error as Error).message}`);
     }
   }
-  for (const key of Object.keys(raw)) {
-    if (!TOP_LEVEL_KEYS.includes(key)) fail(`unknown setting "${key}"`);
-  }
-  const defaultRegion = raw.defaultRegion ?? 'VN';
-  if (typeof defaultRegion !== 'string' || !/^[A-Z]{2}$/.test(defaultRegion)) {
-    fail('defaultRegion must be a 2-letter country code such as "VN"');
-  }
-  // "UK" is not ISO (the United Kingdom is "GB"): an unknown code would silently mark every
-  // national number in the CSV invalid.
-  if (!lp().isSupportedCountry(defaultRegion)) fail(`defaultRegion "${defaultRegion}" is not a known country code (for example VN, SG, US, GB)`);
-  const dataDir = raw.dataDir ?? './data';
-  if (typeof dataDir !== 'string' || dataDir.trim() === '') fail('dataDir must be a non-empty string');
-  const maxAgeDays = raw.maxAgeDays ?? 30;
-  if (typeof maxAgeDays !== 'number' || !Number.isFinite(maxAgeDays) || maxAgeDays < 0) {
-    fail('maxAgeDays must be a non-negative number');
-  }
-  const theme = (raw.theme ?? 'auto') as ThemeMode;
-  if (!(THEME_MODES as readonly string[]).includes(theme)) fail(`theme must be one of ${THEME_MODES.join(', ')}`);
-
-  const rawApps = raw.apps ?? {};
-  if (!isPlainObject(rawApps)) fail('apps must be an object');
-  for (const key of Object.keys(rawApps)) {
-    if (!(APPS as readonly string[]).includes(key)) fail(`unknown app "${key}" in apps`);
-  }
-  const apps = {} as Record<App, AppConfig>;
-  for (const app of APPS) apps[app] = mergeApp(app, DEFAULT_APPS[app], rawApps[app]);
+  const config = readConfigObject(raw);
 
   if (upgrade !== undefined) {
     let backup: string;
@@ -399,7 +415,7 @@ export function loadConfig(path?: string, home?: string): Config {
     );
   }
 
-  return { defaultRegion, dataDir: resolve(base, dataDir), maxAgeDays, theme, apps };
+  return { ...config, dataDir: resolve(base, config.dataDir) };
 }
 
 /** Account names become directory names, so keep them to a safe alphabet. */

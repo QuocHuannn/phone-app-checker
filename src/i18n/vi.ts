@@ -551,23 +551,114 @@ export const vi = {
   // #endregion closing
 
   // #region accounts
-
+  acctRemoveAsk: ({ app, account }) => `Xóa tài khoản "${account}" của ${app} khỏi máy này? Muốn dùng lại thì phải đăng nhập lại.`,
+  acctRemoveNone: ({ app, account }) => `Trên máy này không có tài khoản "${account}" của ${app}.`,
+  acctRemoveBusy: ({ app, account }) =>
+    `File của tài khoản "${account}" (${app}) đang được dùng nên chưa xóa gì. Hãy đóng các cửa sổ khác của chương trình này rồi thử lại.`,
+  acctRemoved: ({ app, account }) => `Đã xóa tài khoản "${account}" của ${app} khỏi máy này.`,
+  acctRemoveLater: 'Còn vài file chưa xóa được. Không còn gì dùng đến chúng nữa, và chúng sẽ được xóa ở lần dùng chương trình tiếp theo.',
+  acctRemoveUsage: ({ count }) => `Các số nó đã tra hôm nay (${count}) vẫn được tính vào hạn mức nếu bạn đăng nhập lại với cùng tên này.`,
+  acctRemoveUnlink: ({ app }) =>
+    `Bản thân ${app} vẫn còn ghi nhận máy này. Hãy mở ${app} trên điện thoại, vào danh sách thiết bị đã liên kết (hoặc phiên đăng nhập) và gỡ máy này ở đó.`,
+  acctLoginResting: ({ time }) =>
+    `Tài khoản này vẫn phải nghỉ đến ${time}: đăng nhập lại không xóa được việc app đã yêu cầu chậm lại, hoặc các lượt tra gần nhất bị lỗi.`,
   // #endregion accounts
 
   // #region settings
-
+  settingsCapInvalid: 'Hạn mức mỗi ngày phải là số nguyên, từ 1 trở lên.',
   // #endregion settings
 
   // #region privacy
-
+  privNumberPrompt: 'Số điện thoại của người cần xóa: ',
+  numberInvalid: 'Đây không phải số điện thoại hợp lệ. Hãy xem lại các chữ số; số nước ngoài cần có "+" và mã quốc gia.',
+  numberNoTerminal: 'Màn hình không hiện được câu hỏi vì kết quả đang ghi ra file. Hãy đưa số vào qua đường ống (pipe).',
+  privNeedYes: 'Chưa thay đổi gì: không có ai ở đây để hỏi xác nhận. Thêm --yes để xác nhận.',
+  privCancelled: 'Chưa thay đổi gì.',
+  privFound: ({ number }) => `Trên máy này đang lưu về ${number}:`,
+  privNothingFound: ({ number }) =>
+    `Không thấy kết quả, nhật ký hay lịch sử nào về ${number}. Lệnh xóa vẫn dọn cả vùng trống trong file dữ liệu.`,
+  privEraseAsk: ({ number }) => `Xóa vĩnh viễn ${number}?`,
+  privRemoved: 'Đã xóa:',
+  privPeople: ({ count }) => `số người: ${count}`,
+  privAnswers: ({ count }) => `kết quả đã lưu: ${count}`,
+  privAttempts: ({ count }) => `ghi chú về lượt tra chưa có trả lời: ${count}`,
+  privBackups: ({ count }) => `bản sao dữ liệu giữ lại khi nâng cấp: ${count} (chỉ cần khi muốn quay về phiên bản cũ)`,
+  privLogs: ({ count }) => `nhật ký chạy và file tạm: ${count}`,
+  privRuns: ({ count }) => `mục trong lịch sử chạy: ${count}`,
+  privRecentFiles: ({ count }) => `mục trong danh sách file gần đây: ${count}`,
+  privDatabaseProblem: ({ reason }) =>
+    `Đã xóa kết quả, nhưng chưa dọn được file dữ liệu (${reason}), nên bên trong có thể vẫn còn bản sao. Hãy đóng các cửa sổ khác của chương trình này rồi chạy lại đúng lệnh này.`,
+  privErased: ({ number }) => `Đã xóa xong ${number}: đã tìm lại trong thư mục dữ liệu và không còn thấy số này.`,
+  privNotErased: ({ number }) => `CHƯA xóa hết ${number}. Trong thư mục dữ liệu vẫn còn ở:`,
+  privLeftInLogin: ({ app, account }) =>
+    `phần đăng nhập của tài khoản "${account}" (${app}), nơi app tự lưu danh bạ của nó; xóa tài khoản đó thì mới hết`,
+  privOwnFiles: 'Chương trình không sửa file của bạn. Hãy tự xóa người này khỏi các file sau:',
+  privFileContains: ({ path }) => `${path} (có số này)`,
+  privFileUnsearched: ({ path }) => `${path} (không tìm bên trong được: hãy mở ra xem)`,
+  privFilesClean: ({ count }) => `Danh sách và báo cáo khác mà chương trình biết, không có số này: ${count}.`,
+  privElsewhere: 'Những nơi không xóa được: bản sao ở chỗ khác (sao lưu máy, thư mục đám mây, email) và những gì các app nhắn tin đã nhận khi tra số này.',
+  privLookedUpAgain: 'Nếu số này còn trong danh sách bạn kiểm tra lần sau, nó sẽ lại được tra.',
+  privNothingOlder: ({ days }) => `Không có dữ liệu nào cũ hơn ${days} ngày.`,
+  privFoundOlder: ({ days }) => `Cũ hơn ${days} ngày, kèm các bản sao giữ lại khi nâng cấp:`,
+  privPurgeAsk: 'Xóa vĩnh viễn tất cả những mục này?',
+  privNotDeleted: ({ path }) => `Không xóa được, hãy tự xóa: ${path}`,
+  privForgottenFiles: 'Danh sách và báo cáo của các lần chạy đó là file của bạn nên vẫn còn nguyên:',
   // #endregion privacy
 
   // #region trial
-
+  trialColPhone: 'Số điện thoại',
+  trialColAsked: 'đã hỏi',
+  trialColJudged: 'có trả lời',
+  trialColAgree: 'đúng',
+  trialColWrongYes: 'sai: báo có',
+  trialColWrongNotFound: 'sai: báo không thấy',
+  trialColUnknown: 'chưa có trả lời',
+  trialPlace: ({ row, app }) => `dòng ${row} (${app})`,
+  trialNoColumns: ({ apps }) =>
+    `File không có cột nào mang tên app (${apps}). Hãy thêm một cột cho mỗi app muốn thử, hoặc tạo file mẫu trống bằng --template.`,
+  trialUnclear: ({ places }) => `Chưa tra số nào. Các ô này không phải có, không hay để trống: ${places}.`,
+  trialConflict: ({ places }) => `Chưa tra số nào. Các dòng này lặp lại một số nhưng ghi đáp án khác: ${places}.`,
+  trialNeedsFile: 'Hãy ghi tên file có các số và đáp án đã biết. Để tạo file mẫu trống trước, dùng --template kèm tên file.',
+  trialNothingToJudge: 'File chưa có đáp án nào cho các app đang bật. Hãy ghi có hoặc không dưới tên app, hoặc chọn app bằng --apps.',
+  trialInvalidRows: ({ rows }) => `Bỏ qua vì số điện thoại không hợp lệ: dòng ${rows}`,
+  trialTemplateWritten: ({ path }) => `Đã tạo file mẫu trống: ${path}`,
+  trialTemplateHow: 'Mỗi dòng ghi một người. Dưới mỗi app ghi có hoặc không; không biết thì để trống. Chỉ dùng số của những người đã đồng ý.',
+  trialTemplateExists: ({ path }) => `${path} đã có sẵn và được giữ nguyên. Hãy chọn tên khác cho file mẫu.`,
+  trialTemplateEnding: ({ endings }) => `Tên file mẫu phải có đuôi ${endings}`,
+  trialVerdictWrong: ({ app, wrong, judged }) =>
+    `${app}: sai ${wrong} trên ${judged} câu trả lời. Hãy tìm hiểu vì sao trước khi dùng kết quả của app này.`,
+  trialVerdictRight: ({ app, judged }) =>
+    `${app}: đúng cả ${judged} câu trả lời. Như vậy là app chạy được ở đây, không có nghĩa là không bao giờ sai.`,
+  trialVerdictTooFew: ({ app, judged, least, each }) =>
+    `${app}: chưa thấy sai, nhưng ${judged} câu trả lời là quá ít để kết luận. Nên thử ít nhất ${least} người, trong đó từ ${each} người có và từ ${each} người không có app này.`,
+  trialVerdictNoAnswer: ({ app }) => `${app}: chưa có câu trả lời nào nên chưa nói được gì về app này.`,
+  trialRowsWrongNotFound: ({ rows }) => `có dùng app nhưng báo không thấy: dòng ${rows}`,
+  trialRowsWrongYes: ({ rows }) => `không dùng app nhưng báo có: dòng ${rows}`,
+  trialRowsUnknown: ({ rows }) => `chưa có trả lời: dòng ${rows}`,
+  trialRowsOutOfScope: ({ rows }) => `không hỏi, vì app này không tra số của nước đó: dòng ${rows}`,
+  trialSaved: ({ count }) => `Số câu trả lời đã lưu từ trước, không hỏi lại: ${count}. Thêm --ask-again để hỏi lại các app ngay.`,
+  trialAppsOff: ({ apps }) =>
+    `Các app đang tắt nên chưa thử, dù file có đáp án: ${apps}. Muốn thử thì ghi tên chúng sau --apps.`,
   // #endregion trial
 
   // #region single check
-
+  oneNumberPrompt: 'Số điện thoại cần kiểm tra: ',
+  oneConsentAsk: 'Người này đã đồng ý cho bạn tra họ dùng app nào chưa?',
+  oneNeedConsent: 'Chưa tra gì. Thêm --consent để xác nhận người này đã đồng ý cho kiểm tra.',
+  oneNotAsked: 'Chưa tra gì.',
+  oneAsking: ({ number, apps }) => `Đang tra ${number} trên ${apps}. Có thể mất vài phút vì mỗi tài khoản phải nghỉ giữa hai lượt tra.`,
+  oneYes: 'có tài khoản',
+  oneNotFound: 'không thấy (cũng có thể người này đã ẩn số)',
+  oneSaved: ({ time }) => `kết quả đã lưu lúc ${time}`,
+  oneOutOfScope: 'không tra: app này không kiểm tra số của nước này',
+  oneNoAccount: 'chưa có trả lời: không có tài khoản dùng được, hãy đăng nhập trước',
+  oneResting: ({ time }) => `chưa có trả lời: tài khoản đang nghỉ đến ${time}`,
+  oneDailyCap: ({ time }) => `chưa có trả lời: đã hết hạn mức hôm nay, tra tiếp được từ ${time}`,
+  oneStopped: 'chưa có trả lời: đã dừng trước khi có kết quả',
+  oneFailed: 'chưa có trả lời: app không cho biết, hoặc lượt tra bị lỗi',
+  oneOlderYes: ({ time }) => `kết quả cũ lúc ${time} là có`,
+  oneOlderNotFound: ({ time }) => `kết quả cũ lúc ${time} là không thấy`,
+  lookupStopping: 'Đang dừng: chờ nốt các lượt tra đã gửi (nhấn Ctrl-C lần nữa để thoát ngay)...',
   // #endregion single check
 
   // #region errors

@@ -737,3 +737,36 @@ describe('failed checks', () => {
     expect(openIn(copyDir).getResult('+84900000001', 'telegram')?.status).toBe('yes');
   });
 });
+
+describe('what is kept about people', () => {
+  const NUMBER = '+84901234567';
+
+  it('every table with a phone number is covered by erasing and purging', () => {
+    // A table added later with a number in it must be added to PERSON_TABLES too, or erasing would miss it.
+    const store = openIn(tempDir());
+    const tables = store.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => String(row.name));
+    const withNumbers = tables.filter((table) => store.db.prepare(`SELECT name FROM pragma_table_info('${table}')`).all().some((column) => column.name === 'e164'));
+    for (const table of withNumbers) {
+      const columns = store.db.prepare(`SELECT name, type FROM pragma_table_info('${table}') WHERE "notnull" = 1 AND dflt_value IS NULL`).all();
+      const values = columns.map(({ name, type }) => (name === 'e164' ? `'${NUMBER}'` : type === 'TEXT' ? "'x'" : '5'));
+      store.db.exec(`INSERT INTO ${table} (${columns.map(({ name }) => String(name)).join(', ')}) VALUES (${values.join(', ')})`);
+    }
+    const rows = (): number => withNumbers.reduce((sum, table) => sum + Number(store.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()?.n), 0);
+    expect(rows()).toBe(withNumbers.length);
+    expect(store.deleteTraces({ before: 5 })).toEqual({ people: 0, answers: 0, attempts: 0 });
+    expect(rows()).toBe(withNumbers.length);
+    expect(store.traces({ before: 6 })).toEqual({ people: 1, answers: 1, attempts: withNumbers.length - 1 });
+    store.deleteTraces({ e164: NUMBER });
+    expect(rows()).toBe(0);
+  });
+
+  it('a deleted row is overwritten in the file, in every store', () => {
+    const dir = tempDir();
+    const store = openIn(dir);
+    store.recordFailedChecks('telegram', [NUMBER], 1);
+    store.saveResults('telegram', new Map([['+84912345678', 'yes']]), 1);
+    store.deleteTraces({ e164: NUMBER });
+    store.close();
+    expect(readFileSync(join(dir, 'checker.db')).includes(NUMBER)).toBe(false);
+  });
+});

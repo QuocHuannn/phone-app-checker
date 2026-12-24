@@ -8,7 +8,7 @@ import { CURRENT_CONFIG_VERSION } from '../src/config.ts';
 import { DOCTOR_FOOTER } from '../src/doctor.ts';
 import { Store } from '../src/store.ts';
 import { APPS, AccountBanned, type Adapter, type App, type CheckStatus } from '../src/types.ts';
-import { displayWidth } from '../src/ui.ts';
+import { displayWidth, formatLocalTime } from '../src/ui.ts';
 import { COLS, REPORT_HEADER, reportLine } from './helpers/report-rows.ts';
 
 const NOW = Date.UTC(2026, 9, 8, 5, 0, 0);
@@ -505,6 +505,44 @@ describe('login', () => {
     expect(login?.helpInformation()).toContain('--method <method>');
     expect(login?.helpInformation()).toContain('--phone <number>');
     expect(login?.helpInformation()).not.toContain('--lang');
+  });
+});
+
+describe('login to an account that has to rest', () => {
+  const HOUR = 60 * 60 * 1000;
+  const seed = (state: { cooldownUntil: number; disabledReason?: string }) => {
+    const store = Store.open(join(env.dir, 'data'));
+    store.saveAccount({ ...store.getAccount('telegram', 'a'), day: '2026-10-08', usedToday: 7, nextAllowedAt: NOW + 60_000, ...state });
+    store.close();
+  };
+  const state = () => {
+    const store = Store.open(join(env.dir, 'data'));
+    try {
+      return store.getAccount('telegram', 'a');
+    } finally {
+      store.close();
+    }
+  };
+
+  it('does not end the rest and says until when it lasts; account-reset does end it', async () => {
+    seed({ cooldownUntil: NOW + 5 * HOUR, disabledReason: 'logged out' });
+    await run(['login', 'telegram', '--account', 'a']);
+    expect(state()).toMatchObject({ disabledReason: null, cooldownUntil: NOW + 5 * HOUR, nextAllowedAt: NOW + 60_000, usedToday: 7 });
+    expect(env.logs.filter((line) => line.includes('has to rest until'))).toEqual([expect.stringContaining(formatLocalTime(NOW + 5 * HOUR, NOW))]);
+
+    // The next check leaves it alone.
+    await run(['check', env.csv, '--out', env.out, '--apps', 'telegram', '--no-wait']);
+    expect(env.calls).toEqual([]);
+
+    await run(['account-reset', 'telegram', 'a']);
+    expect(state()).toMatchObject({ cooldownUntil: 0, nextAllowedAt: 0, usedToday: 7 });
+  });
+
+  it('says nothing about a rest that is over', async () => {
+    seed({ cooldownUntil: NOW - 1 });
+    await run(['login', 'telegram', '--account', 'a']);
+    expect(env.logs.join('\n')).toContain('Logged in telegram');
+    expect(env.logs.join('\n')).not.toContain('rest until');
   });
 });
 

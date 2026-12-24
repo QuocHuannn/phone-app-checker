@@ -552,23 +552,117 @@ export const ms = {
   // #endregion closing
 
   // #region accounts
-
+  acctRemoveAsk: ({ app, account }) =>
+    `Buang akaun ${app} "${account}" daripada komputer ini? Untuk menggunakannya semula, anda perlu log masuk semula.`,
+  acctRemoveNone: ({ app, account }) => `Tiada akaun ${app} "${account}" pada komputer ini.`,
+  acctRemoveBusy: ({ app, account }) =>
+    `Fail akaun ${app} "${account}" sedang digunakan, jadi tiada apa-apa dibuang. Tutup tetingkap lain program ini dan cuba lagi.`,
+  acctRemoved: ({ app, account }) => `Akaun ${app} "${account}" telah dibuang daripada komputer ini.`,
+  acctRemoveLater: 'Sebahagian failnya belum dapat dipadam. Fail itu tidak digunakan lagi dan akan dipadam apabila program digunakan lagi.',
+  acctRemoveUsage: ({ count }) =>
+    `Nombor yang disemaknya hari ini (${count}) masih dikira jika anda log masuk semula dengan nama yang sama.`,
+  acctRemoveUnlink: ({ app }) =>
+    `${app} sendiri masih menyenaraikan komputer ini. Buka ${app} pada telefon, cari senarai peranti terpaut atau sesi aktif, dan buang komputer ini di situ.`,
+  acctLoginResting: ({ time }) =>
+    `Akaun ini masih perlu berehat hingga ${time}: log masuk semula tidak mengubah hakikat bahawa aplikasi memintanya perlahan, atau semakan terakhirnya gagal.`,
   // #endregion accounts
 
   // #region settings
-
+  settingsCapInvalid: 'Had harian mestilah nombor bulat, sekurang-kurangnya 1.',
   // #endregion settings
 
   // #region privacy
-
+  privNumberPrompt: 'Nombor telefon orang yang datanya hendak dipadam: ',
+  numberInvalid: 'Ini bukan nombor telefon yang sah. Semak digitnya; nombor luar negara memerlukan "+" dan kod negaranya.',
+  numberNoTerminal: 'Soalan tentang nombor tidak akan kelihatan kerana output tidak dipaparkan pada skrin. Hantar nombor melalui pipe.',
+  privNeedYes: 'Tiada apa-apa diubah: tiada sesiapa untuk ditanya pengesahan. Tambah --yes untuk mengesahkan.',
+  privCancelled: 'Tiada apa-apa diubah.',
+  privFound: ({ number }) => `Yang disimpan pada komputer ini tentang ${number}:`,
+  privNothingFound: ({ number }) =>
+    `Tiada jawapan, log atau sejarah tentang ${number} ditemui. Pemadaman juga membersihkan ruang kosong dalam fail pangkalan data.`,
+  privEraseAsk: ({ number }) => `Padam ${number} secara kekal?`,
+  privRemoved: 'Dipadam:',
+  privPeople: ({ count }) => `bilangan orang: ${count}`,
+  privAnswers: ({ count }) => `jawapan disimpan: ${count}`,
+  privAttempts: ({ count }) => `nota carian tanpa jawapan: ${count}`,
+  privBackups: ({ count }) => `salinan pangkalan data daripada naik taraf: ${count} (hanya perlu untuk kembali ke versi lama)`,
+  privLogs: ({ count }) => `log dan fail sementara: ${count}`,
+  privRuns: ({ count }) => `entri sejarah: ${count}`,
+  privRecentFiles: ({ count }) => `entri senarai fail terkini: ${count}`,
+  privDatabaseProblem: ({ reason }) =>
+    `Jawapan telah dipadam, tetapi fail pangkalan data belum dapat dibersihkan (${reason}), jadi salinannya mungkin masih ada di dalamnya. Tutup tetingkap lain program ini, kemudian jalankan arahan yang sama sekali lagi.`,
+  privErased: ({ number }) => `${number} telah dipadam: folder data telah diperiksa dan nombor itu tiada lagi di dalamnya.`,
+  privNotErased: ({ number }) => `${number} BELUM dipadam sepenuhnya. Dalam folder data ia masih ada di:`,
+  privLeftInLogin: ({ app, account }) =>
+    `data log masuk akaun ${app} "${account}", tempat aplikasi menyimpan kenalannya sendiri; membuang akaun itu akan memadamnya`,
+  privOwnFiles: 'Fail anda sendiri tidak pernah diubah. Buang sendiri orang ini daripada fail berikut:',
+  privFileContains: ({ path }) => `${path} (mengandungi nombor ini)`,
+  privFileUnsearched: ({ path }) => `${path} (tidak dapat diperiksa: buka dan lihat sendiri)`,
+  privFilesClean: ({ count }) => `Senarai dan laporan lain yang diketahui program, tanpa nombor ini: ${count}.`,
+  privElsewhere: 'Tidak dipadam: salinan di tempat lain (sandaran, folder awan, e-mel) dan apa yang telah diterima oleh aplikasi mesej semasa nombor ini dicari.',
+  privLookedUpAgain: 'Jika nombor ini masih ada dalam senarai seterusnya, ia akan disemak lagi.',
+  privNothingOlder: ({ days }) => `Tiada data yang lebih lama daripada ${days} hari.`,
+  privFoundOlder: ({ days }) => `Lebih lama daripada ${days} hari, berserta salinan daripada naik taraf:`,
+  privPurgeAsk: 'Padam semua ini secara kekal?',
+  privNotDeleted: ({ path }) => `Tidak dapat dipadam, padam sendiri: ${path}`,
+  privForgottenFiles: 'Senarai dan laporan semakan tersebut ialah fail anda sendiri, jadi ia masih ada:',
   // #endregion privacy
 
   // #region trial
-
+  trialColPhone: 'Nombor telefon',
+  trialColAsked: 'ditanya',
+  trialColJudged: 'dijawab',
+  trialColAgree: 'betul',
+  trialColWrongYes: 'salah: ada',
+  trialColWrongNotFound: 'salah: tiada',
+  trialColUnknown: 'tiada jawapan',
+  trialPlace: ({ row, app }) => `baris ${row} (${app})`,
+  trialNoColumns: ({ apps }) =>
+    `Fail ini tiada lajur bernama aplikasi (${apps}). Tambah satu lajur bagi setiap aplikasi yang hendak dicuba, atau mulakan dengan fail kosong yang dibuat dengan --template.`,
+  trialUnclear: ({ places }) => `Belum ada yang disemak. Sel berikut bukan ya, tidak atau kosong: ${places}.`,
+  trialConflict: ({ places }) => `Belum ada yang disemak. Baris berikut mengulang nombor dengan jawapan berbeza: ${places}.`,
+  trialNeedsFile: 'Nyatakan fail yang mengandungi nombor dan jawapan yang anda tahu. Untuk membuat fail kosong dahulu, guna --template dengan nama fail.',
+  trialNothingToJudge: 'Fail ini tiada jawapan bagi aplikasi yang dihidupkan. Tulis yes atau no di bawah aplikasi, atau pilih aplikasi dengan --apps.',
+  trialInvalidRows: ({ rows }) => `Diketepikan kerana nombor telefon tidak sah: baris ${rows}`,
+  trialTemplateWritten: ({ path }) => `Fail percubaan kosong ditulis ke ${path}`,
+  trialTemplateHow: 'Tulis seorang bagi setiap baris. Di bawah setiap aplikasi tulis yes atau no; biarkan sel kosong jika tidak tahu. Gunakan orang yang telah bersetuju.',
+  trialTemplateExists: ({ path }) => `${path} sudah wujud dan tidak diubah. Pilih nama lain untuk fail percubaan kosong.`,
+  trialTemplateEnding: ({ endings }) => `Nama fail percubaan kosong mesti berakhir dengan ${endings}`,
+  trialVerdictWrong: ({ app, wrong, judged }) =>
+    `${app}: ${wrong} daripada ${judged} jawapan salah. Cari puncanya sebelum menggunakan hasil aplikasi ini.`,
+  trialVerdictRight: ({ app, judged }) =>
+    `${app}: semua ${judged} jawapan betul. Itu menunjukkan aplikasi ini berfungsi di sini, bukan bahawa ia tidak pernah salah.`,
+  trialVerdictTooFew: ({ app, judged, least, each }) =>
+    `${app}: setakat ini tiada yang salah, tetapi ${judged} jawapan terlalu sedikit untuk menilai. Gunakan sekurang-kurangnya ${least} orang, dengan ${each} atau lebih yang ada aplikasi ini dan ${each} atau lebih yang tiada.`,
+  trialVerdictNoAnswer: ({ app }) => `${app}: tiada jawapan langsung, jadi belum ada apa-apa untuk dinilai.`,
+  trialRowsWrongNotFound: ({ rows }) => `ada aplikasi, tetapi tidak ditemui: baris ${rows}`,
+  trialRowsWrongYes: ({ rows }) => `tiada aplikasi, tetapi dilaporkan ada: baris ${rows}`,
+  trialRowsUnknown: ({ rows }) => `tiada jawapan: baris ${rows}`,
+  trialRowsOutOfScope: ({ rows }) => `tidak ditanya, kerana aplikasi ini tidak disemak bagi nombor negara itu: baris ${rows}`,
+  trialSaved: ({ count }) => `Jawapan yang sudah disimpan dan tidak ditanya lagi: ${count}. Tambah --ask-again untuk bertanya sekarang.`,
+  trialAppsOff: ({ apps }) =>
+    `Dimatikan, jadi jawapannya tidak digunakan: ${apps}. Nyatakan dengan --apps untuk mencubanya.`,
   // #endregion trial
 
   // #region single check
-
+  oneNumberPrompt: 'Nombor telefon untuk disemak: ',
+  oneConsentAsk: 'Adakah orang ini bersetuju anda mencari aplikasi yang digunakannya?',
+  oneNeedConsent: 'Belum ada yang disemak. Tambah --consent untuk mengesahkan orang ini bersetuju disemak.',
+  oneNotAsked: 'Belum ada yang disemak.',
+  oneAsking: ({ number, apps }) =>
+    `Menyemak ${number} pada ${apps}. Ini mungkin mengambil beberapa minit: setiap akaun berhenti seketika antara dua semakan.`,
+  oneYes: 'ya, ada akaun',
+  oneNotFound: 'tidak ditemui (mungkin juga nombornya disembunyikan)',
+  oneSaved: ({ time }) => `jawapan disimpan pada ${time}`,
+  oneOutOfScope: 'tidak ditanya: aplikasi ini tidak disemak bagi nombor negara ini',
+  oneNoAccount: 'tiada jawapan: tiada akaun boleh digunakan, log masuk dahulu',
+  oneResting: ({ time }) => `tiada jawapan: akaun berehat hingga ${time}`,
+  oneDailyCap: ({ time }) => `tiada jawapan: had hari ini telah habis, boleh lagi mulai ${time}`,
+  oneStopped: 'tiada jawapan: dihentikan sebelum jawapan diterima',
+  oneFailed: 'tiada jawapan: aplikasi tidak memberitahu, atau semakan gagal',
+  oneOlderYes: ({ time }) => `jawapan lama pada ${time}: ya`,
+  oneOlderNotFound: ({ time }) => `jawapan lama pada ${time}: tidak ditemui`,
+  lookupStopping: 'Menghentikan: menunggu semakan yang telah dihantar (Ctrl-C sekali lagi untuk terus keluar)...',
   // #endregion single check
 
   // #region errors

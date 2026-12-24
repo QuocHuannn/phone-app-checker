@@ -3,7 +3,9 @@ import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { Command, InvalidArgumentError, Option } from 'commander';
 import { loadAdapter as defaultLoadAdapter } from './adapters/index.ts';
+import { finishAccountRemovals } from './accounts.ts';
 import { listDevices } from './android/adb.ts';
+import { registerCommands } from './commands/index.ts';
 import {
   accountDirPath,
   assertAccountName,
@@ -187,9 +189,13 @@ function lockDataDir(dataDir: string): RunLock {
   return acquireRunLock(dataDir);
 }
 
-/** Open the database and, when that upgraded it, say where the previous one was kept (once: the next open finds nothing to upgrade). */
+/**
+ * Open the database and, when that upgraded it, say where the previous one was kept (once: the next open finds nothing to upgrade).
+ * Nearly every command comes here, so this is also where an interrupted `account-remove` is finished.
+ */
 function openStore(dataDir: string, log: (message: string) => void): Store {
   const store = Store.open(dataDir);
+  finishAccountRemovals(dataDir);
   if (store.upgradeBackup !== undefined) {
     log(`Results database upgraded. The previous database was kept at ${terminalSafe(store.upgradeBackup, DISPLAY_PATH_MAX)}`);
   }
@@ -476,12 +482,16 @@ export function createProgram(deps: CliDeps = {}): Command {
         }
         // Account state is touched only after a successful login.
         const store = openStore(cfg.dataDir, log);
+        let restsUntil: number;
         try {
-          store.resetAccount(app, options.account);
+          store.recordLogin(app, options.account);
+          restsUntil = store.getAccount(app, options.account).cooldownUntil;
         } finally {
           store.close();
         }
-        log(translate(loginLanguage(options.lang), 'loginDone', { app, account: options.account }));
+        const lang = loginLanguage(options.lang);
+        log(translate(lang, 'loginDone', { app, account: options.account }));
+        if (restsUntil > now()) log(translate(lang, 'acctLoginResting', { time: formatLocalTime(restsUntil, now()) }));
       } finally {
         lock.release();
       }
@@ -800,6 +810,31 @@ export function createProgram(deps: CliDeps = {}): Command {
       print(formatDoctor(checks));
       if (checks.some((check) => check.level === 'fail')) process.exitCode = 1;
     }));
+
+  registerCommands(program, {
+    guarded,
+    config,
+    lang: () => loginLanguage(undefined),
+    log,
+    print,
+    exit,
+    now,
+    sleep: deps.sleep,
+    random: deps.random,
+    loadAdapter,
+    services: deps.services,
+    terminal: deps.terminal ?? { input: process.stdin, output: process.stdout },
+    ui: getUi,
+    display,
+    openStore: (dataDir) => openStore(dataDir, log),
+    openLockedStore: (dataDir) => openLockedStore(dataDir, log),
+    endState,
+    outliveTerminal: () => outliveTerminal(process.stdout, process.stderr, display),
+    parseApp,
+    resolveApps,
+    parseNonNegative,
+    shownPath,
+  });
 
   // Internal: lets install.sh / uninstall.sh find the run lock the same way every other command does.
   // Reads the config but never creates the app home or the config file.

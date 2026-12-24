@@ -161,6 +161,31 @@ describe('choosing between columns with a promising title', () => {
     expect(parsePhoneCsv(twoColumns(`Home phone,${title}`, 20, 3), opts).column).toBe(title);
   });
 
+  it.each(['Parent phone', 'SĐT vợ', 'SĐT phụ huynh', 'Partner phone', 'Driver phone', 'Store phone'])('an almost empty Phone column never loses to a full "%s"', (other) => {
+    // One number in 40 rows; and none at all in the sampled rows, only later.
+    const sparse = parsePhoneCsv(twoColumns(`Phone,${other}`, 60, 1).replace('\n,', '\n0901234567,'), opts);
+    const late = parsePhoneCsv(`Phone,${other}\n${',0987654321\n'.repeat(250)}0901234567,0987654322\n`, opts);
+    for (const parsed of [sparse, late]) {
+      expect(parsed).toMatchObject({ column: 'Phone', otherPhoneColumns: [2], someoneElse: false });
+      expect(parsed.entries.filter((entry) => entry.phone !== null)).toHaveLength(1);
+    }
+    expect(parsePhoneCsv(`Name,${other}\nAn,0901234567\n`, opts)).toMatchObject({ column: other, someoneElse: true });
+  });
+
+  it('an almost empty phone column that loses to its equal is still named, a column about phones is not', () => {
+    expect(parsePhoneCsv('Phone,Mobile,Phone type\n,0901234567,Nokia\n,0912345678,iPhone\n', opts)).toMatchObject({ column: 'Mobile', otherPhoneColumns: [1] });
+  });
+
+  it.each(['PhoneNumber', 'CustomerPhone', 'MobileNumber', 'Phone1', 'SĐT1', 'SốĐT', 'phonenumber', 'WhatsApp'])('%s, written together, comes before Store phone', (title) => {
+    expect(parsePhoneCsv(twoColumns(`Store phone,${title}`, 20, 30).replace(/^,/m, '0911111111,'), opts)).toMatchObject({ column: title, someoneElse: false });
+  });
+
+  it.each(['Khách hàng', 'Số KH', 'Numero'])('does not guess between a full "%s" column and one titled as somebody else\'s', (title) => {
+    const text = `${title},SĐT nhân viên\n0901234567,0987654321\n0912345678,0987654322\n`;
+    expect(() => parsePhoneCsv(text, opts)).toThrow(expect.objectContaining({ name: 'PhoneColumnError', choices: [1, 2] }));
+    expect(parsePhoneCsv(text, { ...opts, column: '2' })).toMatchObject({ column: 'SĐT nhân viên', someoneElse: false });
+  });
+
   it('a revenue column called DT does not pass for a phone column', () => {
     expect(parsePhoneCsv('DT,SĐT KH\n901234567,0901234567\n912345678,\n', opts).column).toBe('SĐT KH');
   });

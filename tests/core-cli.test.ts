@@ -329,10 +329,30 @@ describe('check', () => {
 });
 
 describe('a file with several phone columns', () => {
+  it.each(['check', 'report'])('%s warns, but goes on, when the only phone column is titled as somebody else\'s', async (command) => {
+    writeFileSync(env.csv, 'Tên,SĐT phụ huynh\nAn,0901234567\n');
+    const warning = 'The column "SĐT phụ huynh" looks like somebody else\'s number, not the customer\'s. Continue only if these people agreed to be checked.';
+    await run([command, env.csv, '--out', env.out, '--apps', 'telegram']);
+    expect(env.logs).toContain(warning);
+    expect(existsSync(env.out)).toBe(true);
+    env.logs.length = 0;
+    await run([command, env.csv, '--out', env.out, '--apps', 'telegram', '--column', '2']);
+    expect(env.logs).not.toContain(warning);
+  });
+
+  it.each(['check', 'report'])('%s refuses to guess between somebody else\'s column and an unmarked one full of numbers', async (command) => {
+    writeFileSync(env.csv, 'Khách hàng,SĐT nhân viên\n0901234567,0987654321\n0912345678,0987654321\n');
+    await expect(run([command, env.csv, '--out', env.out])).rejects.toThrow(/1 "Khách hàng", 2 "SĐT nhân viên"\. Name the right one with --column <number>/);
+    expect(env.calls).toEqual([]);
+    expect(existsSync(env.out)).toBe(false);
+    await run([command, env.csv, '--out', env.out, '--column', '1']);
+    expect(readFileSync(env.out, 'utf8')).toContain('+84901234567');
+  });
+
   it.each(['check', 'report'])('%s names the others and how to switch', async (command) => {
     writeFileSync(env.csv, 'SĐT khách hàng,SĐT cửa hàng\n0901234567,0987654321\n');
     await run([command, env.csv, '--out', env.out, '--apps', 'telegram']);
-    expect(env.logs).toContain('other columns also hold phone numbers: 2 "SĐT cửa hàng"; make sure this is the right one, or switch with --column <number>');
+    expect(env.logs).toContain('this file has other phone columns: 2 "SĐT cửa hàng"; make sure this is the right one, or switch with --column <number>');
   });
 });
 

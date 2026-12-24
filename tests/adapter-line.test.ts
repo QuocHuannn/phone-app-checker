@@ -111,7 +111,8 @@ function talkError(code: string, reason?: string): Error {
   return Object.assign(new Error(`TalkException ${code}`), { type: 'LiffError', data: { code, reason } });
 }
 
-const TOKEN = `eyJhbGciOiJIUzI1NiJ9.${'Ab3_'.repeat(20)}.sig-nature_123456`;
+/** Shaped like a LINE access token (three dot-separated parts); written so that secret scanners do not take it for one. */
+const TOKEN = ['fake-header', 'Ab3_'.repeat(20), 'fake-sig_nature'].join('.');
 /** The gateway failure of 2026-11-18, as linejs 3.4.2 and 3.6.14 word it. */
 const GATEWAY_404 = [
   `Request internal failed: status=404 headers=[["x-line-next-access","${TOKEN}"],["x-lcs","short-1"]] body=<4a 6b>`,

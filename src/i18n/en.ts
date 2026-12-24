@@ -569,9 +569,14 @@ export const en = {
   resetNothing: ({ app, account }: { app: string; account: string }) =>
     `${app} account "${account}" is neither resting nor disabled; there is nothing to clear.`,
   previewOtherPhones: ({ list }: { list: string }) =>
-    `Other columns also hold phone numbers: ${list}. Make sure this is the column of the people who agreed; type a number to switch.`,
+    `This file has other phone columns: ${list}. Make sure this is the column of the people who agreed; type a number to switch.`,
   cliOtherPhones: ({ list }: { list: string }) =>
-    `other columns also hold phone numbers: ${list}; make sure this is the right one, or switch with --column <number>`,
+    `this file has other phone columns: ${list}; make sure this is the right one, or switch with --column <number>`,
   reportDiffers: ({ path }: { path: string }) =>
     `File ${path} is a report with other numbers, or made from another file or phone column. Overwrite it`,
+  csvSomeoneElse: ({ name }: { name: string }) =>
+    `The column "${name}" looks like somebody else's number, not the customer's. Continue only if these people agreed to be checked.`,
+  previewUndecided: ({ list }: { list: string }) =>
+    `Cannot tell which column holds the numbers of the people to check: ${list}. One is titled as somebody else's number, another holds phone numbers too.`,
+  previewPromptPick: 'Type the number of the column to check, or b = pick another file: ',
 };

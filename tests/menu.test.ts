@@ -431,12 +431,30 @@ describe('1 - the phone column', () => {
     expect(rebuild.runs).toEqual([['report', '--out', OUT(), '--apps', 'telegram', '--column=3', '--', csv]]);
   });
 
+  it('asks which column to check when only a person can tell, and Enter picks none', async () => {
+    const csv = file('Khách hàng,SĐT nhân viên\n0901234567,0987654321\n0912345678,0987654322\n');
+    const f = fixture(['1', csv, '', 'y', '1', '', '', '0'], { accounts: { telegram: ['a'] } });
+    await runMenu(f.host);
+    expect(f.flat()).toContain('Cannot tell which column holds the numbers of the people to check: 1 "Khách hàng", 2 "SĐT nhân viên".');
+    expect(f.flat()).toContain('Type the number of the column to check, or b = pick another file:');
+    expect(f.flat()).not.toContain('--column');
+    expect(f.runs).toEqual([['check', '--out', OUT(), '--apps', 'telegram', '--column=1', '--', csv]]);
+  });
+
+  it('warns when the detected column is somebody else\'s, and not once the user has named it', async () => {
+    const csv = file('Tên,SĐT vợ\nAn,0901234567\n');
+    const f = fixture(['1', csv, '2', '', '', '0'], { accounts: { telegram: ['a'] } });
+    await runMenu(f.host);
+    expect(f.flat().match(/The column "SĐT vợ" looks like somebody else's number/g)).toHaveLength(1);
+    expect(f.runs).toHaveLength(1);
+  });
+
   it('names the other phone columns in one line, and stops once a column was chosen', async () => {
     const csv = file('SĐT khách hàng,SĐT cửa hàng\n,0987654321\n0901234567,0987654322\n');
     const f = fixture(['1', csv, '1', '', '', '0'], { accounts: { telegram: ['a'] } });
     await runMenu(f.host);
     expect(f.flat()).toContain('phone column "SĐT khách hàng"');
-    expect(f.flat().match(/Other columns also hold phone numbers: 2 "SĐT cửa hàng"\. Make sure this is the column of the people who agreed; type a number to switch\./g)).toHaveLength(1);
+    expect(f.flat().match(/This file has other phone columns: 2 "SĐT cửa hàng"\. Make sure this is the column of the people who agreed; type a number to switch\./g)).toHaveLength(1);
   });
 
   it('does not go on with a column without a usable number, whatever is pressed', async () => {

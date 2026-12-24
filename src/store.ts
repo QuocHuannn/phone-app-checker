@@ -1,5 +1,5 @@
-import { chmodSync, closeSync, constants, fchmodSync, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, renameSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { chmodSync, closeSync, constants, fchmodSync, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, renameSync, rmSync, statfsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { assertSafeAppRoot } from './paths.ts';
 import type { App, CheckStatus } from './types.ts';
@@ -142,6 +142,18 @@ const FS_TROUBLE: Record<string, 'space' | 'access'> = {
   EIO: 'access',
 };
 
+/** Less than this is a full disk: SQLite cannot even create its shared index file. */
+const FULL_DISK_BYTES = 1024 * 1024;
+
+function diskIsFull(path: string): boolean {
+  try {
+    const { bavail, bsize } = statfsSync(dirname(path));
+    return bavail * bsize < FULL_DISK_BYTES;
+  } catch {
+    return false; // The disk is gone or cannot say; the access advice covers that.
+  }
+}
+
 /**
  * What went wrong and what to do about it, which SQLite's own wording never says. Only a file that is corrupt or
  * not ours is called damaged: whoever moves a healthy database aside loses answers, usage and ban flags.
@@ -149,12 +161,15 @@ const FS_TROUBLE: Record<string, 'space' | 'access'> = {
 function describeDatabaseError(path: string, error: unknown): Error {
   const { code = '', errcode = 0 } = error as NodeJS.ErrnoException & { errcode?: number };
   const sqlite = code === 'ERR_SQLITE_ERROR';
-  const trouble = sqlite ? SQLITE_TROUBLE[errcode & 0xff] : FS_TROUBLE[code];
+  const primary = errcode & 0xff;
+  let trouble = sqlite ? SQLITE_TROUBLE[primary] : FS_TROUBLE[code];
+  // A full disk also shows as "I/O error" (10) or "unable to open" (14), depending on the file system.
+  if (sqlite && (primary === 10 || primary === 14) && diskIsFull(path)) trouble = 'space';
   if (!sqlite && trouble === undefined) return error instanceof Error ? error : new Error(String(error));
   const reason = error instanceof Error ? error.message : String(error);
   const advice = {
     space: 'The disk is full. Your saved results are intact: free some space and try again.',
-    access: 'It cannot be read or written here. Your saved results are intact: check that the disk is connected and that you may write to this folder, then try again.',
+    access: 'It cannot be read or written here. Your saved results are intact: check that the disk is connected and not full, and that you may write to this folder, then try again.',
     busy: 'Another program is using it. Your saved results are intact: close other windows of this program and try again.',
   };
   return new Error(
@@ -469,10 +484,16 @@ export class Store {
   /**
    * When numbers were last sent to a platform without a stored answer to show for it: throttled, failed or timed
    * out, cut off by a crash, or `unknown` while an older yes/not_found was kept. By E.164. It lives in a table of
-   * its own (`unanswered_checks`) because a row in `results` would be an answer nobody gave.
+   * its own (`unanswered_checks`) because a row in `results` would be an answer nobody gave;
+   * failures recorded before that table existed count with the time in `failed_checks`.
    */
   unansweredSince(app: App): Map<string, number> {
-    const rows = this.stmt('SELECT e164, sent_at FROM unanswered_checks WHERE app = ?').all(app) as unknown as {
+    const rows = this.stmt(
+      `SELECT e164, MAX(at) AS sent_at
+         FROM (SELECT e164, sent_at AS at FROM unanswered_checks WHERE app = ?
+               UNION ALL SELECT e164, last_failed_at FROM failed_checks WHERE app = ?)
+        GROUP BY e164`,
+    ).all(app, app) as unknown as {
       e164: string;
       sent_at: number;
     }[];

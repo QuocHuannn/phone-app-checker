@@ -20,7 +20,7 @@ import { countsOf, openRunHistory, stampOf } from './history.ts';
 import { bootstrapHome, ensureHomeDirectory, packageVersion } from './home.ts';
 import { LANG_ENV, resolveLang, translate, translator, type Lang, type Translator } from './i18n/index.ts';
 import { LANG_FILE, readLanguageFile, writeLanguageFile } from './i18n/store.ts';
-import { describeOtherPhones, readPhoneCsv, safeLabel, type ParsedInput } from './csv.ts';
+import { describeColumnNumbers, readPhoneCsv, safeLabel, type ParsedInput } from './csv.ts';
 import { acquireLifecycleShared, acquireRunLock, lifecycleDir, type RunLock } from './lock.ts';
 import { isInteractive, runMenu, type CommandResult, type MenuHost } from './menu.ts';
 import { openUrl, revealPath } from './open-url.ts';
@@ -331,7 +331,8 @@ export function createProgram(deps: CliDeps = {}): Command {
         duplicates: input.duplicates,
       }),
     );
-    const others = describeOtherPhones(input);
+    if (input.someoneElse) log(tr('csvSomeoneElse', { name: safeLabel(input.column) }));
+    const others = describeColumnNumbers(input.titles, input.otherPhoneColumns);
     if (others !== '') log(tr('cliOtherPhones', { list: others }));
     return input;
   }

@@ -374,7 +374,7 @@ describe('accounts and account-reset', () => {
     expect(listing).toMatch(/zalo\s+z\s+DISABLED: logged out/);
     // The account that never completed a batch has no timing; the one that did shows average and last.
     expect(listing).toContain('batch time (avg / last)');
-    expect(listing).toMatch(/zalo\s+z\s+DISABLED: logged out\s+1\/100\s+- \/ -/);
+    expect(listing).toMatch(/zalo\s+z\s+DISABLED: logged out\s+1\/30\s+- \/ -/);
     expect(listing).toMatch(/telegram\s+a\s+ready\s+2\/200\s+\d+\.\ds \/ \d+\.\ds/);
 
     env.printed.length = 0;
@@ -388,7 +388,7 @@ describe('accounts and account-reset', () => {
     rmSync(join(env.dir, 'data', 'sessions', 'zalo', 'z'), { recursive: true });
     env.printed.length = 0;
     await run(['accounts']);
-    expect(env.printed.join('\n')).toMatch(/zalo\s+z\s+no session: log in again\s+1\/100/);
+    expect(env.printed.join('\n')).toMatch(/zalo\s+z\s+no session: log in again\s+1\/30/);
     expect(env.printed.join('\n')).toMatch(/telegram\s+a\s+ready/);
   });
 

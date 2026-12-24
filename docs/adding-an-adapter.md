@@ -13,7 +13,7 @@ The two newest adapters are the best templates: [`src/adapters/threema.ts`](../s
 
 ## The interface
 
-`src/types.ts` defines `Adapter` (`login`, `open`) and `Session` (`check`). A session answers `yes` or `not_found` for the numbers it could check and leaves the rest out (they stay `unknown`). Signal throttling with `RateLimited` (optionally with a wait time) and an unusable account with `AccountBanned`; both may carry the partial answers already obtained. Anything else is a plain `Error`, which the scheduler handles with `errorCooldownMs`. Never convert an error into `not_found`.
+`src/types.ts` defines `Adapter` (`login`, `open`) and `Session` (`check`). A session answers `yes` or `not_found` for the numbers it could check and leaves the rest out (they stay `unknown`). Signal throttling with `RateLimited` (optionally with a wait time) and an unusable account with `AccountBanned`; both may carry the partial answers already obtained. Anything else is a plain `Error`, which the scheduler handles with `errorCooldownMs`. Never convert an error, or a missing answer, into `not_found`. The messages of `RateLimited` and `AccountBanned` are shown to the user: translate them with `ctx.lang`.
 
 ## Touchpoints
 
@@ -25,6 +25,7 @@ The two newest adapters are the best templates: [`src/adapters/threema.ts`](../s
 | `src/adapters/<app>.ts` | the adapter (new) |
 | `src/adapters/index.ts` | `APP_SCOPE` entry and the `loadAdapter` case |
 | `src/config.ts` | `DEFAULT_APPS` entry: `enabled: false`, pacing, `maxParallelAccounts: 1` |
+| `src/scheduler.ts` | `CALL_LIMITS` entry: the longest `open` and `check` may take. Several times what a slow but working platform needs; the batch is already charged when it expires. Give your own requests a shorter time limit |
 | `src/doctor.ts` | `ADAPTER_PACKAGE` entry (`undefined` for a first-party adapter with no package) |
 | `src/menu.ts` | `QR_MAX_MODULES` entry (`0` when the login shows no QR code) |
 | `src/i18n/{en,vi,id,ms,ko,zh}.ts` | every new message key in all six catalogs (`satisfies Catalog`) |
@@ -37,7 +38,8 @@ The two newest adapters are the best templates: [`src/adapters/threema.ts`](../s
 | `src/menu.ts` | `LOGIN_HINTS` entry (a `Partial`) and its message key |
 | `checker.config.example.json` | the app block, `enabled: false` |
 | `.github/ISSUE_TEMPLATE/bug_report.yml` | the app in the dropdown |
-| `src/csv.ts` | optional `HEADER_HINT`, so a column titled with the app's name is detected |
+| `src/csv.ts` | optional: the app's name in `WEAK_HINT`, so a column titled with it can be detected. It must stay a weak hint, ranked after every phone title, because such a column often says yes or no |
+| `src/report.ts` | the new header line in `RELEASED_HEADERS` when the release changes the report's columns, so its reports are still recognised later |
 | `src/doctor.ts` | a credentials check (file present, mode 600) if the adapter keeps one |
 | `docs/<app>-setup.md` | the setup guide, including "not verified live" if you could not test it |
 | `README.md`, `docs/README.md`, `docs/reference.md`, `docs/responsible-use.md` | feature and per-app tables, verification status, third-party disclosure |
@@ -56,7 +58,7 @@ The two newest adapters are the best templates: [`src/adapters/threema.ts`](../s
 
 ## Pacing defaults
 
-Pick conservative defaults and document them as guesses (platforms publish no limits). Start from `batchSize: 1`, a `dailyCap` of 100 or less, a `minIntervalMs` of seconds, and `maxParallelAccounts: 1`. If the app has a single device or session (Viber), the dispatcher must be forced to 1 and a higher config value rejected.
+Pick conservative defaults and document them as guesses (platforms publish no limits). Start from `batchSize: 1`, a `dailyCap` of 100 or less, a `minIntervalMs` of seconds, and `maxParallelAccounts: 1`. The scheduler charges the whole batch to `dailyCap` and starts the pause before it calls `check`, whatever the outcome, so an adapter must not retry or pace on its own. If the app has a single device or session (Viber), the dispatcher must be forced to 1 and a higher config value rejected.
 
 ## Tests
 

@@ -24,6 +24,11 @@ jobs:
           - { os: macos-15, node: "24" }
           - { os: ubuntu-24.04, node: "24" }
           - { os: ubuntu-24.04, node: "22.18.0" }
+          - { os: windows-2025, node: "24" }
+    defaults:
+      run:
+        # Git Bash on Windows, so that every system runs the same lines.
+        shell: bash
     steps:
       - uses: actions/checkout@v7
         with:
@@ -40,12 +45,12 @@ jobs:
       - name: Tests (isolated HOME)
         # The suite also isolates HOME itself (tests/setup/); this keeps child processes and npm away from the runner's real home too.
         run: |
-          export HOME="$RUNNER_TEMP/home"
+          export HOME="$RUNNER_TEMP/home" USERPROFILE="$RUNNER_TEMP/home"
           mkdir -p "$HOME"
           npm test
       - name: Smoke test (test-only adapter)
         run: |
-          export HOME="$RUNNER_TEMP/home"
+          export HOME="$RUNNER_TEMP/home" USERPROFILE="$RUNNER_TEMP/home"
           npm run smoke
 
   audit:

@@ -511,11 +511,29 @@ export class Store {
     });
   }
 
-  /** Take the note back for numbers that turned out not to have been sent: they count as not tried yet. */
-  forgetSent(app: App, e164s: Iterable<string>): void {
-    const stmt = this.stmt('DELETE FROM unanswered_checks WHERE e164 = ? AND app = ?');
+  /** The notes these numbers have now, for `restoreSent`; a number without one is not in the map. */
+  sentNotes(app: App, e164s: Iterable<string>): Map<string, number> {
+    const stmt = this.stmt('SELECT sent_at FROM unanswered_checks WHERE e164 = ? AND app = ?');
+    const notes = new Map<string, number>();
+    for (const e164 of e164s) {
+      const row = stmt.get(e164, app) as { sent_at: number } | undefined;
+      if (row !== undefined) notes.set(e164, row.sent_at);
+    }
+    return notes;
+  }
+
+  /**
+   * Numbers noted by `recordSent` that did not leave after all get back the notes they had `before`. Dropping the
+   * notes would put a number that was tried earlier in front of those that never were, run after run.
+   */
+  restoreSent(app: App, e164s: Iterable<string>, before: ReadonlyMap<string, number>): void {
+    const drop = this.stmt('DELETE FROM unanswered_checks WHERE e164 = ? AND app = ?');
     this.transaction(() => {
-      for (const e164 of e164s) stmt.run(e164, app);
+      for (const e164 of e164s) {
+        const sentAt = before.get(e164);
+        if (sentAt === undefined) drop.run(e164, app);
+        else this.recordSent(app, [e164], sentAt);
+      }
     });
   }
 

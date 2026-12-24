@@ -146,6 +146,37 @@ describe('adapters that misbehave', () => {
       expect(batches.flat()).toEqual([third, fourth, second]);
     });
 
+    it('every number gets its turn, however often others stop the batch', async () => {
+      const r = rig();
+      const [stuck, alsoStuck] = [first, second];
+      const asked = new Set<string>();
+      for (let day = 0; day < 6; day += 1) {
+        const next = rig(r.store);
+        r.store.saveAccount({ ...r.store.getAccount('telegram', 'a'), cooldownUntil: 0, nextAllowedAt: 0 });
+        next.clock.t = NOON + day * 24 * 60 * 60_000;
+        await next.run({
+          numbers: numbers(4),
+          config: config({ batchSize: 4 }),
+          session: () => ({
+            check: async (batch) => {
+              const answers = new Map<string, CheckStatus>();
+              for (const [index, { e164 }] of batch.entries()) {
+                asked.add(e164);
+                if (e164 === stuck || e164 === alsoStuck) {
+                  const error = new RateLimited('slow down', 60_000, answers);
+                  error.unasked = batch.slice(index + 1).map((n) => n.e164);
+                  throw error;
+                }
+                answers.set(e164, 'yes');
+              }
+              return answers;
+            },
+          }),
+        });
+      }
+      expect([...asked].sort()).toEqual([first, second, third, fourth].sort());
+    });
+
     it('does not ask the answered number again in the same run, and finishes the rest', async () => {
       const r = rig();
       const batches: string[][] = [];

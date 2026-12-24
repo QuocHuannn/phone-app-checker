@@ -228,6 +228,8 @@ interface InFlight {
   finishedAt: number;
   failed: boolean;
   failure: unknown;
+  /** What the store had noted about these numbers before this batch, for those that turn out not to have been asked. */
+  notesBefore: Map<string, number>;
   /** `failure` came from our own database, not from the platform: it ends the run. */
   storeFailed: boolean;
   answers: Map<string, CheckStatus>;
@@ -602,9 +604,11 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
     const state = refreshDay(store.getAccount(app, job.name), t);
     const next = { ...state, usedToday: state.usedToday + job.batch.length, nextAllowedAt: t + pacing.minIntervalMs };
     try {
+      const sent = job.batch.map((n) => n.e164);
+      job.notesBefore = store.sentNotes(app, sent);
       store.transaction(() => {
         store.saveAccount(next);
-        store.recordSent(app, job.batch.map((n) => n.e164), t);
+        store.recordSent(app, sent, t);
       });
     } catch (error) {
       job.storeFailed = true;
@@ -660,6 +664,7 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
       finishedAt: 0,
       failed: false,
       failure: undefined,
+      notesBefore: new Map(),
       storeFailed: false,
       unsent: false,
       answers: new Map(),
@@ -796,7 +801,7 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
 
     store.transaction(() => {
       if (failedNumbers.length > 0) store.recordFailedChecks(app, failedNumbers, finished);
-      if (unasked.size > 0) store.forgetSent(app, unasked);
+      if (unasked.size > 0) store.restoreSent(app, unasked, job.notesBefore);
       store.saveResults(app, answers, finished);
       store.saveAccount(next);
       for (const state of lifted) store.saveAccount(state);

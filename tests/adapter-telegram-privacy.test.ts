@@ -2,9 +2,9 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { Long, SqliteStorage, TelegramClient } from '@mtcute/node';
+import { BaseSqliteStorage, Long, TelegramClient } from '@mtcute/node';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createSessionStorage, scrubPeerCache } from '../src/adapters/telegram-storage.ts';
+import { createSessionStorage, NodeSqliteDriver, scrubPeerCache } from '../src/adapters/telegram-storage.ts';
 
 // Real mtcute client and storage; only the network call is replaced, so the caching path that
 // follows every RPC response (BaseTelegramClient.call -> storage.peers.updatePeersFrom) is real.
@@ -40,7 +40,10 @@ interface Internals {
   _client: { _connected: boolean; mt: { call: (message: unknown, params: unknown) => Promise<unknown> } };
 }
 
-async function lookupThrough(storage: SqliteStorage): Promise<void> {
+/** mtcute's own storage, which caches every person it sees. */
+const stockStorage = (file: string) => new BaseSqliteStorage(new NodeSqliteDriver(file));
+
+async function lookupThrough(storage: BaseSqliteStorage): Promise<void> {
   const client = new TelegramClient({ apiId: 1, apiHash: 'hash', storage, disableUpdates: true });
   await client.prepare();
   const internals = client as unknown as Internals;
@@ -69,7 +72,7 @@ const wholeStore = (file: string) =>
 describe('telegram session storage keeps no customer profiles', () => {
   it('control: the stock mtcute storage persists the returned customer', async () => {
     const file = join(dir, 'session.sqlite');
-    await lookupThrough(new SqliteStorage(file));
+    await lookupThrough(stockStorage(file));
     expect(peerRows(file)).toEqual([{ id: CUSTOMER.id, phone: CUSTOMER.phone }]);
   });
 
@@ -87,7 +90,7 @@ describe('telegram session storage keeps no customer profiles', () => {
 describe('scrubPeerCache (migration of sessions written by earlier versions)', () => {
   it('deletes cached peers, reclaims their bytes and reports how many', async () => {
     const file = join(dir, 'session.sqlite');
-    await lookupThrough(new SqliteStorage(file));
+    await lookupThrough(stockStorage(file));
     expect(wholeStore(file)).toContain('CustomerFirstName');
 
     expect(scrubPeerCache(file)).toBe(1);

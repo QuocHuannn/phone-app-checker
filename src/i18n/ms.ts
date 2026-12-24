@@ -128,6 +128,7 @@ export const ms = {
   telegramErrTooMany: 'Telegram menyekat cubaan log masuk selanjutnya untuk nombor ini buat sementara waktu (terlalu banyak cubaan). Tunggu beberapa jam, kemudian cuba lagi.',
   telegramErrGeneric: ({ code }) => `Telegram menolak permintaan (${code}). Cuba lagi dalam beberapa minit; jika masih berlaku, lihat docs/telegram-setup.md.`,
   telegramErrTimeout: ({ seconds }) => `Telegram tidak menjawab dalam masa ${seconds} saat. Semak sambungan internet (sesetengah rangkaian menyekat Telegram), kemudian cuba lagi.`,
+  telegramErrDropped: 'Sambungan ke Telegram terputus semasa carian. Ini biasanya sementara; nombor dalam kelompok ini belum disemak buat masa ini.',
   telegramErrSession: ({ account, code }) => `Telegram menamatkan log masuk ini (${code}). Log masuk semula: login telegram --account ${account}`,
   telegramErrLimited: ({ code }) => `Telegram mengehadkan akaun ini kerana mencari terlalu ramai orang (${code}). Rehatkan akaun beberapa hari, atau gunakan akaun lain`,
   telegramErrThrottled: ({ reason }) => `Telegram sedang mengehadkan carian pada akaun ini (${reason}).`,
@@ -154,6 +155,8 @@ export const ms = {
     'WhatsApp menolak log masuk (401). Jika menggunakan kod pasangan, pastikan nombor telefon (--phone, atau "pairingPhone" dalam fail konfigurasi) ialah nombor telefon yang dipautkan, kemudian jalankan log masuk semula.',
   whatsappErrPhoneFormat: 'Nombor telefon untuk kod pasangan WhatsApp mesti dalam format antarabangsa: "+", kod negara, kemudian nombornya.',
   whatsappErrPhoneMissing: 'Kod pasangan WhatsApp memerlukan nombor telefon akaun yang dipautkan: tambah --phone <nombor>.',
+  whatsappErrPairingRefused: ({ code }) =>
+    `WhatsApp enggan memberikan kod pasangan (${code}). Pastikan nombor telefon ialah nombor penuh akaun WhatsApp yang dipautkan, dengan kod negara. Jika sudah betul, tunggu seketika sebelum mencuba lagi, atau log masuk dengan kod QR.`,
   whatsappSavedCheck: 'Akaun ini sudah mempunyai log masuk yang disimpan; menyemak sama ada ia masih berfungsi.',
   whatsappSavedRejected: 'WhatsApp menolak log masuk yang disimpan (401): peranti dipautkan telah dibuang. Log masuk lama dipadam; memulakan pemasangan baharu.',
   whatsappSavedReplaced: ({ dir }) =>

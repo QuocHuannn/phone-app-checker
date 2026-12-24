@@ -128,6 +128,7 @@ export const ko = {
   telegramErrTooMany: '시도 횟수가 너무 많아 Telegram이 이 번호의 로그인 시도를 당분간 차단했습니다. 몇 시간 뒤에 다시 시도하세요.',
   telegramErrGeneric: ({ code }) => `Telegram이 요청을 거부했습니다 (${code}). 몇 분 후 다시 시도하세요. 계속 발생하면 docs/telegram-setup.md를 보세요.`,
   telegramErrTimeout: ({ seconds }) => `Telegram이 ${seconds}초 안에 응답하지 않았습니다. 인터넷 연결을 확인하고 (일부 네트워크는 Telegram을 차단합니다) 다시 시도하세요.`,
+  telegramErrDropped: '조회 중에 Telegram 연결이 끊어졌습니다. 보통 일시적인 문제이며, 이 묶음의 번호는 아직 확인되지 않은 상태로 남습니다.',
   telegramErrSession: ({ account, code }) => `Telegram이 이 로그인을 종료했습니다 (${code}). 다시 로그인하세요: login telegram --account ${account}`,
   telegramErrLimited: ({ code }) => `너무 많은 사람을 조회하여 Telegram이 이 계정을 제한했습니다 (${code}). 며칠 동안 쉬게 하거나 다른 계정을 사용하세요`,
   telegramErrThrottled: ({ reason }) => `Telegram이 현재 이 계정의 조회를 제한하고 있습니다 (${reason}).`,
@@ -154,6 +155,8 @@ export const ko = {
     'WhatsApp이 로그인을 거부했습니다 (401). 페어링 코드를 사용한다면 전화번호 (--phone 또는 설정 파일의 "pairingPhone")가 연결하려는 휴대폰의 번호인지 확인한 다음 로그인을 다시 실행하세요.',
   whatsappErrPhoneFormat: 'WhatsApp 페어링 코드용 전화번호는 국제 형식이어야 합니다: "+", 국가 번호, 그다음 번호.',
   whatsappErrPhoneMissing: 'WhatsApp 페어링 코드에는 연결할 계정의 전화번호가 필요합니다: --phone <번호>를 추가하세요.',
+  whatsappErrPairingRefused: ({ code }) =>
+    `WhatsApp이 페어링 코드 발급을 거부했습니다 (${code}). 전화번호가 국가 번호를 포함한, 연결하려는 WhatsApp 계정의 전체 번호인지 확인하세요. 번호가 맞다면 잠시 기다렸다가 다시 시도하거나 QR 코드로 로그인하세요.`,
   whatsappSavedCheck: '이 계정에는 이미 저장된 로그인이 있습니다. 아직 작동하는지 확인합니다.',
   whatsappSavedRejected: 'WhatsApp이 저장된 로그인을 거부했습니다 (401): 연결된 기기가 제거되었습니다. 이전 로그인을 삭제하고 새로 페어링을 시작합니다.',
   whatsappSavedReplaced: ({ dir }) =>

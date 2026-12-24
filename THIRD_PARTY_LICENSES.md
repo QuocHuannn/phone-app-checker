@@ -7,19 +7,10 @@ do not edit it by hand. Every package keeps its own licence text and copyright n
 
 ## Why the project is GPL-3.0-or-later
 
-`baileys` (MIT) depends on `libsignal` (GPL-3.0, [WhiskeySockets/libsignal-node](https://github.com/WhiskeySockets/libsignal-node)), which is loaded at runtime.
-The macOS release archive bundles both, so the project as a whole is distributed under GPL-3.0-or-later. The other licences below
-(MIT, ISC, BSD, Apache-2.0, 0BSD, BlueOak, Unlicense, WTFPL, Zlib, LGPL-3.0-or-later) are compatible with GPL-3.0.
+By choice: whoever passes this tool on, changed or not, has to pass on its source and the same freedoms. No dependency requires it any more.
+Up to version 0.3.0 one did: `baileys` 7.0.0-rc14 loaded the GPL-3.0 version of `libsignal`. Since `baileys` 7.3.0, `libsignal` is a new
+implementation under the MIT licence. The licences listed below are compatible with GPL-3.0.
 Complete corresponding source: this repository at the release tag, plus the unmodified npm packages pinned in `package-lock.json`.
-
-## Copyleft components
-
-| Package | Version | Licence | Notes |
-| --- | --- | --- | --- |
-| `@img/sharp-libvips-<platform>` | 1.3.4 | LGPL-3.0-or-later | Prebuilt libvips shared library for `sharp` (10 platform variants in the lock file, only the one for your OS/CPU is installed), used unmodified as a dynamic library and replaceable by the user. Source: <https://github.com/lovell/sharp-libvips> and <https://github.com/libvips/libvips>. |
-| `@img/sharp-<platform>` | 0.35.5 | Apache-2.0 AND LGPL-3.0-or-later AND MIT | Prebuilt `sharp` addon bundling LGPL-3.0-or-later libvips (1 optional platform variants, not installed on macOS arm64). |
-| `@img/sharp-<platform>` | 0.35.5 | Apache-2.0 AND LGPL-3.0-or-later | Prebuilt `sharp` addon bundling LGPL-3.0-or-later libvips (3 optional platform variants, not installed on macOS arm64). |
-| `libsignal` | 6.0.0 | GPL-3.0 | Loaded by Baileys; reason for the project licence (above). |
 
 ## Direct dependencies
 
@@ -27,7 +18,7 @@ Complete corresponding source: this repository at the release tag, plus the unmo
 | --- | --- | --- |
 | `@evex/linejs` | 3.6.14 | MIT |
 | `@mtcute/node` | 0.32.9 | MIT |
-| `baileys` | 7.0.0-rc14 | MIT |
+| `baileys` | 7.3.0 | MIT |
 | `commander` | 15.1.0 | MIT |
 | `csv-parse` | 7.0.3 | MIT |
 | `csv-stringify` | 6.9.0 | MIT |
@@ -43,25 +34,19 @@ and at <https://github.com/nodejs/node/blob/main/LICENSE>.
 
 ## Licence summary of the production dependency graph
 
-203 packages in `package-lock.json` outside `devDependencies` (including optional platform variants that are not installed on every OS).
+123 packages in `package-lock.json` outside `devDependencies` (including optional platform variants that are not installed on every OS).
 
 | Licence | Packages |
 | --- | --- |
-| MIT | 134 |
-| Apache-2.0 | 18 |
-| BSD-3-Clause | 14 |
-| LGPL-3.0-or-later | 10 |
+| MIT | 91 |
+| BSD-3-Clause | 13 |
 | BSD-2-Clause | 7 |
-| ISC | 7 |
-| Apache-2.0 AND LGPL-3.0-or-later | 3 |
-| (BSD-2-Clause OR MIT OR Apache-2.0) | 1 |
+| Apache-2.0 | 4 |
+| ISC | 2 |
 | (MIT AND Zlib) | 1 |
-| (MIT OR WTFPL) | 1 |
 | (WTFPL OR MIT) | 1 |
 | 0BSD | 1 |
-| Apache-2.0 AND LGPL-3.0-or-later AND MIT | 1 |
 | BlueOak-1.0.0 | 1 |
-| GPL-3.0 | 1 |
 | MIT-style (Tom Wu), permissive | 1 |
 | Unlicense | 1 |
 
@@ -69,11 +54,9 @@ and at <https://github.com/nodejs/node/blob/main/LICENSE>.
 
 | Package | Version | Licence |
 | --- | --- | --- |
-| `@borewit/text-codec` | 0.2.2 | MIT |
 | `@cacheable/memory` | 2.2.0 | MIT |
 | `@cacheable/node-cache` | 1.7.6 | MIT |
 | `@cacheable/utils` | 2.5.0 | MIT |
-| `@emnapi/runtime` | 1.11.3 | MIT |
 | `@evex-dev/linejs-types` | 3.6.14 | MIT |
 | `@evex/linejs` | 3.6.14 | MIT (verified manually) |
 | `@fuman/io` | 0.0.24 | MIT |
@@ -82,33 +65,6 @@ and at <https://github.com/nodejs/node/blob/main/LICENSE>.
 | `@fuman/utils` | 0.0.24 | MIT |
 | `@hapi/boom` | 9.1.4 | BSD-3-Clause |
 | `@hapi/hoek` | 9.3.0 | BSD-3-Clause |
-| `@img/colour` | 1.1.0 | MIT |
-| `@img/sharp-darwin-arm64` | 0.35.5 | Apache-2.0 |
-| `@img/sharp-darwin-x64` | 0.35.5 | Apache-2.0 |
-| `@img/sharp-freebsd-wasm32` | 0.35.5 | Apache-2.0 |
-| `@img/sharp-libvips-darwin-arm64` | 1.3.4 | LGPL-3.0-or-later |
-| `@img/sharp-libvips-darwin-x64` | 1.3.4 | LGPL-3.0-or-later |
-| `@img/sharp-libvips-linux-arm` | 1.3.4 | LGPL-3.0-or-later |
-| `@img/sharp-libvips-linux-arm64` | 1.3.4 | LGPL-3.0-or-later |
-| `@img/sharp-libvips-linux-ppc64` | 1.3.4 | LGPL-3.0-or-later |
-| `@img/sharp-libvips-linux-riscv64` | 1.3.4 | LGPL-3.0-or-later |
-| `@img/sharp-libvips-linux-s390x` | 1.3.4 | LGPL-3.0-or-later |
-| `@img/sharp-libvips-linux-x64` | 1.3.4 | LGPL-3.0-or-later |
-| `@img/sharp-libvips-linuxmusl-arm64` | 1.3.4 | LGPL-3.0-or-later |
-| `@img/sharp-libvips-linuxmusl-x64` | 1.3.4 | LGPL-3.0-or-later |
-| `@img/sharp-linux-arm` | 0.35.5 | Apache-2.0 |
-| `@img/sharp-linux-arm64` | 0.35.5 | Apache-2.0 |
-| `@img/sharp-linux-ppc64` | 0.35.5 | Apache-2.0 |
-| `@img/sharp-linux-riscv64` | 0.35.5 | Apache-2.0 |
-| `@img/sharp-linux-s390x` | 0.35.5 | Apache-2.0 |
-| `@img/sharp-linux-x64` | 0.35.5 | Apache-2.0 |
-| `@img/sharp-linuxmusl-arm64` | 0.35.5 | Apache-2.0 |
-| `@img/sharp-linuxmusl-x64` | 0.35.5 | Apache-2.0 |
-| `@img/sharp-wasm32` | 0.35.5 | Apache-2.0 AND LGPL-3.0-or-later AND MIT |
-| `@img/sharp-webcontainers-wasm32` | 0.35.5 | Apache-2.0 |
-| `@img/sharp-win32-arm64` | 0.35.5 | Apache-2.0 AND LGPL-3.0-or-later |
-| `@img/sharp-win32-ia32` | 0.35.5 | Apache-2.0 AND LGPL-3.0-or-later |
-| `@img/sharp-win32-x64` | 0.35.5 | Apache-2.0 AND LGPL-3.0-or-later |
 | `@keyv/bigmap` | 1.3.1 | MIT |
 | `@keyv/serialize` | 1.1.1 | MIT |
 | `@mtcute/core` | 0.32.9 | MIT |
@@ -129,8 +85,6 @@ and at <https://github.com/nodejs/node/blob/main/LICENSE>.
 | `@protobufjs/path` | 1.1.2 | BSD-3-Clause |
 | `@protobufjs/pool` | 1.1.0 | BSD-3-Clause |
 | `@protobufjs/utf8` | 1.1.2 | BSD-3-Clause |
-| `@tokenizer/inflate` | 0.4.1 | MIT |
-| `@tokenizer/token` | 0.3.0 | MIT |
 | `@types/crypto-js` | 4.2.2 | MIT |
 | `@types/events` | 3.0.0 | MIT |
 | `@types/node` | 24.19.5 | MIT |
@@ -141,27 +95,18 @@ and at <https://github.com/nodejs/node/blob/main/LICENSE>.
 | `async-mutex` | 0.5.0 | MIT |
 | `asynckit` | 0.4.0 | MIT |
 | `atomic-sleep` | 1.0.0 | MIT |
-| `baileys` | 7.0.0-rc14 | MIT |
-| `base64-js` | 1.5.1 | MIT |
-| `better-sqlite3` | 12.11.1 | MIT |
+| `baileys` | 7.3.0 | MIT |
+| `baileys-core` | 0.6.1 | MIT |
 | `bignumber.js` | 9.3.1 | MIT |
-| `bindings` | 1.5.0 | MIT |
-| `bl` | 4.1.0 | MIT |
 | `browser-or-node` | 1.3.0 | MIT |
-| `buffer` | 5.7.1 | MIT |
 | `cacheable` | 2.5.0 | MIT |
 | `call-bind-apply-helpers` | 1.0.2 | MIT |
-| `chownr` | 1.1.4 | ISC |
 | `combined-stream` | 1.0.8 | MIT |
 | `commander` | 15.1.0 | MIT |
-| `content-type` | 2.1.0 | MIT |
 | `crypto-js` | 4.2.0 | MIT |
 | `csv-parse` | 7.0.3 | MIT |
 | `csv-stringify` | 6.9.0 | MIT |
 | `curve25519-js` | 0.0.4 | MIT |
-| `debug` | 4.4.3 | MIT |
-| `decompress-response` | 6.0.0 | MIT |
-| `deep-extend` | 0.6.0 | MIT |
 | `delayed-stream` | 1.0.0 | MIT |
 | `detect-libc` | 2.1.2 | Apache-2.0 |
 | `dom-serializer` | 3.2.0 | MIT |
@@ -171,23 +116,16 @@ and at <https://github.com/nodejs/node/blob/main/LICENSE>.
 | `domhandler` | 6.0.1 | BSD-2-Clause |
 | `domutils` | 4.1.2 | BSD-2-Clause |
 | `dunder-proto` | 1.0.1 | MIT |
-| `end-of-stream` | 1.4.5 | MIT |
 | `entities` | 7.0.1 | BSD-2-Clause |
 | `entities` | 9.0.0 | BSD-2-Clause |
 | `es-define-property` | 1.0.1 | MIT |
 | `es-errors` | 1.3.0 | MIT |
 | `es-object-atoms` | 1.1.2 | MIT |
 | `es-set-tostringtag` | 2.1.0 | MIT |
-| `eventemitter3` | 5.0.4 | MIT |
-| `expand-template` | 2.0.3 | (MIT OR WTFPL) |
-| `file-type` | 21.3.4 | MIT |
-| `file-uri-to-path` | 1.0.0 | MIT |
 | `form-data` | 4.0.6 | MIT |
-| `fs-constants` | 1.0.0 | MIT |
 | `function-bind` | 1.1.2 | MIT |
 | `get-intrinsic` | 1.3.0 | MIT |
 | `get-proto` | 1.0.1 | MIT |
-| `github-from-package` | 0.0.0 | MIT |
 | `gopd` | 1.2.0 | MIT |
 | `has-symbols` | 1.1.0 | MIT |
 | `has-tostringtag` | 1.0.2 | MIT |
@@ -196,79 +134,46 @@ and at <https://github.com/nodejs/node/blob/main/LICENSE>.
 | `hookified` | 1.15.1 | MIT |
 | `hookified` | 2.2.0 | MIT |
 | `htmlparser2` | 10.1.0 | MIT |
-| `ieee754` | 1.2.1 | BSD-3-Clause |
-| `inherits` | 2.0.4 | ISC |
-| `ini` | 1.3.8 | ISC |
 | `isomorphic-ws` | 4.0.1 | MIT |
 | `json-bigint` | 1.0.0 | MIT |
 | `keyv` | 5.6.0 | MIT |
 | `libphonenumber-js` | 1.13.19 | MIT |
-| `libsignal` | 6.0.0 | GPL-3.0 |
+| `libsignal` | 7.0.1 | MIT |
 | `long` | 5.3.2 | Apache-2.0 |
 | `lru-cache` | 11.5.3 | BlueOak-1.0.0 |
 | `math-intrinsics` | 1.1.0 | MIT |
-| `media-typer` | 2.0.0 | MIT |
 | `mime-db` | 1.52.0 | MIT |
 | `mime-types` | 2.1.35 | MIT |
-| `mimic-response` | 3.1.0 | MIT |
-| `minimist` | 1.2.8 | MIT |
-| `mkdirp-classic` | 0.5.3 | MIT |
-| `ms` | 2.1.3 | MIT |
-| `music-metadata` | 11.16.1 | MIT |
-| `napi-build-utils` | 2.0.0 | MIT |
-| `node-abi` | 3.98.0 | MIT |
 | `node-bignumber` | 1.2.2 | MIT-style (Tom Wu), permissive (verified manually) |
 | `node-int64` | 0.4.0 | MIT |
 | `on-exit-leak-free` | 2.1.2 | MIT |
-| `once` | 1.4.0 | ISC |
 | `opusscript` | 0.1.1 | MIT |
-| `p-queue` | 9.3.3 | MIT |
-| `p-timeout` | 7.0.2 | MIT |
 | `pako` | 2.2.0 | (MIT AND Zlib) |
 | `pino` | 9.14.0 | MIT |
 | `pino-abstract-transport` | 2.0.0 | MIT |
 | `pino-std-serializers` | 7.1.0 | MIT |
-| `prebuild-install` | 7.1.3 | MIT |
 | `process-warning` | 5.1.0 | MIT |
 | `protobufjs` | 7.6.6 | BSD-3-Clause |
-| `pump` | 3.0.4 | MIT |
+| `protococktail` | 3.1058448691.0 | MIT |
 | `qified` | 0.10.1 | MIT |
 | `qrcode-terminal` | 0.12.0 | Apache-2.0 (verified manually) |
 | `quick-format-unescaped` | 4.0.4 | MIT |
-| `rc` | 1.2.8 | (BSD-2-Clause OR MIT OR Apache-2.0) |
-| `readable-stream` | 3.6.2 | MIT |
 | `real-require` | 0.2.0 | MIT |
-| `safe-buffer` | 5.2.1 | MIT |
 | `safe-stable-stringify` | 2.5.0 | MIT |
 | `semver` | 7.8.6 | ISC |
-| `sharp` | 0.35.5 | Apache-2.0 |
-| `simple-concat` | 1.0.1 | MIT |
-| `simple-get` | 4.0.1 | MIT |
 | `sonic-boom` | 4.2.1 | MIT |
 | `spark-md5` | 3.0.2 | (WTFPL OR MIT) |
 | `split2` | 4.2.0 | ISC |
-| `string_decoder` | 1.3.0 | MIT |
-| `strip-json-comments` | 2.0.1 | MIT |
-| `strtok3` | 10.3.5 | MIT |
-| `tar-fs` | 2.1.5 | MIT |
-| `tar-stream` | 2.2.0 | MIT |
 | `thread-stream` | 3.2.0 | MIT |
 | `thrift` | 0.25.0 | Apache-2.0 |
 | `tldts` | 6.1.86 | MIT |
 | `tldts-core` | 6.1.86 | MIT |
-| `token-types` | 6.1.2 | MIT |
 | `tough-cookie` | 5.1.2 | BSD-3-Clause |
 | `tslib` | 2.8.1 | 0BSD |
-| `tunnel-agent` | 0.6.0 | Apache-2.0 |
 | `tweetnacl` | 1.0.3 | Unlicense |
-| `uint8array-extras` | 1.6.0 | MIT |
 | `undici` | 7.30.5 | MIT |
 | `undici-types` | 7.24.6 | MIT |
 | `undici-types` | 8.9.0 | MIT |
-| `util-deprecate` | 1.0.2 | MIT |
 | `uuid` | 11.1.1 | MIT |
-| `whatsapp-rust-bridge` | 0.5.4 | MIT |
-| `win-guid` | 0.2.1 | MIT |
-| `wrappy` | 1.0.2 | ISC |
 | `ws` | 8.23.4 | MIT |
 | `zca-js` | 2.4.0 | MIT |

@@ -127,6 +127,7 @@ export const zh = {
   telegramErrTooMany: '由于尝试次数过多，Telegram 暂时阻止了此号码继续尝试登录。请等待几个小时后再试。',
   telegramErrGeneric: ({ code }) => `Telegram 拒绝了此请求 (${code})。请几分钟后再试; 如果仍然出现，请参阅 docs/telegram-setup.md。`,
   telegramErrTimeout: ({ seconds }) => `Telegram 在 ${seconds} 秒内没有响应。请检查网络连接 (有些网络会屏蔽 Telegram)，然后重试。`,
+  telegramErrDropped: '查询过程中与 Telegram 的连接中断。这通常是暂时的; 本批号码暂时仍未检查。',
   telegramErrSession: ({ account, code }) => `Telegram 已结束此次登录 (${code})。请重新登录: login telegram --account ${account}`,
   telegramErrLimited: ({ code }) => `由于查询的人数过多，Telegram 已限制此账号 (${code})。请让账号休息几天，或改用其他账号`,
   telegramErrThrottled: ({ reason }) => `Telegram 目前正在限制此账号的查询 (${reason})。`,
@@ -152,6 +153,8 @@ export const zh = {
     'WhatsApp 拒绝了登录 (401)。如果使用配对码，请确认手机号码 (--phone，或配置文件中的 "pairingPhone") 就是要关联的手机的号码，然后重新运行登录。',
   whatsappErrPhoneFormat: '用于 WhatsApp 配对码的手机号码必须是国际格式: "+"、国家区号，然后是号码。',
   whatsappErrPhoneMissing: 'WhatsApp 配对码需要所关联账号的手机号码: 请加上 --phone <号码>。',
+  whatsappErrPairingRefused: ({ code }) =>
+    `WhatsApp 拒绝提供配对码 (${code})。请确认手机号码是所关联 WhatsApp 账号的完整号码，并包含国家代码。如果号码无误，请稍等一段时间再试，或改用二维码登录。`,
   whatsappSavedCheck: '此账号已有保存的登录; 正在检查是否仍然有效。',
   whatsappSavedRejected: 'WhatsApp 拒绝了已保存的登录 (401): 关联设备已被移除。旧的登录已删除; 开始重新配对。',
   whatsappSavedReplaced: ({ dir }) =>

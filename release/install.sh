@@ -294,6 +294,16 @@ profile_commit() {
 profile_discard() {
   rm -f "$PROFILE_TMP"
 }
+
+# --- double-click launcher ------------------------------------------------------------------------
+# "Phone App Checker.command" in ~/Applications and, if the user wanted one, on the Desktop. This exact
+# line marks the file as ours: one without it is never overwritten and never removed.
+LAUNCHER_NAME='Phone App Checker.command'
+LAUNCHER_MARK='# phone-app-checker launcher: created by install.sh, removed by uninstall.sh'
+
+launcher_is_ours() {
+  [ -f "$1" ] && [ ! -L "$1" ] && grep -qxF "$LAUNCHER_MARK" "$1" 2>/dev/null
+}
 # <<< shared helpers <<<
 
 # --- activation state (for the EXIT trap) ------------------------------------------------------------
@@ -362,6 +372,51 @@ recover_interrupted_activation() {
       mv "$leftover" "$base/$ver" && printf 'Đã khôi phục bản cài bị gián đoạn / Restored an interrupted installation: %s\n' "$base/$ver"
     fi
   done
+}
+
+# The launcher is written here, not shipped in the archive: a downloaded .command is quarantined, and since
+# macOS 15 it only opens after a visit to System Settings.
+launcher_text() {
+  printf '%s\n' '#!/bin/bash' "$LAUNCHER_MARK"
+  cat <<'EOF'
+# Double-click this file to open Phone App Checker in its own Terminal window.
+printf '\033]0;Phone App Checker\007' # window title
+printf '\033[8;40;100t'               # 40 rows x 100 columns, room for a login QR code; ignored where unsupported
+
+app="$HOME/.local/bin/phone-app-checker"
+status=0
+if [ -x "$app" ]; then
+  "$app" || status=$?
+else
+  printf 'Không tìm thấy Phone App Checker (%s). Hãy cài đặt lại.\nPhone App Checker is not installed (%s). Please install it again.\n' "$app" "$app"
+  status=127
+fi
+# Ctrl-C (130) is a choice, not an error. After an error the window stays until the message has been read.
+if [ "$status" -ne 0 ] && [ "$status" -ne 130 ]; then
+  printf '\nPhone App Checker đã dừng vì có lỗi (mã %s). Hãy đọc thông báo ở trên, rồi nhấn Enter để kết thúc.\n' "$status"
+  printf 'Phone App Checker stopped because of an error (code %s). Read the message above, then press Enter to finish.\n' "$status"
+  read -r _ || true
+fi
+exit "$status"
+EOF
+}
+
+# Create or refresh the launcher at $1 and add what happened to $launcher_note. A convenience only: the
+# program is installed and works without it, so nothing here fails the installation.
+launcher_note=""
+put_launcher() {
+  local tmp="$base/.launcher.$$"
+  if { [ -e "$1" ] || [ -L "$1" ]; } && ! launcher_is_ours "$1"; then
+    launcher_note="$launcher_note  Giữ nguyên / Kept: $1 (không phải file của phone-app-checker / not created by phone-app-checker)
+"
+  elif (umask 077 && launcher_text >"$tmp") 2>/dev/null && chmod 700 "$tmp" 2>/dev/null && mv -f "$tmp" "$1" 2>/dev/null; then
+    launcher_note="$launcher_note  Bấm đúp để mở / Double-click to open: $1
+"
+  else
+    rm -f "$tmp"
+    launcher_note="$launcher_note  Không tạo được / Could not create: $1
+"
+  fi
 }
 
 main() {
@@ -561,6 +616,12 @@ main() {
     chmod -R u+w "$leftover" 2>/dev/null || true
     rm -rf "$leftover"
   done
+
+  # --- 10. double-click launcher ----------------------------------------------
+  desktop_launcher="$HOME/Desktop/$LAUNCHER_NAME"
+  put_launcher "$HOME/Applications/$LAUNCHER_NAME"
+  if launcher_is_ours "$desktop_launcher"; then put_launcher "$desktop_launcher"; fi
+
   # Installing is finished: commands may run again (doctor below registers like any other command).
   lifecycle_release
 
@@ -571,7 +632,19 @@ main() {
   "$dest/phone-app-checker" doctor --deep || doctor_status=$?
   printf -- '--------------------------------\n\n'
 
-  # --- 10. summary -----------------------------------------------------------
+  # Only a person at the keyboard can answer; a script or a pipe gets no question and no Desktop copy.
+  if [ -t 0 ] && [ -t 1 ] && [ -d "$HOME/Desktop" ] && [ ! -e "$desktop_launcher" ] && [ ! -L "$desktop_launcher" ]; then
+    printf 'Đặt thêm biểu tượng mở nhanh trên Desktop? Gõ y rồi Enter để đồng ý, chỉ Enter để bỏ qua.\n'
+    printf 'Also put a double-click launcher on the Desktop? Type y and Enter for yes, only Enter for no: '
+    answer=""
+    read -r answer || true
+    case "$answer" in
+      y | Y | yes | Yes | YES) put_launcher "$desktop_launcher" ;;
+    esac
+    printf '\n'
+  fi
+
+  # --- 11. summary -----------------------------------------------------------
   if [ "$doctor_status" -eq 0 ]; then
     printf 'Đã chép file / Files installed: phone-app-checker %s (doctor: không có FAIL / no FAIL)\n' "$version"
     printf '  CHƯA đủ để tin kết quả: doctor chỉ kiểm tra offline. Hãy đăng nhập (login) rồi chạy thử một lô nhỏ có đáp án đã biết.\n'
@@ -582,6 +655,7 @@ main() {
   fi
   printf '  Thư mục / Location : %s\n' "$dest"
   printf '  Lệnh / Command     : %s\n' "$HOME/.local/bin/phone-app-checker"
+  printf '%s' "$launcher_note"
   [ -z "$path_note" ] || printf '  %s\n' "$path_note"
   printf '  Mở cửa sổ Terminal mới, hoặc chạy / Open a new Terminal window, or run:\n'
   printf '    export PATH="$HOME/.local/bin:$PATH"\n'

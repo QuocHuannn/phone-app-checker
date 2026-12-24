@@ -1,6 +1,6 @@
 import { chmod, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { Long, MtTimeoutError, TelegramClient, tl, type User } from '@mtcute/node';
+import { Long, MtTimeoutError, NodePlatform, TelegramClient, tl, type ConnectionState, type User } from '@mtcute/node';
 import {
   AccountBanned,
   RateLimited,
@@ -54,6 +54,29 @@ const BANNED_ERRORS: Record<string, 'limited' | 'session' | 'closed' | undefined
   USER_DEACTIVATED: 'closed',
   USER_DEACTIVATED_BAN: 'closed',
 };
+
+/** The connection to Telegram went away while a lookup was waiting for its answer. */
+class ConnectionDropped extends Error {
+  constructor() {
+    super('The connection to Telegram dropped');
+    this.name = 'ConnectionDropped';
+  }
+}
+
+/**
+ * One call, one request. Left alone, mtcute repeats a call by itself: after a short FLOOD_WAIT, and once a
+ * second for as long as Telegram has a server error. Only the scheduler, which paces and counts, may try again.
+ */
+const SEND_ONCE = { floodSleepThreshold: 0, maxRetryCount: 0 } as const;
+
+/**
+ * mtcute's exit hook answers the first Ctrl-C by closing the session database and sending the signal once
+ * more, which this app takes for the second Ctrl-C ("stop now"): the batch in progress would be lost and its
+ * temporary contacts left behind. Whoever opens a session here also closes it, so the hook is not needed.
+ */
+class SessionPlatform extends NodePlatform {
+  override beforeExit = () => () => undefined;
+}
 
 /** `work`, or an MtTimeoutError when it takes longer than `ms`. The work itself is not stopped: destroy the client for that. */
 async function withinLimit<T>(work: Promise<T>, ms: number): Promise<T> {
@@ -122,6 +145,7 @@ function createClient(ctx: AdapterContext): TelegramClient {
     apiId,
     apiHash,
     storage: createSessionStorage(file),
+    platform: new SessionPlatform(),
     // No update loop: nothing should stream user objects into the session.
     disableUpdates: true,
   });
@@ -142,6 +166,7 @@ async function restrictSessionFiles(dir: string): Promise<void> {
 function translateError(err: unknown, ctx: AdapterContext, partial?: Map<string, CheckStatus>): unknown {
   const say = translator(ctx.lang);
   if (isTimeout(err)) return new Error(say('telegramErrTimeout', { seconds: ANSWER_TIMEOUT_MS / 1000 }), { cause: err });
+  if (err instanceof ConnectionDropped) return new Error(say('telegramErrDropped'), { cause: err });
   if (!tl.RpcError.is(err)) return err;
   if (err.is('FLOOD_WAIT_%d') || err.is('FLOOD_PREMIUM_WAIT_%d')) {
     const wait = err.seconds * 1000;
@@ -156,6 +181,8 @@ function translateError(err: unknown, ctx: AdapterContext, partial?: Map<string,
     return new AccountBanned(say('telegramErrSession', { account: ctx.account, code }), partial);
   }
   if (err.code === tl.RpcError.FLOOD) return new RateLimited(say('telegramErrThrottled', { reason: code }), undefined, partial);
+  // Telegram's own trouble (500, -503): temporary, and nothing about the account.
+  if (err.code >= 500 || err.code < 0) return new Error(say('telegramErrGeneric', { code }), { cause: err });
   return err;
 }
 
@@ -242,10 +269,7 @@ class TelegramSession implements Session {
 
     let imported: tl.contacts.RawImportedContacts;
     try {
-      imported = await this.client.call(
-        { _: 'contacts.importContacts', contacts },
-        { floodSleepThreshold: 0, timeout: ANSWER_TIMEOUT_MS },
-      );
+      imported = await this.importOnce(contacts);
     } catch (err) {
       // The request may have reached the server even though no response arrived.
       await this.removeContacts(contacts.map((c) => c.phone));
@@ -280,6 +304,27 @@ class TelegramSession implements Session {
   }
 
   /**
+   * Import the contacts with exactly one request. mtcute sends whatever is unanswered again each time it
+   * reconnects (every 6 s on a dead connection) and has no setting against it, so the call ends with the
+   * connection: Telegram may have handled the first request, and a second one would be a lookup nobody counted.
+   */
+  private async importOnce(contacts: tl.RawInputPhoneContact[]): Promise<tl.contacts.RawImportedContacts> {
+    const lookup = new AbortController();
+    const onState = (state: ConnectionState): void => {
+      if (state === 'connecting' || state === 'offline') lookup.abort(new ConnectionDropped());
+    };
+    this.client.onConnectionState.add(onState);
+    try {
+      return await this.client.call(
+        { _: 'contacts.importContacts', contacts },
+        { ...SEND_ONCE, timeout: ANSWER_TIMEOUT_MS, abortSignal: lookup.signal },
+      );
+    } finally {
+      this.client.onConnectionState.remove(onState);
+    }
+  }
+
+  /**
    * Remove imported contacts so the account's address book stays empty. What cannot be deleted now is
    * remembered: it goes along with the next batch's clean-up, and `close()` tries a last time.
    */
@@ -290,7 +335,7 @@ class TelegramSession implements Session {
     try {
       await this.client.call(
         { _: 'contacts.deleteByPhones', phones },
-        { floodSleepThreshold: 0, timeout: CLEANUP_TIMEOUT_MS },
+        { ...SEND_ONCE, timeout: CLEANUP_TIMEOUT_MS },
       );
       this.leftovers.clear();
     } catch (err) {

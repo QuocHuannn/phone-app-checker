@@ -25,7 +25,8 @@ const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 const rows = new Map();
 const problems = [];
 for (const [path, entry] of Object.entries(lock.packages ?? {})) {
-  if (path === '' || entry.dev) continue;
+  // Only what comes from others: the project itself and its own local packages (release/stubs) are not third-party.
+  if (entry.dev || entry.link || !path.startsWith('node_modules/')) continue;
   const name = path.replace(/^.*node_modules\//, '');
   const override = LICENSE_OVERRIDES[name];
   const license = entry.license ?? override?.[0];
@@ -45,7 +46,7 @@ const list = [...rows.values()].sort((a, b) => a.name.localeCompare(b.name) || a
 const copyleft = list.filter((row) => /\b(L?GPL|MPL|EPL|CDDL)\b/i.test(row.license));
 const counts = new Map();
 for (const row of list) counts.set(row.license, (counts.get(row.license) ?? 0) + 1);
-const direct = Object.keys(pkg.dependencies ?? {});
+const direct = Object.entries(pkg.dependencies ?? {}).filter(([, spec]) => !spec.startsWith('file:')).map(([name]) => name);
 
 const escape = (text) => text.replaceAll('|', '\\|');
 const lines = [];
@@ -59,30 +60,16 @@ lines.push(
 );
 lines.push('## Why the project is GPL-3.0-or-later', '');
 lines.push(
-  '`baileys` (MIT) depends on `libsignal` (GPL-3.0, [WhiskeySockets/libsignal-node](https://github.com/WhiskeySockets/libsignal-node)), which is loaded at runtime.',
-  'The macOS release archive bundles both, so the project as a whole is distributed under GPL-3.0-or-later. The other licences below',
-  '(MIT, ISC, BSD, Apache-2.0, 0BSD, BlueOak, Unlicense, WTFPL, Zlib, LGPL-3.0-or-later) are compatible with GPL-3.0.',
+  'By choice: whoever passes this tool on, changed or not, has to pass on its source and the same freedoms. No dependency requires it any more.',
+  'Up to version 0.3.0 one did: `baileys` 7.0.0-rc14 loaded the GPL-3.0 version of `libsignal`. Since `baileys` 7.3.0, `libsignal` is a new',
+  'implementation under the MIT licence. The licences listed below are compatible with GPL-3.0.',
   'Complete corresponding source: this repository at the release tag, plus the unmodified npm packages pinned in `package-lock.json`.',
   '',
 );
 if (copyleft.length > 0) {
   lines.push('## Copyleft components', '');
-  lines.push('| Package | Version | Licence | Notes |', '| --- | --- | --- | --- |');
-  const groups = new Map();
-  for (const row of copyleft) {
-    const group = row.name.startsWith('@img/sharp-libvips-') ? '@img/sharp-libvips-<platform>' : row.name.startsWith('@img/sharp-') ? '@img/sharp-<platform>' : row.name;
-    const key = `${group}\u0000${row.version}\u0000${row.license}`;
-    const entry = groups.get(key) ?? { group, version: row.version, license: row.license, count: 0 };
-    entry.count += 1;
-    groups.set(key, entry);
-  }
-  for (const row of groups.values()) {
-    let note = '';
-    if (row.group === 'libsignal') note = 'Loaded by Baileys; reason for the project licence (above).';
-    else if (row.group === '@img/sharp-libvips-<platform>') note = `Prebuilt libvips shared library for \`sharp\` (${row.count} platform variants in the lock file, only the one for your OS/CPU is installed), used unmodified as a dynamic library and replaceable by the user. Source: <https://github.com/lovell/sharp-libvips> and <https://github.com/libvips/libvips>.`;
-    else if (row.group === '@img/sharp-<platform>') note = `Prebuilt \`sharp\` addon bundling LGPL-3.0-or-later libvips (${row.count} optional platform variants, not installed on macOS arm64).`;
-    lines.push(`| \`${row.group}\` | ${row.version} | ${escape(row.license)} | ${note} |`);
-  }
+  lines.push('| Package | Version | Licence |', '| --- | --- | --- |');
+  for (const row of copyleft) lines.push(`| \`${row.name}\` | ${row.version} | ${escape(row.license)} |`);
   lines.push('');
 }
 lines.push('## Direct dependencies', '');

@@ -128,6 +128,7 @@ export const vi = {
   telegramErrTooMany: 'Telegram tạm chặn các lần đăng nhập tiếp theo cho số này (quá nhiều lần thử). Hãy đợi vài giờ rồi thử lại.',
   telegramErrGeneric: ({ code }) => `Telegram từ chối yêu cầu (${code}). Hãy thử lại sau vài phút; nếu vẫn lặp lại, xem docs/telegram-setup.md.`,
   telegramErrTimeout: ({ seconds }) => `Telegram không trả lời trong ${seconds} giây. Hãy kiểm tra kết nối mạng (một số mạng chặn Telegram) rồi thử lại.`,
+  telegramErrDropped: 'Mất kết nối tới Telegram khi đang tra cứu. Lỗi này thường chỉ tạm thời; các số trong lô này tạm thời chưa được kiểm tra.',
   telegramErrSession: ({ account, code }) => `Telegram đã kết thúc phiên đăng nhập này (${code}). Hãy đăng nhập lại: login telegram --account ${account}`,
   telegramErrLimited: ({ code }) => `Telegram đã hạn chế tài khoản này vì tra cứu quá nhiều người (${code}). Hãy để tài khoản nghỉ vài ngày hoặc dùng tài khoản khác`,
   telegramErrThrottled: ({ reason }) => `Telegram đang tạm giới hạn việc tra cứu của tài khoản này (${reason}).`,
@@ -156,6 +157,8 @@ export const vi = {
     'WhatsApp từ chối đăng nhập (401). Nếu dùng mã ghép đôi, hãy kiểm tra số điện thoại (--phone, hoặc "pairingPhone" trong file cấu hình) đúng là số của điện thoại đang liên kết, rồi chạy đăng nhập lại.',
   whatsappErrPhoneFormat: 'Số điện thoại để lấy mã ghép đôi WhatsApp phải ở dạng quốc tế: dấu "+", mã quốc gia, rồi đến số.',
   whatsappErrPhoneMissing: 'Mã ghép đôi WhatsApp cần số điện thoại của tài khoản đang liên kết: hãy thêm --phone <số>.',
+  whatsappErrPairingRefused: ({ code }) =>
+    `WhatsApp từ chối cấp mã ghép đôi (${code}). Hãy kiểm tra số điện thoại là số đầy đủ, có mã quốc gia, của tài khoản WhatsApp đang liên kết. Nếu số đã đúng, hãy đợi một lúc rồi thử lại, hoặc đăng nhập bằng mã QR.`,
   whatsappSavedCheck: 'Tài khoản này đã có phiên đăng nhập được lưu; đang kiểm tra xem còn dùng được không.',
   whatsappSavedRejected: 'WhatsApp từ chối phiên đăng nhập đã lưu (401): thiết bị liên kết đã bị gỡ. Đã xóa phiên cũ; bắt đầu ghép đôi lại.',
   whatsappSavedReplaced: ({ dir }) =>

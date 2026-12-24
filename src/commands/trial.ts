@@ -126,7 +126,7 @@ export function registerTrial(program: Command, context: CommandContext): void {
         const run = describeRun(summaries, tr, finished);
         // The banner's own lines are about a report; the indented ones are the reasons, app by app.
         for (const line of run.banner.filter((text) => text.startsWith('  '))) log(line.slice(2));
-        if (run.resumeAt !== undefined) log(tr('finalResumeAt', { time: formatLocalTime(run.resumeAt, finished) }));
+        if (run.resumeAt !== undefined) log(tr('finalResumeAt', { time: formatLocalTime(run.resumeAt, tr, finished) }));
         print(describeScores(scoreTrial(trial, summaries, { startedAt, now: finished, maxAgeMs }), tr).join('\n'));
         const total = summaries.reduce((sum, { needed }) => sum + needed, 0);
         const missing = summaries.reduce((sum, { inconclusive }) => sum + inconclusive, 0);

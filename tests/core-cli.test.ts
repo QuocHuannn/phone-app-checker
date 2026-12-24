@@ -4,6 +4,7 @@ import { Writable } from 'node:stream';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createProgram, main, type CliDeps } from '../src/cli.ts';
+import { translator } from '../src/i18n/index.ts';
 import { CURRENT_CONFIG_VERSION } from '../src/config.ts';
 import { DOCTOR_FOOTER } from '../src/doctor.ts';
 import { Store } from '../src/store.ts';
@@ -528,7 +529,7 @@ describe('login to an account that has to rest', () => {
     seed({ cooldownUntil: NOW + 5 * HOUR, disabledReason: 'logged out' });
     await run(['login', 'telegram', '--account', 'a']);
     expect(state()).toMatchObject({ disabledReason: null, cooldownUntil: NOW + 5 * HOUR, nextAllowedAt: NOW + 60_000, usedToday: 7 });
-    expect(env.logs.filter((line) => line.includes('has to rest until'))).toEqual([expect.stringContaining(formatLocalTime(NOW + 5 * HOUR, NOW))]);
+    expect(env.logs.filter((line) => line.includes('has to rest until'))).toEqual([expect.stringContaining(formatLocalTime(NOW + 5 * HOUR, translator(), NOW))]);
 
     // The next check leaves it alone.
     await run(['check', env.csv, '--out', env.out, '--apps', 'telegram', '--no-wait']);

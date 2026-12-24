@@ -11,12 +11,12 @@ import type { CommandContext } from './context.ts';
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 function describeAnswer({ answer, reason, checkedAt, saved, older, resumeAt }: SingleAnswer, tr: Translator, now: number): string {
-  const at = checkedAt === undefined ? '' : formatLocalTime(checkedAt, now);
+  const at = checkedAt === undefined ? '' : formatLocalTime(checkedAt, tr, now);
   if (answer !== undefined) {
     const text = tr(answer === 'yes' ? 'oneYes' : 'oneNotFound');
     return saved ? `${text} · ${tr('oneSaved', { time: at })}` : text;
   }
-  const until = formatLocalTime(resumeAt ?? now, now);
+  const until = formatLocalTime(resumeAt ?? now, tr, now);
   const why = {
     out_of_scope: tr('oneOutOfScope'),
     no_account: tr('oneNoAccount'),

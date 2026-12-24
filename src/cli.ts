@@ -491,7 +491,7 @@ export function createProgram(deps: CliDeps = {}): Command {
         }
         const lang = loginLanguage(options.lang);
         log(translate(lang, 'loginDone', { app, account: options.account }));
-        if (restsUntil > now()) log(translate(lang, 'acctLoginResting', { time: formatLocalTime(restsUntil, now()) }));
+        if (restsUntil > now()) log(translate(lang, 'acctLoginResting', { time: formatLocalTime(restsUntil, translator(lang), now()) }));
       } finally {
         lock.release();
       }

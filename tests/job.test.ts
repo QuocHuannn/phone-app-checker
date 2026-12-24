@@ -242,6 +242,16 @@ describe('the record of a run', () => {
     expect(unfinishedRun(data)).toBeUndefined();
   });
 
+  it('is not offered for the apps either that the later check with a consent column left out', async () => {
+    writeFileSync(list, ['phone,agreed', `${phone(1)},yes`, `${phone(2)},no`, `${phone(3)},yes`].join('\n'));
+    mkdirSync(join(data, 'sessions', 'telegram', 'a'), { recursive: true });
+    configure({ dailyCap: 1 });
+    await check('--apps', 'telegram,zalo');
+    expect(unfinishedRun(data)?.apps).toEqual(['telegram', 'zalo']);
+    await check('--apps', 'telegram', '--consent-column', 'agreed');
+    expect(unfinishedRun(data)).toBeUndefined();
+  });
+
   it('that the user gives up is not offered again and keeps its place', async () => {
     writeList(60);
     await check();

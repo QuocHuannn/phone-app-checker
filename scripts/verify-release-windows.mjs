@@ -727,8 +727,9 @@ await check('W20', 'the menu in a real console: drop a file, check, Ctrl+C, no q
     if (!IS_WINDOWS) return;
 
     // An ordinary script does get the question here: otherwise its absence above would prove nothing.
-    writeFileSync(join(user.home, 'ordinary.cmd'), `@echo off\r\necho waiting\r\n"${join(program, 'runtime', 'node.exe')}" -e "setTimeout(() => {}, 60000)"\r\necho after\r\n`);
-    window = openWindow(user, [], { folder: user.home, file: 'ordinary.cmd' });
+    // cmd.exe reads a script in the old code page of the system, so the path with Vietnamese letters comes in a variable.
+    writeFileSync(join(user.home, 'ordinary.cmd'), '@echo off\r\necho waiting\r\n"%PAC_NODE%" -e "setTimeout(() => {}, 60000)"\r\necho after\r\n');
+    window = openWindow(user, [], { folder: user.home, file: 'ordinary.cmd', env: { PAC_NODE: join(program, 'runtime', 'node.exe') } });
     await window.play([{ see: 'waiting', after: 2_000, press: 'ctrl+c' }, { see: 'Terminate batch job', type: 'Y', press: 'enter' }]);
     // Answered, because cmd.exe may go on asking when its window is closed instead.
     await window.exited;

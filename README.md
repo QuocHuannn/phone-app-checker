@@ -328,7 +328,7 @@ Apps that were looked at and rejected for lack of a lawful, practical lookup pat
 
 | What | Tried | Result |
 | --- | --- | --- |
-| Zalo | yes | The login and 3 lookups worked: all 3 were answered, without an error. That is too few to say how often an answer is right |
+| Zalo | yes | The login and 3 lookups worked, without an error: 3 times "yes", and all 3 were right. No "not found" came up yet, and 3 is too few to say how often an answer is right |
 | WhatsApp | not with 0.4 | A link by pairing code and a few lookups worked with 0.1.0; the code has changed since |
 | Telegram, LINE, Viber, Threema, Matrix | no | Tests with stand-ins only |
 | Windows | no | Never run on a real PC |

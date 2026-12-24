@@ -1,7 +1,7 @@
-import { existsSync, mkdirSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { finishAccountRemovals, removeAccount } from '../src/accounts.ts';
+import { discardLogin, finishAccountRemovals, removeAccount } from '../src/accounts.ts';
 import { listAccountNames, loadConfig } from '../src/config.ts';
 import { localDay, Store } from '../src/store.ts';
 import type { App } from '../src/types.ts';
@@ -45,6 +45,20 @@ const use = (app: App, name: string, usedToday: number, more: { cooldownUntil?: 
   withStore((store) => store.saveAccount({ ...store.getAccount(app, name), day: localDay(NOW), usedToday, ...more }));
 
 describe('account-remove', () => {
+  it('deletes a link in the folder of a login, never what it leads to', async () => {
+    const pictures = join(env.dataDir, '..', 'pictures');
+    mkdirSync(pictures);
+    writeFileSync(join(pictures, '1.png'), 'mine');
+    // On Windows a junction, which anybody can make.
+    symlinkSync(pictures, join(login('telegram', 'a'), 'link'), 'junction');
+    await remove('telegram', 'a');
+    expect(existsSync(login('telegram', 'a'))).toBe(false);
+    symlinkSync(pictures, join(login('zalo', 'z'), 'link'), 'junction');
+    discardLogin(login('zalo', 'z'));
+    expect(existsSync(login('zalo', 'z'))).toBe(false);
+    expect(readdirSync(pictures)).toEqual(['1.png']);
+  });
+
   it('removes one login and nothing else, and says what is left to do in the app', async () => {
     use('telegram', 'a', 7);
     expect(await env.run(['account-remove', 'telegram', 'a'], { typed: ['y'] })).toBe(0);

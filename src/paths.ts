@@ -62,6 +62,10 @@ export const SHARED_USER_DIRS: readonly string[] = IS_WINDOWS ? WINDOWS_USER_DIR
  */
 export const SYNCED_HOME_FOLDER = /^(dropbox|onedrive|google ?drive|icloud ?drive$|box( sync| drive)?$)/i;
 
+/** What Google Drive for Windows calls its folder in the profile when it keeps all files on the computer: English and Vietnamese. */
+const GOOGLE_MIRROR = /^(?:my drive|drive của tôi)$/i;
+const isSyncedName = (name: string): boolean => SYNCED_HOME_FOLDER.test(name) || (IS_WINDOWS && GOOGLE_MIRROR.test(name.normalize('NFC')));
+
 /**
  * Synced folders: the fixed iCloud/CloudStorage roots under `userHome`, every existing provider folder
  * directly under CloudStorage (a provider may be a symlink to a synced folder elsewhere, which
@@ -79,7 +83,7 @@ function syncedRoots(userHome: string): string[] {
   }
   try {
     for (const entry of readdirSync(userHome)) {
-      if (SYNCED_HOME_FOLDER.test(entry)) roots.push(join(userHome, entry));
+      if (isSyncedName(entry)) roots.push(join(userHome, entry));
     }
   } catch {
     // an unreadable home has no sync folders we could name
@@ -175,7 +179,7 @@ export function syncedFolderOf(path: string): string | undefined {
   const drive = IS_WINDOWS ? googleDriveOf(real) : undefined;
   if (drive !== undefined) return drive;
   const first = isSameOrInside(real, userHome) ? real.slice(userHome.length + 1).split(sep)[0] : undefined;
-  return first !== undefined && SYNCED_HOME_FOLDER.test(first) ? join(userHome, first) : undefined;
+  return first !== undefined && isSyncedName(first) ? join(userHome, first) : undefined;
 }
 
 /**

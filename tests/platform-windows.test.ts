@@ -206,6 +206,9 @@ describe.runIf(WINDOWS)('on a real Windows', () => {
     refused(join(cloud, 'x')).toThrow(/synced folder/);
     expect(syncedFolderOf(join(cloud, 'x', 'result.xlsx'))).toBe(cloud);
     expect(syncedFolderOf(join(dir, 'result.xlsx'))).toBeUndefined();
+    // Google Drive that keeps its files on the computer: a folder in the profile, named in the language of the user.
+    for (const name of ['My Drive', 'Drive của tôi']) refused(join(home, name, 'x')).toThrow(/synced folder/);
+    refused(join(home, 'My Drives')).not.toThrow();
   });
 
   it('cuts a long path at a backslash', () => {

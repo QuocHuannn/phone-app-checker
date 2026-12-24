@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
@@ -184,8 +184,14 @@ describe('erase', () => {
     mkdirSync(copy, { recursive: true });
     writeFileSync(join(copy, 'viber.db'), PERSON.e164);
     writeFileSync(join(env.dataDir, 'sessions', 'viber', 'v', 'device.json'), '{}');
+    // A link in it, on Windows a junction, goes too, but not what it leads to.
+    const pictures = join(env.dataDir, '..', 'pictures');
+    mkdirSync(pictures);
+    writeFileSync(join(pictures, '1.png'), 'mine');
+    symlinkSync(pictures, join(copy, 'link'), 'junction');
     expect(isErased(erasePerson(env.dataDir, PERSON))).toBe(true);
     expect(readdirSync(join(env.dataDir, 'sessions', 'viber', 'v'))).toEqual(['device.json']);
+    expect(readdirSync(pictures)).toEqual(['1.png']);
   });
 
   it('asks on a terminal: a mistyped number is asked for again, and anything but a clear yes changes nothing', async () => {

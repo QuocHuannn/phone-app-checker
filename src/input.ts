@@ -189,8 +189,8 @@ async function readWorkbook(path: string, options: ReadOptions): Promise<ParsedI
     const others = results.filter(({ choice }) => !choice.hidden);
     const only =
       visible[0] ??
-      others.find(({ error }) => error instanceof UserError && error.key !== 'excelSheetEmpty') ??
-      others.find(({ error }) => !(error instanceof UserError)) ??
+      others.find(({ error }) => error instanceof UserError && !(error instanceof PhoneColumnError) && error.key !== 'excelSheetEmpty') ??
+      others.find(({ error }) => !(error instanceof UserError) || error instanceof PhoneColumnError) ??
       results[0];
     if (only?.input === undefined) throw only?.error;
     return only.input;

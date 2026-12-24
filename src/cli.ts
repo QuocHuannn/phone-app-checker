@@ -5,8 +5,9 @@ import { basename, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { Command, InvalidArgumentError, Option } from 'commander';
 import { loadAdapter as defaultLoadAdapter } from './adapters/index.ts';
-import { finishAccountRemovals } from './accounts.ts';
+import { finishAccountRemovals, LISTS_DEVICES } from './accounts.ts';
 import { listDevices } from './android/adb.ts';
+import type { RunLog } from './commands/context.ts';
 import { registerCommands } from './commands/index.ts';
 import {
   accountDirPath,
@@ -25,7 +26,7 @@ import { countsOf, openRunHistory, stampOf, type RunEntry } from './history.ts';
 import { bootstrapHome, ensureHomeDirectory, packageVersion } from './home.ts';
 import { LANG_ENV, resolveLang, translate, translator, type Lang, type Translator } from './i18n/index.ts';
 import { LANG_FILE, readLanguageFile, writeLanguageFile } from './i18n/store.ts';
-import { describeColumnNumbers, numbersToCheck, safeLabel, type ParsedInput } from './csv.ts';
+import { describeColumnNumbers, describeConsent, numbersToCheck, safeLabel, type ParsedInput } from './csv.ts';
 import { readPhoneFile } from './input.ts';
 import { describeInput, isFinished, jobMaxAge, jobProgress, jobToContinue, movedColumn } from './job.ts';
 import { acquireLifecycleShared, acquireRunLock, lifecycleDir, type RunLock } from './lock.ts';
@@ -211,7 +212,7 @@ export function resolveApps(config: Config, flag: string | undefined): App[] {
     return apps;
   }
   const apps = APPS.filter((app) => config.apps[app].enabled);
-  if (apps.length === 0) throw new Error('No apps are enabled. Enable some in checker.config.json or pass --apps.');
+  if (apps.length === 0) throw new UserError('errNoAppsOn', [], { message: 'No apps are enabled. Enable some in checker.config.json or pass --apps.' });
   return apps;
 }
 
@@ -228,19 +229,29 @@ function lockDataDir(dataDir: string): RunLock {
  * Open the database and, when that upgraded it, say where the previous one was kept (once: the next open finds nothing to upgrade).
  * Nearly every command comes here, so this is also where an interrupted `account-remove` is finished.
  */
-function openStore(dataDir: string, log: (message: string) => void): Store {
+function openStore(dataDir: string, onUpgrade: (backup: string) => void): Store {
   const store = Store.open(dataDir);
   finishAccountRemovals(dataDir);
-  if (store.upgradeBackup !== undefined) {
-    log(`Results database upgraded. The previous database was kept at ${terminalSafe(store.upgradeBackup, DISPLAY_PATH_MAX)}`);
-  }
+  if (store.upgradeBackup !== undefined) onUpgrade(store.upgradeBackup);
   return store;
 }
 
+/** Says on `log` that an upgrade kept a copy of the database. `lang`: that of the menu; the command line says it in English. */
+const databaseNote =
+  (log: (message: string) => void, lang: Lang | undefined) =>
+  (backup: string): void => {
+    const path = terminalSafe(backup, DISPLAY_PATH_MAX);
+    log(lang === undefined ? `Results database upgraded. The previous database was kept at ${path}` : translate(lang, 'dbUpgraded', { path }));
+  };
+
+/** The same for the settings file; `undefined` leaves the line of the command line. */
+const configNote = (log: (message: string) => void, lang: Lang | undefined): ((backup: string) => void) | undefined =>
+  lang === undefined ? undefined : (backup) => log(translate(lang, 'cfgUpgraded', { path: terminalSafe(backup, DISPLAY_PATH_MAX) }));
+
 /** Read from the database without the run lock; `undefined` when there is none: looking must not create it. */
-function readExistingStore<T>(dataDir: string, log: (message: string) => void, read: (store: Store) => T): T | undefined {
+function readExistingStore<T>(dataDir: string, onUpgrade: (backup: string) => void, read: (store: Store) => T): T | undefined {
   if (!existsSync(join(dataDir, 'checker.db'))) return undefined;
-  const store = openStore(dataDir, log);
+  const store = openStore(dataDir, onUpgrade);
   try {
     return read(store);
   } finally {
@@ -249,10 +260,10 @@ function readExistingStore<T>(dataDir: string, log: (message: string) => void, r
 }
 
 /** `lockDataDir`, then open the database: nothing opens (or creates) the database before it holds the lock. */
-function openLockedStore(dataDir: string, log: (message: string) => void): { store: Store; lock: RunLock } {
+function openLockedStore(dataDir: string, onUpgrade: (backup: string) => void): { store: Store; lock: RunLock } {
   const lock = lockDataDir(dataDir);
   try {
-    return { store: openStore(dataDir, log), lock };
+    return { store: openStore(dataDir, onUpgrade), lock };
   } catch (error) {
     lock.release();
     throw error;
@@ -262,22 +273,16 @@ function openLockedStore(dataDir: string, log: (message: string) => void): { sto
 /** Run logs kept in the data directory; older ones are pruned to this many files. */
 const RUN_LOG_KEEP = 5;
 
-interface RunLog {
-  path: string;
-  fd: number;
-  close(): void;
-}
-
 /**
- * Open the run log for this `check`: `check-<stamp>.log` in the data directory (mode 700, ensured by
+ * Open the run log of a `check` or a `trial`: `check-<stamp>.log` in the data directory (mode 700, ensured by
  * `openLockedStore`), created mode 600. Batch lines are written here while the dashboard is on
  * screen. Older `check-*.log` files are pruned so only the newest RUN_LOG_KEEP stay.
  */
-function openRunLog(dataDir: string, csv: string, count: number): RunLog {
+function openRunLog(command: 'check' | 'trial', dataDir: string, csv: string, count: number): RunLog {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const path = join(dataDir, `check-${stamp}.log`);
   const fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
-  writeSync(fd, `# phone-app-checker check — ${new Date().toISOString()} — ${count} numbers — ${basename(csv)}\n`);
+  writeSync(fd, `# phone-app-checker ${command} — ${new Date().toISOString()} — ${count} numbers — ${basename(csv)}\n`);
   try {
     const logs = readdirSync(dataDir)
       .filter((name) => /^check-.+\.log$/.test(name))
@@ -292,7 +297,7 @@ function openRunLog(dataDir: string, csv: string, count: number): RunLog {
   } catch {
     /* listing failed; the log still works */
   }
-  return { path, fd, close: () => closeSync(fd) };
+  return { path, write: (message) => void writeSync(fd, `${message}\n`), close: () => closeSync(fd) };
 }
 
 /** How a check ended, for its notification. */
@@ -383,7 +388,16 @@ export function createProgram(deps: CliDeps = {}): Command {
 
   const config = () => {
     prepareHome();
-    return loadConfig(program.opts<GlobalOptions>().config, home);
+    return loadConfig(program.opts<GlobalOptions>().config, home, configNote(log, embeddedLang()));
+  };
+
+  /** The language of the menu, when that runs the command. */
+  const embeddedLang = (): Lang | undefined => (deps.embedded === true ? loginLanguage(undefined) : undefined);
+  const noteUpgrade = (backup: string): void => databaseNote(log, embeddedLang())(backup);
+  /** Why something failed: in the language of the menu there, in English on the command line. */
+  const reasonOf = (error: unknown): string => {
+    const lang = embeddedLang();
+    return lang === undefined ? (error instanceof Error ? error.message : String(error)) : userMessage(error, lang);
   };
 
   /** --theme beats the config's theme, which defaults to `auto`; the resolved theme never re-reads the file. */
@@ -414,14 +428,7 @@ export function createProgram(deps: CliDeps = {}): Command {
     const others = describeColumnNumbers(input.titles, input.otherPhoneColumns);
     if (others !== '') log(tr('cliOtherPhones', { list: others }));
     const { consent } = input;
-    if (consent !== undefined) {
-      log(tr('consentRead', { column: consent.title === '' ? `#${consent.column}` : safeLabel(consent.title), ...consent.rows }));
-      if (consent.unclearKinds > 0) {
-        const list = consent.unclear.slice(0, 5).map(({ text }) => `"${safeLabel(text)}"`);
-        log(tr('consentUnclear', { list: `${list.join(', ')}${consent.unclearKinds > list.length ? ', ...' : ''}` }));
-      }
-      if (consent.conflicts > 0) log(tr('consentConflicts', { count: consent.conflicts }));
-    }
+    if (consent !== undefined) for (const line of describeConsent(consent, tr)) log(line);
     return input;
   }
 
@@ -491,7 +498,7 @@ export function createProgram(deps: CliDeps = {}): Command {
         return moved;
       }
     } catch (error) {
-      throw new Error(tr('cliReportNotWritten', { reason: error instanceof Error ? error.message : String(error) }), { cause: error });
+      throw new Error(tr('cliReportNotWritten', { reason: reasonOf(error) }), { cause: error });
     }
   }
 
@@ -506,7 +513,7 @@ export function createProgram(deps: CliDeps = {}): Command {
         return writeReport(freeSibling(path), rows, { ...target, force: false });
       }
     } catch (error) {
-      log(tr('excelCompanionFailed', { path: shownPath(path), reason: terminalSafe(error instanceof Error ? error.message : String(error), 300) }));
+      log(tr('excelCompanionFailed', { path: shownPath(path), reason: terminalSafe(reasonOf(error), 300) }));
       return undefined;
     }
   }
@@ -564,7 +571,10 @@ export function createProgram(deps: CliDeps = {}): Command {
         };
         const onInterrupt = () => {
           discardNewDir();
-          log('Login interrupted; nothing was saved.');
+          const lang = loginLanguage(options.lang);
+          log(translate(lang, 'loginInterrupted'));
+          // The app may have linked this computer just before: only its own list can tell, and end it.
+          if (LISTS_DEVICES.includes(app)) log(translate(lang, 'loginCheckDevices', { app }));
           lock.release();
           exit(130);
         };
@@ -589,7 +599,7 @@ export function createProgram(deps: CliDeps = {}): Command {
           for (const signal of STOP_SIGNALS) process.off(signal, onInterrupt);
         }
         // Account state is touched only after a successful login.
-        const store = openStore(cfg.dataDir, log);
+        const store = openStore(cfg.dataDir, noteUpgrade);
         let restsUntil: number;
         try {
           store.recordLogin(app, options.account);
@@ -655,18 +665,16 @@ export function createProgram(deps: CliDeps = {}): Command {
         const at = now();
         const runs = existsSync(join(cfg.dataDir, 'runs.json')) ? openRunHistory(cfg.dataDir)?.list() : [];
         const plan = (store: Store): string => describePlan(planRun({ config: cfg, input, apps, store, now: at, maxAgeDays, startedAt: jobAt(at, runs)?.startedAt }), tr);
-        print(readExistingStore(cfg.dataDir, log, plan) ?? withEmptyStore(plan));
+        print(readExistingStore(cfg.dataDir, noteUpgrade, plan) ?? withEmptyStore(plan));
         return;
       }
       if (isOpenInSpreadsheet(resolve(options.out))) log(tr('excelOpenBefore', { path: shownPath(options.out) }));
 
-      const { store, lock } = openLockedStore(cfg.dataDir, log);
+      const { store, lock } = openLockedStore(cfg.dataDir, noteUpgrade);
       const abort = new AbortController();
       let runLog: RunLog | undefined;
       let progress: ProgressRenderer | undefined;
-      const fileLine = (message: string): void => {
-        if (runLog !== undefined) writeSync(runLog.fd, `${message}\n`);
-      };
+      const fileLine = (message: string): void => runLog?.write(message);
       const screenAndFile = (message: string): void => {
         fileLine(message);
         // The menu's own screens say all this in other words: the dashboard during the run, its closing screen after it.
@@ -713,7 +721,7 @@ export function createProgram(deps: CliDeps = {}): Command {
         if (isWorkbookPath(options.out)) checkWorkbookSize(input, covered);
         const ui = getUi(cfg);
         const bar = options.progress === 'auto' && ui.rich && display !== undefined;
-        if (bar) runLog = openRunLog(cfg.dataDir, csv, numbers.length);
+        if (bar || deps.embedded === true) runLog = openRunLog('check', cfg.dataDir, csv, numbers.length);
         progress =
           options.progress === 'lines'
             ? new ProgressRenderer({ mode: 'lines', ui, stream: { write: () => undefined }, line: log, now, tr })
@@ -766,7 +774,8 @@ export function createProgram(deps: CliDeps = {}): Command {
           now,
           sleep: deps.sleep,
           random: deps.random,
-          log: say,
+          // The menu says in its own words how a run ended and why; a line above that would only be in the way.
+          log: deps.embedded === true ? fileLine : say,
           ...(runLog === undefined ? {} : { logDetail: fileLine }),
           tr,
           lang: loginLanguage(undefined),
@@ -868,7 +877,7 @@ export function createProgram(deps: CliDeps = {}): Command {
       const tr = translator(loginLanguage(undefined));
       const input = await readInput(csv, options, cfg, tr);
       const maxAgeMs = (options.maxAge ?? cfg.maxAgeDays) * DAY_MS;
-      const store = openStore(cfg.dataDir, log);
+      const store = openStore(cfg.dataDir, noteUpgrade);
       try {
         mentionWithheldAnswers(store, input, tr);
         const covered = reportApps(store, input, apps, options.out);
@@ -900,7 +909,7 @@ export function createProgram(deps: CliDeps = {}): Command {
     .description('List accounts with cooldown, ban state and today\'s usage')
     .action(guarded(async () => {
       const cfg = config();
-      const store = openStore(cfg.dataDir, log);
+      const store = openStore(cfg.dataDir, noteUpgrade);
       try {
         const tr = translator(loginLanguage(undefined));
         const header = [tr('cliColApp'), tr('cliColAccount'), tr('cliColState'), tr('cliColUsedToday'), tr('cliColBatchTime')];
@@ -942,7 +951,7 @@ export function createProgram(deps: CliDeps = {}): Command {
       assertAccountName(account);
       const cfg = config();
       // Same exclusive lock as `check`/`login`: a reset must not change account state under a running check.
-      const { store, lock } = openLockedStore(cfg.dataDir, log);
+      const { store, lock } = openLockedStore(cfg.dataDir, noteUpgrade);
       try {
         if (!store.resetAccount(app, account)) {
           log(translator(loginLanguage(undefined))('cliNoResetState', { app, account }));
@@ -981,7 +990,7 @@ export function createProgram(deps: CliDeps = {}): Command {
         resolveAdapter: deps.resolveAdapter,
         deep: options.deep === true,
         listDevices: adbDevices,
-        openStore: (dataDir) => openStore(dataDir, log),
+        openStore: (dataDir) => openStore(dataDir, noteUpgrade),
         env,
       });
       print(formatDoctor(checks));
@@ -1006,8 +1015,9 @@ export function createProgram(deps: CliDeps = {}): Command {
     terminal: deps.terminal ?? { input: process.stdin, output: process.stdout },
     ui: getUi,
     display,
-    openStore: (dataDir) => openStore(dataDir, log),
-    openLockedStore: (dataDir) => openLockedStore(dataDir, log),
+    openStore: (dataDir) => openStore(dataDir, noteUpgrade),
+    openLockedStore: (dataDir) => openLockedStore(dataDir, noteUpgrade),
+    openRunLog,
     endState,
     outliveTerminal: () => outliveTerminal(process.stdout, process.stderr, display),
     parseApp,
@@ -1028,7 +1038,7 @@ export function createProgram(deps: CliDeps = {}): Command {
   return program;
 }
 
-/** Run one command line; never throws. `error` (terminal-safe) carries the message of a failure, in `lang` (default: English). */
+/** Run one command line; never throws. `error` (terminal-safe) carries the message of a failure: in `lang` for the menu, else that of the command line. */
 async function execute(argv: string[], deps: CliDeps, lang?: Lang): Promise<{ code: number; error?: string }> {
   try {
     await createProgram(deps).parseAsync(argv, { from: 'node' });
@@ -1037,7 +1047,8 @@ async function execute(argv: string[], deps: CliDeps, lang?: Lang): Promise<{ co
     // Ctrl+C, Esc or `b` at a question of the command: the person asked for it, so it is not a failure.
     if (error instanceof PromptCancelled) return { code: 130 };
     // Messages can quote customer-controlled text (a CSV title or record): no escape sequences or bidi controls reach the terminal.
-    return { code: 1, error: redactPhones(terminalSafe(userMessage(error, lang ?? 'en'), 4000, true)) };
+    const text = lang !== undefined ? userMessage(error, lang) : error instanceof Error ? error.message : String(error);
+    return { code: 1, error: redactPhones(terminalSafe(text, 4000, true)) };
   }
 }
 
@@ -1053,6 +1064,9 @@ export function menuHost(io: PromptIo, deps: CliDeps, flags: { langFlag?: string
   const appHome = home === undefined ? undefined : resolve(home);
   const log = deps.log ?? ((message: string) => console.error(message));
   const languageFile = appHome === undefined ? undefined : join(appHome, LANG_FILE);
+  /** The language the menu is in, as far as this host knows, for the notes about an upgrade. */
+  let menuLang = resolveLang({ flag: flags.langFlag, env, stored: languageFile === undefined ? undefined : readLanguageFile(languageFile) });
+  const noteUpgrade = (backup: string): void => databaseNote(log, menuLang)(backup);
   // Same exclusion and home validation as every other write in the app home.
   const writeConfig = (write: (file: string) => void): void => {
     const hold = acquireLifecycleShared(lifecycle);
@@ -1076,7 +1090,7 @@ export function menuHost(io: PromptIo, deps: CliDeps, flags: { langFlag?: string
       const hold = acquireLifecycleShared(lifecycle);
       try {
         if (home !== undefined) bootstrapHome(home, () => {});
-        return loadConfig(undefined, home);
+        return loadConfig(undefined, home, configNote(log, menuLang));
       } finally {
         hold.release();
       }
@@ -1086,7 +1100,7 @@ export function menuHost(io: PromptIo, deps: CliDeps, flags: { langFlag?: string
     readStore: (cfg, read) => {
       const hold = acquireLifecycleShared(lifecycle);
       try {
-        return readExistingStore(cfg.dataDir, log, read);
+        return readExistingStore(cfg.dataDir, noteUpgrade, read);
       } finally {
         hold.release();
       }
@@ -1099,7 +1113,7 @@ export function menuHost(io: PromptIo, deps: CliDeps, flags: { langFlag?: string
         hold.release();
       }
     },
-    openStore: (dataDir) => openStore(dataDir, log),
+    openStore: (dataDir) => openStore(dataDir, noteUpgrade),
     writeConfig,
     saveTelegramCredentials: (apiId, apiHash) => writeConfig((file) => saveTelegramCredentials(file, apiId, apiHash)),
     ...(appHome === undefined || languageFile === undefined
@@ -1107,6 +1121,7 @@ export function menuHost(io: PromptIo, deps: CliDeps, flags: { langFlag?: string
       : {
           readLanguage: () => readLanguageFile(languageFile),
           saveLanguage: (lang: Lang) => {
+            menuLang = lang;
             // The app home is validated (never `/`, the user's home, a synced or shared folder, a symlink) before
             // anything is written in it, under the same lifecycle exclusion as every other write there.
             const hold = acquireLifecycleShared(lifecycle);
@@ -1123,6 +1138,7 @@ export function menuHost(io: PromptIo, deps: CliDeps, flags: { langFlag?: string
     // Absent where nothing could be opened, so that no screen offers it.
     ...(canOpenFiles() ? { openFile: (path: string) => openFile(path), revealPath: (path: string) => revealPath(path) } : {}),
     run: async (args, lang, piped) => {
+      menuLang = lang;
       // A previous action's exit code must not leak into this one, nor into the menu's own exit code.
       process.exitCode = undefined;
       let report: CommandResult['report'];

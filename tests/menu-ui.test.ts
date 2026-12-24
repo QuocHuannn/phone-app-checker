@@ -279,7 +279,7 @@ describe('a configuration that cannot be read', () => {
     const done = runMenu(host);
     await until(tty, 'q quit');
     const screen = view(tty).replaceAll('│ ', '');
-    expect(screen).toContain('The settings file cannot be read, so nothing can be checked for now. Config error: maxAgeDays must be a non-negative number');
+    expect(screen).toContain('The settings file cannot be read, so nothing can be checked for now. "maxAgeDays" must be a number, 0 or more, without quotes.');
     expect(screen.replaceAll(' ', '')).toContain(`open${configFile}`);
     expect(screen).not.toContain('Check a new file');
     // Once the file is mended, reading it again is enough.

@@ -61,8 +61,9 @@ export function registerCheckNumber(program: Command, context: CommandContext): 
           sleep,
           random,
           exit,
+          // The menu says why an app gave no answer; nothing about a single number is written to a file.
           log: say,
-          ...(context.embedded ? { onStopping: () => log(tr('lookupStopping')) } : {}),
+          say: log,
           store,
           config: cfg,
           numbers: [phone],

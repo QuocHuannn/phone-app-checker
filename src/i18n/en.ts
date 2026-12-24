@@ -1177,6 +1177,7 @@ export const en = {
   trialContinue: 'Ask for the missing answers now',
   trialFromBefore: ({ count }: { count: number }) => `Answers saved by an earlier check and not asked again: ${count}.`,
   trialAskAgain: "Ask for all of them again now (counts towards today's limits)",
+  trialHintStop: 'Ctrl+C stops; the answers you have so far are kept',
   // #endregion trial
 
   // #region single check
@@ -1236,8 +1237,93 @@ export const en = {
   // #endregion single check
 
   // #region errors
-  lockBusy: ({ pid, path }: { pid: number; path: string }) =>
-    `Another check or login is already running (pid ${pid}, lock ${path}). Wait for it to finish; if nothing is running, delete ${path} (the pid may have been reused after a crash or power cut).`,
+  // `UserError` can carry another text for the command line; what stands here is what the menu says.
+  lockBusy: ({ path }: { path: string }) =>
+    `Another window is checking or logging in. Wait for it to finish, or stop it there, then try again. If you are sure that no window is open, for example after a power cut, delete the file ${path}.`,
+  errLockStuck: ({ path }: { path: string }) =>
+    `The program cannot tell whether another window is still working. Close every window of this program, delete the file ${path}, then try again.`,
+  errLockContended: ({ path }: { path: string }) =>
+    `Another window is starting at this very moment. Try again shortly. If this keeps happening and no other window is open, delete the file ${path}.`,
+  errInstalling: ({ path }: { path: string }) =>
+    `The program is being installed or removed right now. Wait until that is done, then try again. If you are sure that it is not, delete the file ${path}.`,
+  errInstallBroken: ({ path }: { path: string }) =>
+    `Installing or removing the program was cut off earlier. Close every window of this program, delete the file ${path}, then try again. If something is still missing, install the program again.`,
 
+  errCfgGroup: ({ setting }: { setting: string }) => `"${setting}" must be a group of settings in curly brackets { }.`,
+  errCfgUnknown: ({ setting }: { setting: string }) => `The program does not know the setting "${setting}". Check the spelling, or delete it.`,
+  errCfgSwitch: ({ setting }: { setting: string }) => `"${setting}" must be true or false, without quotes.`,
+  errCfgNumber: ({ setting }: { setting: string }) => `"${setting}" must be a number, 0 or more, without quotes.`,
+  errCfgCount: ({ setting }: { setting: string }) => `"${setting}" must be a whole number, 1 or more, without quotes.`,
+  errCfgTooLong: ({ setting, max }: { setting: string; max: number }) => `"${setting}" is too long a time. The most is ${max}, which is one year in milliseconds.`,
+  errCfgViberOne: '"apps.viber.maxParallelAccounts" must be 1, because all Viber accounts share one Android phone.',
+  errCfgRegion: '"defaultRegion" must be the code of a country in two capital letters, for example VN, SG, US or GB.',
+  errCfgDataDir: '"dataDir" must name a folder.',
+  errCfgTheme: ({ choices }: { choices: string }) => `"theme" must be one of: ${choices}.`,
+  errCfgRead: 'The config file cannot be opened. Check that you may open it, then try again.',
+  errCfgQuotes: ({ line, column }: { line: number; column: number }) =>
+    `There are curly quotes in the config file, at line ${line}, column ${column}. Replace them with straight quotes: ".`,
+  errCfgSyntaxAt: ({ line, column }: { line: number; column: number }) =>
+    `The config file has a typing mistake near line ${line}, column ${column}, such as a missing quote, comma or bracket.`,
+  errCfgSyntax: 'The config file has a typing mistake. Check the quotes, commas and brackets near your last change.',
+  errCfgShape: 'The config file must begin with { and end with }.',
+  errCfgNewer: 'The config file was written by a newer version of this program. Install the newest version instead of changing the file.',
+  errCfgNotUpgraded: 'The config file could not be updated for this version. Check that the disk is not full and that you may change files in that folder.',
+  errNoAppsOn: 'No app is turned on. Turn one on in Settings, then try again.',
+  cfgUpgraded: ({ path }: { path: string }) => `The config file was updated for this version. The previous file was kept: ${path}`,
+
+  errFolderLink: ({ path }: { path: string }) => `${path} only points to another place. The program needs a real folder there; write the real one in the config file ("dataDir").`,
+  errFolderForeign: ({ path }: { path: string }) => `${path} belongs to another user of this computer. Sign in to the computer as that user, or choose another folder.`,
+  errFolderUnusable: ({ path }: { path: string }) => `The folder ${path} cannot be used. Check that it is a folder and that you may open it.`,
+  errFolderHome: ({ path, example }: { path: string; example: string }) => `The program cannot keep its data right in ${path}. Choose a folder of its own, for example ${example}.`,
+  errFolderSynced: ({ path, example }: { path: string; example: string }) =>
+    `${path} is copied to the cloud (iCloud, Dropbox, Google Drive, OneDrive or Box). Phone numbers and logins must stay on this computer: choose another folder, for example ${example}.`,
+  errFolderShared: ({ path, example }: { path: string; example: string }) => `${path} holds your own files. Choose a folder only for this program, for example ${example}.`,
+  errFolderInstall: ({ path, example }: { path: string; example: string }) =>
+    `${path} is where the program itself is installed, and is emptied by every update. Choose another folder, for example ${example}.`,
+  errFolderGone: ({ path }: { path: string }) => `The folder ${path} does not exist any more. Create it, or choose another place for the result.`,
+  errFileTaken: ({ path }: { path: string }) => `There is already another file at ${path}. Choose another name for the result.`,
+  errFileWrite: ({ path }: { path: string }) => `The file ${path} could not be written. Check that the disk is not full and that you may change files in that folder.`,
+
+  errDbSpace: ({ path }: { path: string }) => `The disk is full, so the saved answers in ${path} cannot be opened. Nothing is lost: free some space, then try again.`,
+  errDbAccess: ({ path }: { path: string }) =>
+    `The saved answers in ${path} cannot be opened. Nothing is lost: check that the disk is connected and that you may change files in that folder, then try again.`,
+  errDbBusy: ({ path }: { path: string }) => `Another program is using the saved answers in ${path}. Nothing is lost: close the other windows of this program, then try again.`,
+  errDbDamaged: ({ path }: { path: string }) =>
+    `The file with the saved answers may be damaged: ${path}. It was not changed. Put a copy of it back, or move it to another folder to start with an empty one.`,
+  errDbNewer: 'The saved answers were written by a newer version of this program. Install the newest version, then try again.',
+  errDbBackups: ({ path }: { path: string }) => `There are too many old copies beside ${path}. Delete those you no longer need (their names end in .bak), then try again.`,
+  dbUpgraded: ({ path }: { path: string }) => `The saved answers were updated for this version. A copy from before was kept: ${path}`,
+  errReasonBusy: 'another window is using it',
+  errReasonSpace: 'the disk is full',
+  errReasonAccess: 'it may not be changed, or the disk is not connected',
+  errReasonUnknown: 'the reason is not known',
+
+  errListEmpty: 'The file is empty. Choose another file.',
+  errListUnreadable: ({ path }: { path: string }) => `The file ${path} cannot be read. Check that you may open it, then try again.`,
+  errListFormat: 'The rows of this file cannot be read. Open it in Excel, save it as "Excel Workbook (.xlsx)" and use the new file.',
+  errColumnMissing: ({ list }: { list: string }) => `The file does not have the chosen column. Its columns are: ${list}.`,
+  errColumnUndecided: ({ list }: { list: string }) =>
+    `Cannot tell which column holds the numbers of the people to check: ${list}. One is titled as somebody else's number, another holds phone numbers too.`,
+  errColumnNone: ({ list }: { list: string }) => `No column with phone numbers was found. Write "phone" as the title of the right one. The columns are: ${list}.`,
+
+  errDiskFull: 'The disk is full. Free some space, then try again.',
+  errNoAccess: ({ path }: { path: string }) => `This computer does not let the program use ${path}. Check that you may open and change it, then try again.`,
+  errNetwork: 'There is no connection to the app. Check the internet connection, then try again.',
+  errSystem: ({ code }: { code: string }) => `This computer refused something the program needs (${code}). Try again; if it keeps happening, ask whoever looks after this computer.`,
+  errAppLoad: ({ app }: { app: string }) => `The part of the program for ${app} could not be started. Install the program again, then try again.`,
+  errAppOption: ({ setting }: { setting: string }) => `The value of "${setting}" in the config file cannot be used. Correct it, or delete it to use the standard one.`,
+  errLoginNotSaved: 'The login could not be saved on this computer. Check that the disk is not full, then log in again.',
+  errLoginUnfinished: ({ app }: { app: string }) => `The login to ${app} did not finish. Log in again.`,
+  loginInterrupted: 'Login interrupted; nothing was saved.',
+  loginCheckDevices: ({ app }: { app: string }) =>
+    `${app} may already have linked this computer. Look at the list of linked devices in the app on your phone, and remove this one if you do not want it.`,
+  errPhoneTool: 'The program that talks to an Android phone (adb) is not installed. Ask whoever set up Viber here to look at docs/viber-setup.md.',
+  errPhoneMissing: 'No Android phone is connected. Connect it with the USB cable, unlock it, allow USB debugging on its screen, then try again.',
+  errPhoneSeveral: 'More than one Android phone is connected. Leave only the one with Viber connected, then try again.',
+  errViberSetup: 'Viber is not set up correctly on this computer or on the phone. Ask whoever set it up to look at docs/viber-setup.md.',
+  errViberInactive: 'Viber on the phone is not logged in. Open Viber there, confirm the phone number, then try again.',
+  viberErrLoggedOut: 'Viber authQuery returned no rows: the app appears to be logged out or deactivated. Re-activate it manually, then run login again.',
+  viberErrReset: ({ path }: { path: string }) =>
+    `Viber database ${path} is gone: the app was probably logged out, reset, or reinstalled. Re-activate Viber, then run login again.`,
   // #endregion errors
 };

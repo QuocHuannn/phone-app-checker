@@ -4,8 +4,10 @@ import { join, posix } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Adb, AdbError, isTransientAdbError, sqlQuote } from '../android/adb.ts';
+import { translator } from '../i18n/index.ts';
 import {
   AccountBanned,
+  FailedPartway,
   RateLimited,
   maskPhone,
   type Adapter,
@@ -14,6 +16,7 @@ import {
   type PhoneNumber,
   type Session,
 } from '../types.ts';
+import { UserError } from '../user-error.ts';
 
 /**
  * Viber check via the contact-sync mechanism of the real Viber app on Android:
@@ -45,8 +48,9 @@ const ACCOUNT_ID = /^[A-Za-z0-9._-]{3,64}$/;
 const FORBIDDEN_ACCOUNT_TYPE = /^(com\.(google|android|viber|whatsapp|samsung|microsoft|apple)|org\.)/i;
 
 const DOC_HINT = 'See docs/viber-setup.md and run scripts/viber-discover-schema.sh.';
-const LOGGED_OUT_MESSAGE =
-  'Viber authQuery returned no rows: the app appears to be logged out or deactivated. Re-activate it manually, then run login again.';
+
+/** The settings or the phone are not as docs/viber-setup.md describes; the details are for whoever set it up. */
+const setupError = (message: string): UserError => new UserError('errViberSetup', [], { message });
 
 interface ViberOptions {
   adbPath?: string;
@@ -97,7 +101,7 @@ interface QuerySet {
 function optString(raw: Record<string, unknown>, key: string): string | undefined {
   const value = raw[key];
   if (value === undefined || value === null || value === '') return undefined;
-  if (typeof value !== 'string') throw new Error(`Viber option "${key}" must be a string`);
+  if (typeof value !== 'string') throw setupError(`Viber option "${key}" must be a string`);
   return value;
 }
 
@@ -105,7 +109,7 @@ function optNumber(raw: Record<string, unknown>, key: string, fallback: number, 
   const value = raw[key];
   if (value === undefined || value === null) return fallback;
   if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
-    throw new Error(`Viber option "${key}" must be an integer between ${min} and ${max}`);
+    throw setupError(`Viber option "${key}" must be an integer between ${min} and ${max}`);
   }
   return value;
 }
@@ -114,13 +118,13 @@ function optNumber(raw: Record<string, unknown>, key: string, fallback: number, 
 function readOnlyQuery(key: string, raw: Record<string, unknown>): string {
   const value = optString(raw, key);
   if (!value) {
-    throw new Error(
+    throw setupError(
       `Viber option "${key}" is required: the Viber DB schema differs between app versions and is not hard-coded. ${DOC_HINT}`,
     );
   }
   const sql = value.trim().replace(/;\s*$/, '');
-  if (sql.includes(';')) throw new Error(`Viber option "${key}" must be a single SELECT statement`);
-  if (!/^(select|with)\b/i.test(sql)) throw new Error(`Viber option "${key}" must start with SELECT or WITH`);
+  if (sql.includes(';')) throw setupError(`Viber option "${key}" must be a single SELECT statement`);
+  if (!/^(select|with)\b/i.test(sql)) throw setupError(`Viber option "${key}" must start with SELECT or WITH`);
   return sql;
 }
 
@@ -128,22 +132,22 @@ function parseOptions(raw: Record<string, unknown>): ViberOptions {
   const contactAccountName = optString(raw, 'contactAccountName') ?? 'phone-app-checker';
   const contactAccountType = optString(raw, 'contactAccountType') ?? 'phone-app-checker.local';
   if (!ACCOUNT_ID.test(contactAccountName)) {
-    throw new Error('Viber option "contactAccountName" must match [A-Za-z0-9._-]{3,64}');
+    throw setupError('Viber option "contactAccountName" must match [A-Za-z0-9._-]{3,64}');
   }
   if (!ACCOUNT_ID.test(contactAccountType) || FORBIDDEN_ACCOUNT_TYPE.test(contactAccountType)) {
-    throw new Error(
+    throw setupError(
       'Viber option "contactAccountType" must match [A-Za-z0-9._-]{3,64} and must not be a real account type (com.google, com.android.*, com.viber.*, ...)',
     );
   }
   const dbPath = optString(raw, 'dbPath');
   if (dbPath !== undefined && !dbPath.startsWith('/')) {
-    throw new Error('Viber option "dbPath" must be an absolute device path');
+    throw setupError('Viber option "dbPath" must be an absolute device path');
   }
   const adbPath = optString(raw, 'adbPath');
   const serial = optString(raw, 'serial');
   const foreground = raw['foreground'];
   if (foreground !== undefined && typeof foreground !== 'boolean') {
-    throw new Error('Viber option "foreground" must be a boolean');
+    throw setupError('Viber option "foreground" must be a boolean');
   }
   return {
     ...(adbPath !== undefined && { adbPath }),
@@ -334,7 +338,7 @@ async function discoverDatabase(adb: Adb, workDir: string, queries: QuerySet): P
   const dir = `${DATA_DIR}/databases`;
   const names = (await adb.listDir(dir)).filter((n) => !/-(journal|wal|shm)$/.test(n));
   if (names.length === 0) {
-    throw new Error(`No databases found in ${dir} on ${adb.serial}. Is Viber activated (opened past the welcome screens)?`);
+    throw setupError(`No databases found in ${dir} on ${adb.serial}. Is Viber activated (opened past the welcome screens)?`);
   }
   const matches: string[] = [];
   const rejected: string[] = [];
@@ -345,11 +349,11 @@ async function discoverDatabase(adb: Adb, workDir: string, queries: QuerySet): P
   }
   if (matches.length === 1) return matches[0]!;
   if (matches.length === 0) {
-    throw new Error(
+    throw setupError(
       `None of the Viber databases accepts the configured queries (this app version may use a different schema).\n  ${rejected.join('\n  ')}\n${DOC_HINT}`,
     );
   }
-  throw new Error(
+  throw setupError(
     `Ambiguous: the configured queries are valid in ${matches.length} databases (${matches.join(', ')}). Set the Viber option "dbPath" to the right one, or tighten the queries.`,
   );
 }
@@ -373,7 +377,7 @@ async function loadSaved(accountDir: string): Promise<SavedDevice | undefined> {
   ) {
     return data as SavedDevice;
   }
-  throw new Error(`${join(accountDir, DEVICE_FILE)} is malformed; delete it and run login again`);
+  throw setupError(`${join(accountDir, DEVICE_FILE)} is malformed; delete it and run login again`);
 }
 
 // ---------------------------------------------------------------- connection shared by login/open
@@ -399,7 +403,7 @@ async function connect(ctx: AdapterContext): Promise<Connection> {
   });
   const info = await adb.packageInfo(VIBER_PACKAGE);
   if (!info.installed) {
-    throw new Error(`${VIBER_PACKAGE} is not installed on ${adb.serial}. Install the pinned Viber APK first. ${DOC_HINT}`);
+    throw setupError(`${VIBER_PACKAGE} is not installed on ${adb.serial}. Install the pinned Viber APK first. ${DOC_HINT}`);
   }
   if (saved?.versionName && info.versionName && saved.versionName !== info.versionName) {
     ctx.log(`viber: app version changed ${saved.versionName} -> ${info.versionName}; re-validating DB queries`);
@@ -413,14 +417,14 @@ async function connect(ctx: AdapterContext): Promise<Connection> {
     if (pinned) {
       const reason = await validateDatabase(adb, pinned, workDir, queries);
       if (reason === undefined) dbPath = pinned;
-      else if (opts.dbPath) throw new Error(`Configured Viber dbPath ${pinned} is unusable: ${reason}`);
+      else if (opts.dbPath) throw setupError(`Configured Viber dbPath ${pinned} is unusable: ${reason}`);
       else ctx.log(`viber: saved DB ${pinned} no longer valid (${reason}); rediscovering`);
     }
     dbPath ??= await discoverDatabase(adb, workDir, queries);
 
     const pulled = await pullAndRead(adb, dbPath, workDir, queries);
-    if ('missing' in pulled) throw new Error(`Viber database ${dbPath} disappeared`);
-    if ('problem' in pulled) throw new Error(`Viber DB queries are no longer valid: ${pulled.problem}`);
+    if ('missing' in pulled) throw setupError(`Viber database ${dbPath} disappeared`);
+    if ('problem' in pulled) throw setupError(`Viber DB queries are no longer valid: ${pulled.problem}`);
     return { adb, opts, queries, dbPath, snapshot: pulled.snapshot, versionName: info.versionName };
   } finally {
     await rm(workDir, { recursive: true, force: true });
@@ -472,7 +476,7 @@ class ViberSession implements Session {
       throw this.mapFailure(failure, partial);
     }
     if (cleanupFailure !== undefined) {
-      throw new RateLimited(
+      throw new FailedPartway(
         `Viber contact cleanup failed, results kept: ${(cleanupFailure as Error).message}`,
         this.ctx.pacing.errorCooldownMs,
         partial,
@@ -542,14 +546,12 @@ class ViberSession implements Session {
   private async snapshot(): Promise<Snapshot> {
     const pulled = await pullAndRead(this.adb, this.dbPath, this.ctx.accountDir, this.queries);
     if ('missing' in pulled) {
-      throw new AccountBanned(
-        `Viber database ${this.dbPath} is gone: the app was probably logged out, reset, or reinstalled. Re-activate Viber, then run login again.`,
-      );
+      throw new AccountBanned(translator(this.ctx.lang)('viberErrReset', { path: this.dbPath }));
     }
     if ('problem' in pulled) {
       throw new Error(`Viber DB schema no longer matches the configured queries (app updated?): ${pulled.problem}. ${DOC_HINT}`);
     }
-    if (!pulled.snapshot.authenticated) throw new AccountBanned(LOGGED_OUT_MESSAGE);
+    if (!pulled.snapshot.authenticated) throw new AccountBanned(translator(this.ctx.lang)('viberErrLoggedOut'));
     return pulled.snapshot;
   }
 
@@ -633,7 +635,7 @@ class ViberSession implements Session {
     if (failure instanceof AccountBanned) return partial.size ? new AccountBanned(failure.message, partial) : failure;
     if (failure instanceof RateLimited) return failure;
     if (isTransientAdbError(failure)) {
-      return new RateLimited(`adb unavailable: ${failure.message}`, this.ctx.pacing.errorCooldownMs, partial);
+      return new FailedPartway(`adb unavailable: ${failure.message}`, this.ctx.pacing.errorCooldownMs, partial);
     }
     return failure instanceof Error ? failure : new Error(String(failure));
   }
@@ -650,9 +652,9 @@ export const viberAdapter: Adapter = {
   async login(ctx) {
     const conn = await connect(ctx);
     if (!conn.snapshot.authenticated) {
-      throw new Error(
-        `Viber on ${conn.adb.serial} is not activated (authQuery returned no rows). Open Viber on the device, complete phone-number activation manually (SMS/call code), then run login again.`,
-      );
+      throw new UserError('errViberInactive', [], {
+        message: `Viber on ${conn.adb.serial} is not activated (authQuery returned no rows). Open Viber on the device, complete phone-number activation manually (SMS/call code), then run login again.`,
+      });
     }
     const saved: SavedDevice = {
       serial: conn.adb.serial,
@@ -671,12 +673,12 @@ export const viberAdapter: Adapter = {
     const conn = await connect(ctx).catch((error: unknown) => {
       // Setup problems surface as plain errors; a device that dropped off is retryable.
       if (isTransientAdbError(error)) {
-        throw new RateLimited(`adb unavailable: ${error.message}`, ctx.pacing.errorCooldownMs);
+        throw new FailedPartway(`adb unavailable: ${error.message}`, ctx.pacing.errorCooldownMs);
       }
       throw error;
     });
     if (!conn.snapshot.authenticated) {
-      throw new AccountBanned(LOGGED_OUT_MESSAGE);
+      throw new AccountBanned(translator(ctx.lang)('viberErrLoggedOut'));
     }
     return new ViberSession(conn, ctx);
   },

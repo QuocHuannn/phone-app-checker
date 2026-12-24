@@ -1092,6 +1092,7 @@ export const ms = {
   trialContinue: 'Tanya yang belum dijawab sekarang',
   trialFromBefore: ({ count }) => `Jawapan daripada semakan terdahulu yang tidak ditanya lagi: ${count}.`,
   trialAskAgain: 'Tanya semuanya sekali lagi sekarang (dikira dalam had hari ini)',
+  trialHintStop: 'Ctrl+C berhenti; jawapan yang sudah ada tetap disimpan',
   // #endregion trial
 
   // #region single check
@@ -1151,8 +1152,88 @@ export const ms = {
   // #endregion single check
 
   // #region errors
-  lockBusy: ({ pid, path }) =>
-    `Tetingkap lain sedang menyemak atau log masuk. Tunggu sehingga selesai atau hentikan di sana, kemudian cuba lagi. Jika pasti tiada apa-apa sedang berjalan, contohnya selepas bekalan elektrik terputus, padam fail ${path} (proses ${pid}).`,
+  lockBusy: ({ path }) =>
+    `Tetingkap lain sedang menyemak atau log masuk. Tunggu sehingga selesai atau hentikan di sana, kemudian cuba lagi. Jika pasti tiada apa-apa sedang berjalan, contohnya selepas bekalan elektrik terputus, padam fail ${path}.`,
+  errLockStuck: ({ path }) => `Program tidak tahu sama ada tetingkap lain masih bekerja. Tutup semua tetingkap program ini, padam fail ${path}, kemudian cuba lagi.`,
+  errLockContended: ({ path }) =>
+    `Tetingkap lain baru sahaja bermula. Cuba lagi sebentar lagi. Jika ia terus berlaku dan tiada tetingkap lain yang terbuka, padam fail ${path}.`,
+  errInstalling: ({ path }) =>
+    `Program sedang dipasang atau dibuang. Tunggu sehingga selesai, kemudian cuba lagi. Jika pasti bukan begitu, padam fail ${path}.`,
+  errInstallBroken: ({ path }) =>
+    `Pemasangan atau pembuangan sebelum ini terputus. Tutup semua tetingkap program ini, padam fail ${path}, kemudian cuba lagi. Jika masih ada yang kurang, pasang semula program ini.`,
 
+  errCfgGroup: ({ setting }) => `"${setting}" mesti berupa kumpulan tetapan di dalam kurungan dakap { }.`,
+  errCfgUnknown: ({ setting }) => `Program tidak mengenali tetapan "${setting}". Semak ejaannya, atau padamkannya.`,
+  errCfgSwitch: ({ setting }) => `"${setting}" mesti true (hidup) atau false (mati), tanpa tanda petikan.`,
+  errCfgNumber: ({ setting }) => `"${setting}" mesti berupa nombor 0 atau lebih, tanpa tanda petikan.`,
+  errCfgCount: ({ setting }) => `"${setting}" mesti berupa nombor bulat 1 atau lebih, tanpa tanda petikan.`,
+  errCfgTooLong: ({ setting, max }) => `"${setting}" terlalu lama. Paling banyak ${max}, iaitu satu tahun dalam milisaat.`,
+  errCfgViberOne: '"apps.viber.maxParallelAccounts" mesti 1, kerana semua akaun Viber berkongsi satu telefon Android.',
+  errCfgRegion: '"defaultRegion" mesti berupa kod negara dua huruf besar, contohnya VN, SG, US atau GB.',
+  errCfgDataDir: '"dataDir" mesti menamakan satu folder.',
+  errCfgTheme: ({ choices }) => `"theme" mesti salah satu daripada: ${choices}.`,
+  errCfgRead: 'Fail konfigurasi tidak dapat dibuka. Semak sama ada anda dibenarkan membukanya, kemudian cuba lagi.',
+  errCfgQuotes: ({ line, column }) => `Ada tanda petikan melengkung dalam fail konfigurasi, baris ${line}, lajur ${column}. Gantikannya dengan tanda petikan lurus: ".`,
+  errCfgSyntaxAt: ({ line, column }) => `Ada salah taip dalam fail konfigurasi berhampiran baris ${line}, lajur ${column}, contohnya tanda petikan, koma atau kurungan yang tertinggal.`,
+  errCfgSyntax: 'Ada salah taip dalam fail konfigurasi. Semak tanda petikan, koma dan kurungan berhampiran perubahan terakhir anda.',
+  errCfgShape: 'Fail konfigurasi mesti bermula dengan { dan berakhir dengan }.',
+  errCfgNewer: 'Fail konfigurasi ini ditulis oleh versi program yang lebih baharu. Pasang versi terkini, jangan ubah fail itu.',
+  errCfgNotUpgraded: 'Fail konfigurasi belum dapat disesuaikan dengan versi ini. Semak sama ada cakera penuh dan sama ada anda dibenarkan mengubah fail dalam folder itu.',
+  errNoAppsOn: 'Belum ada aplikasi yang dihidupkan. Hidupkan satu dalam Tetapan, kemudian cuba lagi.',
+  cfgUpgraded: ({ path }) => `Tetapan telah disesuaikan dengan versi ini. Fail sebelumnya disimpan di: ${path}`,
+
+  errFolderLink: ({ path }) => `${path} hanya menunjuk ke tempat lain. Program ini memerlukan folder sebenar; tulis folder itu dalam fail konfigurasi ("dataDir").`,
+  errFolderForeign: ({ path }) => `${path} milik pengguna lain di komputer ini. Log masuk ke komputer sebagai pengguna itu, atau pilih folder lain.`,
+  errFolderUnusable: ({ path }) => `Folder ${path} tidak dapat digunakan. Semak sama ada ia memang folder dan sama ada anda dibenarkan membukanya.`,
+  errFolderHome: ({ path, example }) => `Program tidak dapat menyimpan datanya terus dalam ${path}. Pilih folder tersendiri, contohnya ${example}.`,
+  errFolderSynced: ({ path, example }) =>
+    `${path} disalin ke awan (iCloud, Dropbox, Google Drive, OneDrive atau Box). Nombor telefon dan maklumat log masuk mesti kekal di komputer ini: pilih folder lain, contohnya ${example}.`,
+  errFolderShared: ({ path, example }) => `${path} mengandungi fail anda sendiri. Pilih folder khas untuk program ini, contohnya ${example}.`,
+  errFolderInstall: ({ path, example }) => `${path} ialah tempat program ini dipasang dan dikosongkan pada setiap kemas kini. Pilih folder lain, contohnya ${example}.`,
+  errFolderGone: ({ path }) => `Folder ${path} sudah tiada. Cipta semula, atau pilih tempat lain untuk hasilnya.`,
+  errFileTaken: ({ path }) => `Sudah ada fail lain di ${path}. Pilih nama lain untuk hasilnya.`,
+  errFileWrite: ({ path }) => `Fail ${path} tidak dapat ditulis. Semak sama ada cakera penuh dan sama ada anda dibenarkan mengubah fail dalam folder itu.`,
+
+  errDbSpace: ({ path }) => `Cakera penuh, jadi jawapan tersimpan dalam ${path} tidak dapat dibuka. Tiada apa-apa yang hilang: kosongkan sedikit ruang, kemudian cuba lagi.`,
+  errDbAccess: ({ path }) =>
+    `Jawapan tersimpan dalam ${path} tidak dapat dibuka. Tiada apa-apa yang hilang: semak sama ada cakera masih bersambung dan sama ada anda dibenarkan mengubah fail dalam folder itu, kemudian cuba lagi.`,
+  errDbBusy: ({ path }) => `Program lain sedang menggunakan jawapan tersimpan dalam ${path}. Tiada apa-apa yang hilang: tutup tetingkap lain program ini, kemudian cuba lagi.`,
+  errDbDamaged: ({ path }) =>
+    `Fail jawapan tersimpan mungkin rosak: ${path}. Fail itu tidak diubah. Kembalikan salinannya, atau pindahkannya ke folder lain untuk bermula semula.`,
+  errDbNewer: 'Jawapan tersimpan ditulis oleh versi program yang lebih baharu. Pasang versi terkini, kemudian cuba lagi.',
+  errDbBackups: ({ path }) => `Terlalu banyak salinan lama di sebelah ${path}. Padam yang tidak diperlukan lagi (namanya berakhir dengan .bak), kemudian cuba lagi.`,
+  dbUpgraded: ({ path }) => `Jawapan tersimpan telah disesuaikan dengan versi ini. Salinan sebelumnya disimpan di: ${path}`,
+  errReasonBusy: 'tetingkap lain sedang menggunakannya',
+  errReasonSpace: 'cakera penuh',
+  errReasonAccess: 'fail tidak boleh diubah, atau cakera tidak bersambung',
+  errReasonUnknown: 'sebabnya tidak diketahui',
+
+  errListEmpty: 'Fail ini kosong. Pilih fail lain.',
+  errListUnreadable: ({ path }) => `Fail ${path} tidak dapat dibaca. Semak sama ada anda dibenarkan membukanya, kemudian cuba lagi.`,
+  errListFormat: 'Baris dalam fail ini tidak dapat dibaca. Buka dalam Excel, simpan sebagai "Excel Workbook (.xlsx)", kemudian gunakan fail yang baharu.',
+  errColumnMissing: ({ list }) => `Fail ini tiada lajur yang dipilih. Lajurnya: ${list}.`,
+  errColumnUndecided: ({ list }) =>
+    `Tidak jelas lajur mana mengandungi nombor orang yang hendak disemak: ${list}. Satu lajur bertajuk nombor orang lain, lajur yang lain juga mengandungi nombor telefon.`,
+  errColumnNone: ({ list }) => `Lajur nombor telefon tidak ditemui. Tulis "phone" sebagai tajuk lajur yang betul. Lajurnya: ${list}.`,
+
+  errDiskFull: 'Cakera penuh. Kosongkan sedikit ruang, kemudian cuba lagi.',
+  errNoAccess: ({ path }) => `Komputer ini tidak membenarkan program menggunakan ${path}. Semak sama ada anda dibenarkan membuka dan mengubahnya, kemudian cuba lagi.`,
+  errNetwork: 'Tiada sambungan ke aplikasi. Semak sambungan internet, kemudian cuba lagi.',
+  errSystem: ({ code }) => `Komputer ini menolak sesuatu yang diperlukan oleh program (${code}). Cuba lagi; jika terus berlaku, minta bantuan orang yang menjaga komputer ini.`,
+  errAppLoad: ({ app }) => `Bahagian program untuk ${app} tidak dapat dimulakan. Pasang semula program ini, kemudian cuba lagi.`,
+  errAppOption: ({ setting }) => `Nilai "${setting}" dalam fail konfigurasi tidak dapat digunakan. Betulkannya, atau padamkannya untuk menggunakan nilai standard.`,
+  errLoginNotSaved: 'Maklumat log masuk tidak dapat disimpan di komputer ini. Semak sama ada cakera penuh, kemudian log masuk semula.',
+  errLoginUnfinished: ({ app }) => `Log masuk ke ${app} belum selesai. Log masuk semula.`,
+  loginInterrupted: 'Log masuk dihentikan; tiada apa-apa yang disimpan.',
+  loginCheckDevices: ({ app }) =>
+    `${app} mungkin sudah memautkan komputer ini. Lihat senarai peranti terpaut dalam aplikasi pada telefon anda, dan buang komputer ini jika anda tidak mahukannya.`,
+  errPhoneTool: 'Alat penghubung telefon Android (adb) belum dipasang. Minta orang yang menyediakan Viber di sini membaca docs/viber-setup.md.',
+  errPhoneMissing: 'Tiada telefon Android yang bersambung. Sambungkannya dengan kabel USB, buka kuncinya, benarkan penyahpepijatan USB pada skrinnya, kemudian cuba lagi.',
+  errPhoneSeveral: 'Lebih daripada satu telefon Android bersambung. Tinggalkan hanya telefon yang ada Viber, kemudian cuba lagi.',
+  errViberSetup: 'Viber belum disediakan dengan betul di komputer ini atau pada telefon. Minta orang yang menyediakannya membaca docs/viber-setup.md.',
+  errViberInactive: 'Viber pada telefon belum log masuk. Buka Viber di sana, sahkan nombor telefon, kemudian cuba lagi.',
+  viberErrLoggedOut: 'Viber pada telefon nampaknya sudah log keluar. Buka Viber di sana, sahkan semula nombor telefon, kemudian log masuk semula di sini.',
+  viberErrReset: ({ path }) =>
+    `Data Viber pada telefon sudah tiada (${path}): Viber mungkin telah log keluar atau dipasang semula. Sahkan semula nombor telefon dalam Viber, kemudian log masuk semula di sini.`,
   // #endregion errors
 } satisfies Catalog;

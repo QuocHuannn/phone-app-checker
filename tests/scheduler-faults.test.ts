@@ -278,7 +278,8 @@ describe('adapters that misbehave', () => {
     [Number.POSITIVE_INFINITY, 60_000],
     [-5, 60_000],
     [0, 60_000],
-    [10_000, 10_000],
+    [10_000, 60_000],
+    [90_000, 90_000],
     [1e15, 1e15],
   ])('a throttle that asks to wait %s ms rests the account for %s ms', async (asked, rests) => {
     const r = rig();

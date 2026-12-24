@@ -15,8 +15,10 @@ export interface LookupRun extends Pick<SchedulerOptions, 'sleep' | 'random' | '
   wait: boolean;
   loadAdapter: (app: App) => Promise<Adapter>;
   now: () => number;
-  /** State changes and warnings. */
+  /** State changes and warnings of the scheduler. */
   log: (message: string) => void;
+  /** Says on the screen what Ctrl+C does. */
+  say: (message: string) => void;
   tr: Translator;
   lang: Lang;
   onProgress?: (event: ProgressEvent) => void;
@@ -37,18 +39,18 @@ export interface LookupOutcome {
  * and stored answers. Ctrl+C lets the batch that is out finish and keeps its answers; a second one ends the process.
  */
 export async function runLookups(run: LookupRun): Promise<LookupOutcome> {
-  const { config, tr, log, now } = run;
+  const { config, tr, say, now } = run;
   const abort = new AbortController();
   const stop = (): void => {
     if (abort.signal.aborted) return;
-    log(tr('lookupStopping'));
+    say(tr('lookupStopping'));
     abort.abort();
     run.onStopping?.();
   };
   let asked = false;
   const interrupt = (): void => {
     if (asked) {
-      log(tr('cliInterruptTwice'));
+      say(tr('cliInterruptTwice'));
       run.exit(130);
       return;
     }

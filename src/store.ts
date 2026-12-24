@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { assertSafeAppRoot } from './paths.ts';
 import type { App, CheckStatus } from './types.ts';
+import { UserError } from './user-error.ts';
 
 export interface StoredResult {
   status: CheckStatus;
@@ -140,7 +141,7 @@ function toState(row: AccountRow): AccountState {
 const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
 
 const linkError = (path: string): Error =>
-  new Error(`${path} is a symbolic link or not a directory; refusing to use it. Point dataDir at a real directory.`);
+  new UserError('errFolderLink', [{ path }], { message: `${path} is a symbolic link or not a directory; refusing to use it. Point dataDir at a real directory.` });
 
 function describeOpenError(path: string, error: unknown): Error {
   const code = (error as NodeJS.ErrnoException).code;
@@ -149,7 +150,7 @@ function describeOpenError(path: string, error: unknown): Error {
 }
 
 /** SQLite primary result codes that say nothing against the file itself. */
-const SQLITE_TROUBLE: Record<number, 'space' | 'access' | 'busy'> = {
+const SQLITE_TROUBLE: Record<number, DatabaseTrouble> = {
   3: 'access', // PERM
   5: 'busy', // BUSY
   6: 'busy', // LOCKED
@@ -179,38 +180,49 @@ function diskIsFull(path: string): boolean {
   }
 }
 
+/** The disk is full, the file cannot be read or written, or another program is using it. */
+export type DatabaseTrouble = 'space' | 'access' | 'busy';
+
+/** What keeps the database at `path` from being used, when that says nothing against the file itself. */
+export function databaseTrouble(path: string, error: unknown): DatabaseTrouble | undefined {
+  const { code = '', errcode = 0 } = error as NodeJS.ErrnoException & { errcode?: number };
+  if (code !== 'ERR_SQLITE_ERROR') return FS_TROUBLE[code];
+  const primary = errcode & 0xff;
+  // A full disk also shows as "I/O error" (10) or "unable to open" (14), depending on the file system.
+  return (primary === 10 || primary === 14) && diskIsFull(path) ? 'space' : SQLITE_TROUBLE[primary];
+}
+
 /**
  * What went wrong and what to do about it, which SQLite's own wording never says. Only a file that is corrupt or
  * not ours is called damaged: whoever moves a healthy database aside loses answers, usage and ban flags.
  */
 function describeDatabaseError(path: string, error: unknown): Error {
-  const { code = '', errcode = 0 } = error as NodeJS.ErrnoException & { errcode?: number };
-  const sqlite = code === 'ERR_SQLITE_ERROR';
-  const primary = errcode & 0xff;
-  let trouble = sqlite ? SQLITE_TROUBLE[primary] : FS_TROUBLE[code];
-  // A full disk also shows as "I/O error" (10) or "unable to open" (14), depending on the file system.
-  if (sqlite && (primary === 10 || primary === 14) && diskIsFull(path)) trouble = 'space';
-  if (!sqlite && trouble === undefined) return error instanceof Error ? error : new Error(String(error));
+  const trouble = databaseTrouble(path, error);
+  if (trouble === undefined && (error as NodeJS.ErrnoException).code !== 'ERR_SQLITE_ERROR') return error instanceof Error ? error : new Error(String(error));
   const reason = error instanceof Error ? error.message : String(error);
   const advice = {
     space: 'The disk is full. Your saved results are intact: free some space and try again.',
     access: 'It cannot be read or written here. Your saved results are intact: check that the disk is connected and not full, and that you may write to this folder, then try again.',
     busy: 'Another program is using it. Your saved results are intact: close other windows of this program and try again.',
   };
-  return new Error(
-    `Cannot open the results database ${path}: ${reason}. ` +
+  const key = trouble === undefined ? 'errDbDamaged' : ({ space: 'errDbSpace', access: 'errDbAccess', busy: 'errDbBusy' } as const)[trouble];
+  return new UserError(key, [{ path }], {
+    message:
+      `Cannot open the results database ${path}: ${reason}. ` +
       (trouble === undefined
         ? 'The file may be damaged or not a database. ' +
           'It was left untouched: restore a backup, or move it aside to start a new one (earlier results are then not reused).'
         : advice[trouble]),
-    { cause: error },
-  );
+    cause: error,
+  });
 }
 
 function assertOwnedByUs(path: string, uid: number): void {
   const current = process.getuid?.();
   if (current !== undefined && uid !== current) {
-    throw new Error(`${path} is owned by uid ${uid}, not by the current user (${current}); refusing to store customer data there.`);
+    throw new UserError('errFolderForeign', [{ path }], {
+      message: `${path} is owned by uid ${uid}, not by the current user (${current}); refusing to store customer data there.`,
+    });
   }
 }
 
@@ -229,7 +241,7 @@ export function ensureDataDirectory(dir: string): void {
   }
   try {
     const stat = fstatSync(fd);
-    if (!stat.isDirectory()) throw new Error(`${dir} is not a directory`);
+    if (!stat.isDirectory()) throw new UserError('errFolderUnusable', [{ path: dir }], { message: `${dir} is not a directory` });
     assertOwnedByUs(dir, stat.uid);
     if ((stat.mode & 0o777) !== 0o700) fchmodSync(fd, 0o700);
   } finally {
@@ -258,7 +270,7 @@ function ensurePrivateFile(path: string, create: boolean): void {
     return;
   }
   if (stat.isSymbolicLink()) throw linkError(path);
-  if (!stat.isFile()) throw new Error(`${path} is not a regular file`);
+  if (!stat.isFile()) throw new UserError('errDbDamaged', [{ path }], { message: `${path} is not a regular file` });
   assertOwnedByUs(path, stat.uid);
   if ((stat.mode & 0o777) !== 0o600) chmodSync(path, 0o600);
 }
@@ -283,7 +295,7 @@ function nameBackup(temporary: string, path: string, version: number): string {
     }
     return backup;
   }
-  throw new Error(`${MAX_BACKUPS} backups of ${path} already exist; remove some before it can be upgraded`);
+  throw new UserError('errDbBackups', [{ path }], { message: `${MAX_BACKUPS} backups of ${path} already exist; remove some before it can be upgraded` });
 }
 
 /** Copies of the database that upgrades left in `dataDir`, one that was never finished included. */
@@ -392,7 +404,7 @@ export class Store {
   private assertSupportedVersion(): number {
     const version = this.schemaVersion();
     if (version > SCHEMA_VERSION) {
-      throw new Error(`Database was written by a newer version (schema ${version}, supported ${SCHEMA_VERSION})`);
+      throw new UserError('errDbNewer', [], { message: `Database was written by a newer version (schema ${version}, supported ${SCHEMA_VERSION})` });
     }
     return version;
   }

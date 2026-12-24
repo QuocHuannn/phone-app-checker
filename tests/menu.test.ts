@@ -859,7 +859,7 @@ describe('menu through main()', () => {
     const terminal = scriptedTerminal(['1', CSV_PATH(), '1', '0'], true);
     const d = deps(terminal, [], []);
     expect(await main(['node', 'phone-app-checker'], d)).toBe(0);
-    expect(terminal.screen().replace(/\s+/g, ' ')).toContain('Error: Another check or login is already running');
+    expect(terminal.screen().replace(/\s+/g, ' ')).toContain('Error: Another window is checking or logging in. Wait for it to finish');
     expect(terminal.screen()).toContain('Goodbye.');
   });
 

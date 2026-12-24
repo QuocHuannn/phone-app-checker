@@ -190,7 +190,7 @@ An `INCOMPLETE` warning is printed last when some lookups have no fresh answer (
 | `apps.<app>.batchSize` | 10 / 20 / 1 / 100 / 1 / 1 / 1 | Numbers per call (telegram / whatsapp / zalo / viber / line / threema / matrix). |
 | `apps.<app>.dailyCap` | 200 / 300 / 30 / 1000 / 50 / 100 / 100 | Numbers per account per local day. Every number sent counts, also when the lookup fails. |
 | `apps.<app>.minIntervalMs`, `jitterMs` | see example | Pause between batches on one account: `min + random(0..jitter)`. |
-| `apps.<app>.rateLimitCooldownMs`, `errorCooldownMs` | 1-24 h / 10 min | Rest after a throttle / an unexpected error. A wait the app asks for is honoured, but never shorter than the normal pause. |
+| `apps.<app>.rateLimitCooldownMs`, `errorCooldownMs` | 1-24 h / 10 min | Rest after a throttle / an unexpected error. A longer wait the app asks for is honoured, a shorter one does not shorten the rest. |
 | `apps.<app>.maxParallelAccounts` | `1` | Accounts of this app that may have a batch in flight at once. `1` is the 0.1.0 behaviour. Viber is always one (one device) and refuses a higher value. See [Performance](#performance). |
 | `apps.<app>.options` | | App-specific: Telegram `apiId` / `apiHash`; WhatsApp `pairingPhone`; LINE `loginMode`, `device`; Matrix `homeserver`, `identityServer`; Viber SQL queries and adb settings. |
 

@@ -90,6 +90,12 @@ export class RateLimited extends Error {
   }
 }
 
+/**
+ * An ordinary failure, not a throttle, that hands over the answers it already has or says how soon to try again. The
+ * account rests for `retryAfterMs`, which the adapter chose, and not for the long rest after a throttle.
+ */
+export class FailedPartway extends RateLimited {}
+
 /** Account is logged out, banned, or otherwise unusable until a human intervenes. */
 export class AccountBanned extends Error {
   readonly partial: Map<string, CheckStatus>;

@@ -1,9 +1,9 @@
 import { translator, type Translator } from './i18n/index.ts';
 import { APP_SCOPE } from './adapters/index.ts';
-import type { Config } from './config.ts';
+import type { AppConfig, Config } from './config.ts';
 import type { AccountProgress, ProgressEvent } from './progress.ts';
-import { localDay, nextLocalMidnight, type AccountState, type Store, type StoredResult } from './store.ts';
-import { formatLocalTime } from './ui.ts';
+import { refreshDay, usageResetAt, type AccountState, type Store, type StoredResult } from './store.ts';
+import { formatDuration, formatLocalTime } from './ui.ts';
 import {
   AccountBanned,
   RateLimited,
@@ -17,7 +17,11 @@ import {
 
 /** setTimeout cannot wait longer than a signed 32-bit millisecond count. */
 const MAX_TIMER_MS = 2 ** 31 - 1;
-/** An account failing this many batches in a row (unexpected errors) is dropped for the rest of the run. */
+/**
+ * An account is dropped for the rest of the run after this many unexpected errors in a row, and also after this
+ * many parked batches in a row without an answer in between: one bad number is the number's fault, three in a
+ * row no longer are, and every one of them costs a lookup and a new connection.
+ */
 export const MAX_CONSECUTIVE_ERRORS = 3;
 /**
  * A batch that keeps failing with an unexpected error although this run already got answers is
@@ -27,6 +31,54 @@ export const MAX_CONSECUTIVE_ERRORS = 3;
 export const MAX_BATCH_FAILURES = 2;
 /** A session whose close() does not return this fast is abandoned: it must not keep a finished run from writing its report. */
 export const CLOSE_TIMEOUT_MS = 30_000;
+/**
+ * Long waits look at the clock again this often. One long timer would fire late by however long the computer
+ * slept, and would not notice that the clock was corrected.
+ */
+export const CLOCK_CHECK_MS = 60_000;
+
+const MINUTE = 60_000;
+
+interface CallLimit {
+  /** Longest `Adapter.open` may take, in ms. */
+  open: (options: Record<string, unknown>) => number;
+  /** Longest `Session.check` may take for `count` numbers, in ms. */
+  check: (options: Record<string, unknown>, count: number) => number;
+}
+
+const duration = (value: unknown, fallback: number): number => (typeof value === 'number' ? value : fallback);
+
+/**
+ * How long a call to an adapter may take before the scheduler gives up on it. A limit exists for calls that hang,
+ * so each one is several times what a slow but working platform needs: giving up on a batch that was about to
+ * answer wastes its share of the daily cap.
+ */
+const CALL_LIMITS: Record<App, CallLimit> = {
+  // Two requests per batch whatever its size, and the client itself has no limit: it keeps reconnecting.
+  telegram: { open: () => 3 * MINUTE, check: () => 5 * MINUTE },
+  // Opening waits `connectTimeoutMs` (one minute unless configured); a batch is one query, which Baileys ends after a minute.
+  whatsapp: { open: (options) => duration(options.connectTimeoutMs, MINUTE) + 2 * MINUTE, check: () => 5 * MINUTE },
+  // One request per number, one after another, without a limit of its own.
+  zalo: { open: () => 3 * MINUTE, check: (_options, count) => (2 + count) * MINUTE },
+  // Contacts are written, synced by the app and deleted again on a device. Opening may search every database of the
+  // app. A batch gets its sync time (three minutes unless configured), the 9 s per number adb allows for writing
+  // the contacts, and 20 minutes for the database copies and clean-ups around them (each bounded by adb).
+  viber: {
+    open: () => 15 * MINUTE,
+    check: (options, count) => duration(options.syncTimeoutMs, 3 * MINUTE) + count * 9_000 + 20 * MINUTE,
+  },
+  // One request per number, one after another, each ended after 30 s by the adapter or its client.
+  line: { open: () => 3 * MINUTE, check: (_options, count) => (2 + count) * MINUTE },
+  threema: { open: () => 3 * MINUTE, check: (_options, count) => (2 + count) * MINUTE },
+  // A few requests per batch whatever its size, each ended after 30 s by the adapter.
+  matrix: { open: () => 3 * MINUTE, check: () => 5 * MINUTE },
+};
+
+/** The time limits for one app: `openMs` for opening a session, `checkMs` for a batch of `count` numbers. */
+export function callLimits(app: App, config: Pick<AppConfig, 'options'>, count: number): { openMs: number; checkMs: number } {
+  const limit = CALL_LIMITS[app];
+  return { openMs: limit.open(config.options), checkMs: limit.check(config.options, count) };
+}
 
 export type StopReason =
   /** Nothing left to check for this app. */
@@ -96,8 +148,13 @@ export interface SchedulerOptions {
   log?: (message: string) => void;
   /** Called with each app's progress after every change (start, each batch, every wait); never affects the run. */
   onProgress?: (event: ProgressEvent) => void;
-  /** Real milliseconds a session may take to close (default CLOSE_TIMEOUT_MS). */
+  /** Milliseconds a session may take to close (default CLOSE_TIMEOUT_MS). */
   closeTimeoutMs?: number;
+  /**
+   * Timer behind the limits on open(), check() and close() (default: real time, because these are real calls even
+   * when `now` and `sleep` are simulated). Same contract as `sleep`; tests pass a virtual clock.
+   */
+  callTimer?: (ms: number, signal: AbortSignal) => Promise<void>;
   /**
    * Where routine per-batch detail goes instead of `log` (the CLI routes it to the run log file while
    * the dashboard is on screen). Defaults to `log`, so other tiers keep seeing it.
@@ -110,9 +167,10 @@ export interface SchedulerOptions {
 /**
  * Whether a stored result can be reused instead of checking again. The age must be non-negative: a
  * result stamped in the future (clock moved backwards) is never fresh, even with a max age of 0.
+ * Neither is one an upgrade marked for a re-check.
  */
 export function isFresh(result: StoredResult | undefined, now: number, maxAgeMs: number): boolean {
-  if (!result || result.status === 'unknown') return false;
+  if (!result || result.status === 'unknown' || result.needsRecheck === true) return false;
   const age = now - result.checkedAt;
   return age >= 0 && age < maxAgeMs;
 }
@@ -134,12 +192,17 @@ export function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {
 
 interface Slot {
   session: Session | undefined;
+  /** Unexpected errors in a row that count against the account. */
   consecutiveErrors: number;
+  /** Batches parked in a row on this account, without an answer in between. */
+  consecutiveParked: number;
   dropped: boolean;
-  /** Last account state as committed (or reserved for an in-flight batch); the dispatcher keeps it current. */
+  /** How long the account rested after its last throttle in this run (0 before the first): the next one is longer. */
+  throttleRestMs: number;
+  /** Last account state as stored; the dispatcher keeps it current. */
   state: AccountState | undefined;
-  /** Numbers of in-flight batches already reserved against the daily cap. */
-  reserved: number;
+  /** True from handing a batch to this account until its outcome is dealt with. */
+  busy: boolean;
   /** Wall time of the last batch that finished this run. */
   lastBatchMs: number | undefined;
   /** Numbers this account answered in this run, per status (for the per-account progress rows). */
@@ -154,17 +217,17 @@ interface InFlight {
   batch: PhoneNumber[];
   /** The retry-queue entry this batch belongs to (its numbers may exceed `batch`: the tail was not sent yet). */
   retry: RetryBatch | undefined;
-  /** When the dispatcher handed the batch out (the day its daily usage is charged to). */
-  dispatchedAt: number;
-  /** True once Session.check was actually invoked (a session that would not open measures no latency). */
+  /** True once the batch was charged and handed to Session.check; a session that would not open sent nothing. */
   checked: boolean;
   /** When Session.check was called: batch latency is measured from here, not from session opening. */
   checkStartedAt: number | undefined;
   finishedAt: number;
   failed: boolean;
   failure: unknown;
+  /** `failure` came from our own database, not from the platform: it ends the run. */
+  storeFailed: boolean;
   answers: Map<string, CheckStatus>;
-  /** Set when the grace window ran out: a late return is ignored, the numbers were already charged. */
+  /** Set when the grace window ran out: a late return is ignored. */
   abandoned: boolean;
 }
 
@@ -184,13 +247,11 @@ function describeError(error: unknown): string {
   return redactPhones(error instanceof Error ? error.message : String(error));
 }
 
-/** Start-of-day rollover: usage only counts within the local calendar day it was recorded. */
-function refreshDay(state: AccountState, now: number): AccountState {
-  const today = localDay(now);
-  return state.day === today ? state : { ...state, day: today, usedToday: 0 };
-}
-
-/** Numbers that still need a check for one app: in scope and without a fresh yes/not_found. */
+/**
+ * Numbers that still need a check for one app: in scope and without a fresh yes/not_found. Least recently tried
+ * first: never-tried numbers in input order, then the others by their last attempt. In input order, numbers that
+ * stay `unknown` or go stale would use up every day's cap before the rest of a long list is reached.
+ */
 export function selectPending(
   options: Pick<SchedulerOptions, 'store' | 'numbers' | 'maxAgeMs' | 'inScope'> & { stored?: Map<string, StoredResult> },
   app: App,
@@ -198,15 +259,26 @@ export function selectPending(
 ): PhoneNumber[] {
   const inScope = options.inScope ?? ((a: App, n: PhoneNumber) => APP_SCOPE[a](n));
   const stored = options.stored ?? options.store.allResults(app);
-  return options.numbers.filter((n) => inScope(app, n) && !isFresh(stored.get(n.e164), now, options.maxAgeMs));
+  const unanswered = options.store.unansweredSince(app);
+  const pending: PhoneNumber[] = [];
+  const tried: { number: PhoneNumber; at: number }[] = [];
+  for (const number of options.numbers) {
+    const result = stored.get(number.e164);
+    if (!inScope(app, number) || isFresh(result, now, options.maxAgeMs)) continue;
+    if (result === undefined) pending.push(number);
+    else tried.push({ number, at: unanswered.get(number.e164) ?? result.checkedAt });
+  }
+  tried.sort((a, b) => a.at - b.at);
+  for (const { number } of tried) pending.push(number);
+  return pending;
 }
 
 /**
  * Check every needed number for the selected apps. Apps run concurrently (they never share
  * accounts); within an app a dispatcher hands batches to accounts that are ready now, at most one
  * batch in flight per account and at most `maxParallelAccounts` in flight per app (default 1, the
- * historical serial behaviour). Daily caps are reserved at dispatch and settled at commit, so
- * parallel accounts cannot overshoot a cap.
+ * historical serial behaviour). A batch is charged to the daily cap and paces its account before it
+ * is sent, whatever becomes of it, so neither a failure nor a crash can hide a lookup.
  */
 export async function runChecks(options: SchedulerOptions): Promise<AppRunSummary[]> {
   const log = options.log ?? (() => {});
@@ -239,6 +311,7 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
   const { store, config, signal } = options;
   const now = options.now ?? Date.now;
   const sleep = options.sleep ?? defaultSleep;
+  const callTimer = options.callTimer ?? defaultSleep;
   const random = options.random ?? Math.random;
   const log = (message: string) => (options.log ?? (() => {}))(`${app}: ${message}`);
   // Routine per-batch lines go to `logDetail` when the CLI shows the dashboard (it routes them to the
@@ -298,9 +371,11 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
       {
         session: undefined,
         consecutiveErrors: 0,
+        consecutiveParked: 0,
         dropped: false,
+        throttleRestMs: 0,
         state: undefined,
-        reserved: 0,
+        busy: false,
         lastBatchMs: undefined,
         counts: { yes: 0, not_found: 0, unknown: 0 },
       },
@@ -318,8 +393,8 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
   const failedBefore = store.failedChecks(app);
   const pending = failedBefore.size === 0 ? needed : needed.filter((n) => !failedBefore.has(n.e164));
   if (failedBefore.size > 0) {
-    // Least-failed first (stable, so input order within a count): numbers that only shared a batch
-    // with a bad one are answered before the ones that keep failing.
+    // Least-failed first (stable, so least recently tried within a count): numbers that only shared a
+    // batch with a bad one are answered before the ones that keep failing.
     const suspects = needed
       .filter((n) => failedBefore.has(n.e164))
       .sort((a, b) => (failedBefore.get(a.e164) ?? 0) - (failedBefore.get(b.e164) ?? 0));
@@ -353,15 +428,14 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
       if (slot.lastBatchMs !== undefined) row.lastBatchMs = slot.lastBatchMs;
       if (slot.dropped || (state !== undefined && state.disabledReason !== null)) {
         row.state = 'disabled';
-      } else if (slot.reserved > 0) {
+      } else if (slot.busy) {
         row.state = 'working';
       } else if (idle) {
         row.state = 'done';
       } else if (state !== undefined) {
-        const used = state.day === localDay(t) ? state.usedToday : 0;
-        if (used >= pacing.dailyCap) {
+        if (refreshDay(state, t).usedToday >= pacing.dailyCap) {
           row.state = 'cooldown';
-          row.waitingUntil = Math.max(state.cooldownUntil, nextLocalMidnight(t));
+          row.waitingUntil = Math.max(state.cooldownUntil, usageResetAt(state, t));
         } else if (state.cooldownUntil > t) {
           row.state = 'cooldown';
           row.waitingUntil = state.cooldownUntil;
@@ -385,45 +459,96 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
   };
   progress();
 
-  const closeSession = async (name: string, slot: Slot) => {
-    const session = slot.session;
-    slot.session = undefined;
-    if (!session) return;
-    const limit = options.closeTimeoutMs ?? CLOSE_TIMEOUT_MS;
-    let timer: NodeJS.Timeout | undefined;
+  /** `work`, or an error saying `message` once `ms` passed. Whatever `work` does after that is ignored. */
+  const within = async <T>(work: Promise<T>, ms: number, message: string): Promise<T> => {
+    const timer = new AbortController();
     try {
-      await Promise.race([
-        session.close(),
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error(`did not close within ${limit} ms; abandoned`)), limit);
+      return await Promise.race([
+        work,
+        callTimer(ms, timer.signal).then((): never => {
+          throw new Error(message);
         }),
       ]);
-    } catch (error) {
-      log(tr('schCloseError', { account: name, reason: describeError(error) }));
     } finally {
-      clearTimeout(timer);
+      timer.abort();
     }
   };
 
-  // Dispatcher: at most one batch in flight per account and `maxParallel` per app. A worker only
-  // fills its own job and pushes it to `completions`; this coroutine alone changes the queues, the
-  // account state and the store, so every queue change happens synchronously between awaits and
-  // one Store connection with one transaction per completed batch is enough.
+  const closeSession = async (name: string, session: Session | undefined): Promise<void> => {
+    if (session === undefined) return;
+    const limit = options.closeTimeoutMs ?? CLOSE_TIMEOUT_MS;
+    try {
+      await within(session.close(), limit, `did not close within ${limit} ms; abandoned`);
+    } catch (error) {
+      log(tr('schCloseError', { account: name, reason: describeError(error) }));
+    }
+  };
+
+  const openSession = async (name: string): Promise<Session> => {
+    const { openMs } = callLimits(app, pacing, 0);
+    const opening = adapter.open({
+      app,
+      account: name,
+      accountDir: options.accountDir(app, name),
+      pacing,
+      options: pacing.options,
+      log: (message) => log(`${name}: ${redactPhones(message)}`),
+    });
+    try {
+      return await within(opening, openMs, `the session did not open within ${formatDuration(openMs)}`);
+    } catch (error) {
+      // A session that still opens after its limit is nobody's: close it instead of leaving it connected.
+      void opening.then((session) => closeSession(name, session), () => {});
+      throw error;
+    }
+  };
+
+  /** The pause between two batches of an account. */
+  const pause = (): number => pacing.minIntervalMs + Math.floor(random() * pacing.jitterMs);
+
+  /** The account as stored, as of `t`: usage of a past day no longer counts, and an impossible pause is cut back. */
+  const currentState = (name: string, t: number): AccountState => {
+    const state = refreshDay(store.getAccount(app, name), t);
+    const latest = t + pacing.minIntervalMs + pacing.jitterMs;
+    if (state.nextAllowedAt <= latest) return state;
+    // Only a wrong clock (or a longer interval, since shortened) wrote this. The cut is stored: computed anew on
+    // every look, it would keep moving ahead of the clock.
+    const cut = { ...state, nextAllowedAt: latest };
+    store.saveAccount(cut);
+    return cut;
+  };
+
+  // Dispatcher: at most one batch in flight per account and `maxParallel` per app. A worker writes
+  // only its own account's charge, right before it sends its batch; otherwise it fills its own job and
+  // pushes it to `completions`. The queues and every outcome are handled by this coroutine alone, so
+  // each change happens synchronously between awaits and one Store connection is enough.
   const requested = pacing.maxParallelAccounts;
   // One Android device serves every Viber account, so Viber never runs two batches at once.
   const maxParallel = app === 'viber' || !(requested >= 1) ? 1 : Math.floor(requested);
   let onArrival: (() => void) | undefined;
 
-  /** Resolves when a batch returned, the run was aborted, or `ms` passed (when given). */
-  const wait = async (ms?: number): Promise<void> => {
-    if (completions.length > 0 || signal?.aborted) return;
+  /**
+   * Resolves when a batch returned, the run was aborted, or the clock reached `until` (when given). Also when
+   * the clock went backwards: `until` was then computed from a time that no longer holds.
+   */
+  const wait = async (until?: number): Promise<void> => {
     const woken = Promise.withResolvers<void>();
     const timer = new AbortController();
     const onAbort = () => woken.resolve();
     onArrival = woken.resolve;
     signal?.addEventListener('abort', onAbort, { once: true });
     try {
-      await (ms === undefined ? woken.promise : Promise.race([woken.promise, sleep(ms, timer.signal)]));
+      let last = now();
+      while (completions.length === 0 && !signal?.aborted) {
+        if (until === undefined) {
+          await woken.promise;
+          continue;
+        }
+        const t = now();
+        if (t >= until || t < last) return;
+        last = t;
+        await Promise.race([woken.promise, sleep(Math.min(until - t, CLOCK_CHECK_MS), timer.signal)]);
+      }
     } finally {
       onArrival = undefined;
       signal?.removeEventListener('abort', onAbort);
@@ -438,21 +563,39 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
     list.push(...left);
   };
 
+  /**
+   * Store the whole batch as used and the earliest next start before anything is sent. The platform counts a
+   * lookup when it arrives, so a crash or a force-quit in the middle must not leave it uncounted here.
+   */
+  const charge = (job: InFlight): void => {
+    const t = now();
+    const state = refreshDay(store.getAccount(app, job.name), t);
+    const next = { ...state, usedToday: state.usedToday + job.batch.length, nextAllowedAt: t + pacing.minIntervalMs };
+    try {
+      store.saveAccount(next);
+    } catch (error) {
+      job.storeFailed = true;
+      throw error;
+    }
+    job.slot.state = next;
+    job.checked = true;
+    job.checkStartedAt = t;
+  };
+
   const runJob = async (job: InFlight): Promise<void> => {
     const { slot, name, batch } = job;
     try {
-      slot.session ??= await adapter.open({
-        app,
-        account: name,
-        accountDir: options.accountDir(app, name),
-        pacing,
-        options: config.apps[app].options,
-        log: (message) => log(`${name}: ${redactPhones(message)}`),
-      });
-      job.checked = true;
+      const session = (slot.session ??= await openSession(name));
+      if (job.abandoned) {
+        // The run ended while the session was opening: send nothing, and close it, as nobody else will.
+        slot.session = undefined;
+        await closeSession(name, session);
+        return;
+      }
+      charge(job);
       for (const n of batch) attempted.add(n.e164);
-      job.checkStartedAt = now();
-      const result = await slot.session.check(batch);
+      const { checkMs } = callLimits(app, pacing, batch.length);
+      const result = await within(session.check(batch), checkMs, `no answer within ${formatDuration(checkMs)}`);
       if (!(result instanceof Map)) throw new TypeError('the adapter returned no result map');
       job.answers = result;
     } catch (error) {
@@ -466,8 +609,8 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
     onArrival?.();
   };
 
-  /** Take the next batch off the queues, reserve it against the account's daily cap and start it. */
-  const dispatch = (name: string, slot: Slot, room: number, t: number): void => {
+  /** Take the next batch, at most `room` numbers, off the queues and start it on the account. */
+  const dispatch = (name: string, slot: Slot, room: number): void => {
     const retry = pending.length === 0 ? retries.shift() : undefined;
     const size = Math.min(pacing.batchSize, room);
     const batch = retry === undefined ? pending.splice(0, size) : retry.numbers.slice(0, size);
@@ -476,36 +619,39 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
       name,
       batch,
       retry,
-      dispatchedAt: t,
       checked: false,
       checkStartedAt: undefined,
-      finishedAt: t,
+      finishedAt: 0,
       failed: false,
       failure: undefined,
+      storeFailed: false,
       answers: new Map(),
       abandoned: false,
     };
-    slot.reserved += batch.length;
+    slot.busy = true;
     jobs.add(job);
     void runJob(job);
   };
 
-  /** Commit one finished batch: settle the reservation to the charge rules, store, requeue what was not answered. */
+  /** Commit one finished batch: store the outcome, requeue what was not answered, close a session that failed. */
   const complete = async (job: InFlight): Promise<void> => {
+    if (job.storeFailed) throw job.failure;
     const { slot, name, batch, retry } = job;
     jobs.delete(job);
-    slot.reserved -= batch.length;
+    slot.busy = false;
     const finished = job.finishedAt;
     const wanted = new Set(batch.map((n) => n.e164));
     let answers = job.answers;
-    // Re-read: another completion may have lifted this account's cooldown while the batch ran.
-    const base = refreshDay(store.getAccount(app, name), job.dispatchedAt);
-    let next: AccountState = base;
+    // Re-read: another completion may have lifted this account's cooldown while the batch ran. The batch was
+    // charged when it was sent. Whatever its outcome, the pause before the next one counts from here; a session
+    // that would not open pauses the account too, so it is not opened again and again.
+    const base = store.getAccount(app, name);
+    const rest = pause();
+    const next: AccountState = { ...base, nextAllowedAt: finished + rest };
     const lifted: AccountState[] = [];
     let failedNumbers: string[] = [];
     // The failure branch already put the batch back into the retry queue (or parked it).
     let handedToRetries = false;
-    let unexpected = false;
 
     if (!job.failed) {
       slot.consecutiveErrors = 0;
@@ -519,14 +665,9 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
       answers = filled;
       const took = finished - (job.checkStartedAt ?? finished);
       slot.lastBatchMs = took;
-      next = {
-        ...base,
-        usedToday: base.usedToday + batch.length,
-        nextAllowedAt: finished + pacing.minIntervalMs + Math.floor(random() * pacing.jitterMs),
-        lastBatchMs: took,
-        avgBatchMs: ((base.avgBatchMs ?? 0) * base.batchesDone + took) / (base.batchesDone + 1),
-        batchesDone: base.batchesDone + 1,
-      };
+      next.lastBatchMs = took;
+      next.avgBatchMs = ((base.avgBatchMs ?? 0) * base.batchesDone + took) / (base.batchesDone + 1);
+      next.batchesDone = base.batchesDone + 1;
     } else {
       const failure = job.failure;
       const partial: Map<string, CheckStatus> =
@@ -535,37 +676,38 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
       for (const [e164, status] of partial) {
         if (wanted.has(e164) && isCheckStatus(status)) answers.set(e164, status);
       }
-      next = { ...base, usedToday: base.usedToday + answers.size };
       if (failure instanceof RateLimited) {
-        const rest =
+        const asked =
           failure.retryAfterMs !== undefined && Number.isFinite(failure.retryAfterMs) && failure.retryAfterMs > 0
             ? failure.retryAfterMs
             : pacing.rateLimitCooldownMs;
-        next.cooldownUntil = finished + rest;
+        // Never sooner than the normal pause, and at least twice as long as after the last throttle of this run,
+        // up to the configured cooldown: being throttled again means the last rest was too short.
+        slot.throttleRestMs = Math.max(asked, rest, Math.min(2 * slot.throttleRestMs, pacing.rateLimitCooldownMs));
+        next.cooldownUntil = finished + slot.throttleRestMs;
         log(tr('schRateLimited', { account: name, time: formatLocalTime(next.cooldownUntil, finished) }));
       } else if (failure instanceof AccountBanned) {
         next.disabledReason = describeError(failure);
         log(tr('schBanned', { account: name, reason: next.disabledReason ?? '', app }));
       } else {
-        unexpected = true;
-        // Only a failed lookup says something about these numbers (not a session that would not open).
-        if (job.checked) failedNumbers = batch.map((n) => n.e164);
+        // Only a failed lookup says something about these numbers. A session that would not open is the account's
+        // problem alone: the batch goes back to the front of its queue, for whichever account is ready first.
+        let entry: RetryBatch | undefined;
+        if (job.checked) {
+          failedNumbers = batch.map((n) => n.e164);
+          entry = retry ?? { numbers: [...batch], failures: 0, cooldowns: [] };
+          entry.failures += 1;
+          handedToRetries = true;
+        }
         // The same batch failing repeatedly although this run already got answers points at the
         // batch (e.g. one number the platform rejects), not at the account: park it so later
         // numbers still run, even when it is the last work left. Without any success yet the
         // failure is indistinguishable from an outage, so the account-level handling applies.
-        const entry: RetryBatch = retry ?? { numbers: [...batch], failures: 0, cooldowns: [] };
-        entry.failures += 1;
-        const park = entry.failures >= MAX_BATCH_FAILURES && successes > 0;
-        // A parked batch is blamed on its numbers, so it does not count against the account either:
-        // a few bad numbers in a row must not get an account that works dropped.
-        if (!park) slot.consecutiveErrors += 1;
+        const park = entry !== undefined && entry.failures >= MAX_BATCH_FAILURES && successes > 0;
+        const inARow = park ? (slot.consecutiveParked += 1) : (slot.consecutiveErrors += 1);
         summary.errors += 1;
-        log(tr('schBatchError', { account: name, errors: slot.consecutiveErrors, max: MAX_CONSECUTIVE_ERRORS, reason: describeError(failure) }));
-        retries.push(entry);
-        handedToRetries = true;
-        if (park) {
-          retries.splice(retries.indexOf(entry), 1);
+        log(tr('schBatchError', { account: name, errors: inARow, max: MAX_CONSECUTIVE_ERRORS, reason: describeError(failure) }));
+        if (entry !== undefined && park) {
           quarantined += entry.numbers.length;
           summary.parkedBatches += 1;
           // The cooldowns this batch's earlier failures caused blamed the accounts for it: lift them.
@@ -579,16 +721,19 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
           }
           log(tr('schParked', { count: entry.numbers.length, failures: entry.failures }));
         } else {
-          entry.cooldowns.push({ account: name, set: finished + pacing.errorCooldownMs, previous: next.cooldownUntil });
+          if (entry !== undefined) {
+            retries.push(entry);
+            entry.cooldowns.push({ account: name, set: finished + pacing.errorCooldownMs, previous: next.cooldownUntil });
+          }
           next.cooldownUntil = finished + pacing.errorCooldownMs;
         }
-        if (slot.consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
+        if (inARow >= MAX_CONSECUTIVE_ERRORS) {
           slot.dropped = true;
           log(tr('schDropped', { account: name }));
         }
       }
-      await closeSession(name, slot);
     }
+    if (answers.size > 0) slot.consecutiveParked = 0;
 
     store.transaction(() => {
       if (failedNumbers.length > 0) store.recordFailedChecks(app, failedNumbers, finished);
@@ -608,7 +753,7 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
     if (retry !== undefined) {
       settle(retry.numbers, answers);
       if (!handedToRetries && retry.numbers.length > 0) retries.unshift(retry);
-    } else if (!unexpected && answers.size < batch.length) {
+    } else if (!handedToRetries && answers.size < batch.length) {
       pending.unshift(...batch.filter((n) => !answers.has(n.e164)));
     }
     summary.answered += answers.size;
@@ -618,40 +763,46 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
     }
     if (answers.size > 0) detail(tr('schChecked', { account: name, count: answers.size, left: queued() }));
     progress();
+    // Last, because closing can take a while: a force-quit in the meantime finds everything above stored.
+    if (job.failed) {
+      const { session } = slot;
+      slot.session = undefined;
+      await closeSession(name, session);
+    }
   };
 
-  /** A batch that did not return inside the grace window: its numbers stay unknown, and the account is charged for them. */
+  /** A batch that did not return inside the grace window: its numbers stay unknown. */
   const abandon = (job: InFlight): void => {
     job.abandoned = true;
     jobs.delete(job);
     const { slot, name, batch, retry } = job;
-    slot.reserved -= batch.length;
-    // The platform may already have counted the numbers, so charge them in full.
-    const base = refreshDay(store.getAccount(app, name), job.dispatchedAt);
-    const next: AccountState = { ...base, usedToday: base.usedToday + batch.length };
-    store.transaction(() => store.saveAccount(next));
-    slot.state = next;
+    slot.busy = false;
     if (retry !== undefined) retries.unshift(retry);
     else pending.unshift(...batch);
+    // Still opening its session: nothing was sent.
+    if (!job.checked) return;
+    // Charged when it was sent; the platform may be working on it until now, so the pause counts from now.
+    const next: AccountState = { ...store.getAccount(app, name), nextAllowedAt: now() + pause() };
+    store.saveAccount(next);
+    slot.state = next;
     log(tr('schBatchTimeout', { account: name, count: batch.length }));
   };
 
   /**
-   * After an interrupt: let batches in flight return and commit. With one batch at a time (K = 1) the
-   * old contract holds: wait for it however long it takes (a second Ctrl-C force-quits). With K > 1
-   * the close window bounds the wait and batches still out after it are abandoned and charged.
+   * After an interrupt: let batches in flight return and commit. With one batch at a time (K = 1) wait for
+   * it up to its own time limit (a second Ctrl-C force-quits). With K > 1 the close window bounds the wait
+   * and batches still out after it are abandoned.
    */
   const drain = async (): Promise<void> => {
     if (jobs.size === 0) return;
     let expired = false;
-    // Real time on purpose (like the close window): the batch is a real request even when pacing is simulated.
-    const timer =
-      maxParallel === 1
-        ? undefined
-        : setTimeout(() => {
-            expired = true;
-            onArrival?.();
-          }, options.closeTimeoutMs ?? CLOSE_TIMEOUT_MS);
+    const grace = new AbortController();
+    if (maxParallel > 1) {
+      void callTimer(options.closeTimeoutMs ?? CLOSE_TIMEOUT_MS, grace.signal).then(() => {
+        expired = true;
+        onArrival?.();
+      });
+    }
     try {
       while (jobs.size > 0 && !expired) {
         if (completions.length === 0) {
@@ -663,7 +814,7 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
         while (completions.length > 0) await complete(completions.shift() as InFlight);
       }
     } finally {
-      clearTimeout(timer);
+      grace.abort();
     }
     for (const job of [...jobs]) abandon(job);
   };
@@ -693,16 +844,16 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
       let cooling = false;
       for (const [name, slot] of slots) {
         if (slot.dropped) continue;
-        const state = refreshDay(store.getAccount(app, name), t);
+        const state = currentState(name, t);
         slot.state = state;
         if (state.disabledReason !== null) continue;
         usable += 1;
         // One batch at a time per account: pacing starts when its batch returns.
-        if (slot.reserved > 0) continue;
-        const room = pacing.dailyCap - state.usedToday - slot.reserved;
+        if (slot.busy) continue;
+        const room = pacing.dailyCap - state.usedToday;
         if (room <= 0) {
           capped = true;
-          blockedWake = Math.min(blockedWake, Math.max(state.cooldownUntil, nextLocalMidnight(t)));
+          blockedWake = Math.min(blockedWake, Math.max(state.cooldownUntil, usageResetAt(state, t)));
         } else if (state.cooldownUntil > t) {
           cooling = true;
           blockedWake = Math.min(blockedWake, Math.max(state.cooldownUntil, state.nextAllowedAt));
@@ -718,6 +869,8 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
         summary.stopped = 'no_accounts';
         summary.blockedBy = [];
         summary.resumeAt = undefined;
+        // The account rows were last reported before their state was known: show them as disabled.
+        progress();
         break;
       }
 
@@ -725,12 +878,12 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
         if (jobs.size > 0) {
           // Others are still working: wake for the next account that becomes ready, or for a returning batch.
           const wake = Math.min(intervalWake, options.wait ? blockedWake : Infinity);
-          await wait(Number.isFinite(wake) ? wake - t : undefined);
+          await wait(Number.isFinite(wake) ? wake : undefined);
           continue;
         }
         if (intervalWake !== Infinity) {
           progress({ until: intervalWake, kind: 'pacing' });
-          await wait(intervalWake - t);
+          await wait(intervalWake);
           progress();
           continue;
         }
@@ -746,7 +899,7 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
         }
         log(tr('schAllResting', { time: formatLocalTime(blockedWake, t), count: queued() }));
         progress({ until: blockedWake, kind: 'cooldown' });
-        await wait(blockedWake - t);
+        await wait(blockedWake);
         progress();
         continue;
       }
@@ -757,12 +910,12 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
       ready.sort((a, b) => a.state.usedToday - b.state.usedToday || a.name.localeCompare(b.name));
       for (const candidate of ready) {
         if (jobs.size >= maxParallel || (pending.length === 0 && retries.length === 0)) break;
-        dispatch(candidate.name, candidate.slot, candidate.room, t);
+        dispatch(candidate.name, candidate.slot, candidate.room);
       }
       progress();
     }
   } finally {
-    for (const [name, slot] of slots) await closeSession(name, slot);
+    for (const [name, slot] of slots) await closeSession(name, slot.session);
   }
 
   summary.remaining = queued() + quarantined;

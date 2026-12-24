@@ -267,7 +267,8 @@ describe('scheduler', () => {
     h.store.saveResults('telegram', new Map<string, CheckStatus>([[n2.e164, 'unknown']]), NOON - 1000);
 
     await h.run({ numbers: [n0, n1, n2, n3] });
-    expect(h.calls.flatMap((c) => c.e164s)).toEqual([n1.e164, n2.e164, n3.e164]);
+    // Least recently tried first: never, 40 days ago, a second ago.
+    expect(h.calls.flatMap((c) => c.e164s)).toEqual([n3.e164, n1.e164, n2.e164]);
     expect(h.store.getResult(n0.e164, 'telegram')?.checkedAt).toBe(NOON - DAY);
   });
 
@@ -490,7 +491,7 @@ describe('daily cap and day rollover', () => {
   it('sleeps until local midnight, then continues with a fresh allowance', async () => {
     const h = harness(capped());
     const [summary] = await h.run({ numbers: numbers(5) });
-    expect(h.sleeps).toEqual([nextLocalMidnight(NOON) - NOON]);
+    expect(h.sleeps.reduce((total, ms) => total + ms, 0)).toBe(nextLocalMidnight(NOON) - NOON);
     expect(summary).toMatchObject({ stopped: 'done', remaining: 0 });
     expect(h.store.getAccount('telegram', 'a').usedToday).toBe(2);
   });

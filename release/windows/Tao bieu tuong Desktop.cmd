@@ -13,8 +13,8 @@ for %%V in (NODE_OPTIONS NODE_PATH NODE_TLS_REJECT_UNAUTHORIZED NODE_PRESERVE_SY
 if not defined PHONE_APP_CHECKER_HOME if not defined LOCALAPPDATA goto no_home
 if not defined PHONE_APP_CHECKER_HOME set "PHONE_APP_CHECKER_HOME=%LOCALAPPDATA%\phone-app-checker"
 cd /d "%USERPROFILE%"
-rem See "Phone App Checker.cmd" for the first part of this line.
-goto #_undefined_# 2>nul || title Phone App Checker & "%PAC_HERE%runtime\node.exe" "%PAC_HERE%app\release\windows\setup.js" install || "%PAC_HERE%app\release\windows\stopped.cmd"
+rem See "Phone App Checker.cmd" for how this line works.
+goto #_undefined_# 2>nul || title Phone App Checker & "%PAC_HERE%runtime\node.exe" "%PAC_HERE%app\release\windows\setup.js" install || if not errorlevel 130 ("%PAC_HERE%app\release\windows\stopped.cmd") else if errorlevel 131 ("%PAC_HERE%app\release\windows\stopped.cmd") else "%SystemRoot%\System32\cmd.exe" /d /c exit 130
 
 :here
 set "PAC_HERE=%~dp0"

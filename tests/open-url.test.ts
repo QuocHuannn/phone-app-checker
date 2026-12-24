@@ -12,14 +12,10 @@ interface Call {
 /** A spawner that records the call, starts the "process" and ends it with `exit` (or an error). */
 function fakeSpawn(outcome: { exit?: number; error?: Error; throws?: Error } = { exit: 0 }) {
   const calls: Call[] = [];
-  let unrefs = 0;
   const spawn = (command: string, args: string[], options: unknown) => {
     calls.push({ command, args, options });
     if (outcome.throws) throw outcome.throws;
-    const child = new EventEmitter() as EventEmitter & { unref: () => void };
-    child.unref = () => {
-      unrefs += 1;
-    };
+    const child = new EventEmitter();
     queueMicrotask(() => {
       if (outcome.error) child.emit('error', outcome.error);
       else {
@@ -29,7 +25,7 @@ function fakeSpawn(outcome: { exit?: number; error?: Error; throws?: Error } = {
     });
     return child as never;
   };
-  return { calls, spawn: spawn as never, unrefs: () => unrefs };
+  return { calls, spawn: spawn as never };
 }
 
 describe('openUrl', () => {
@@ -37,7 +33,6 @@ describe('openUrl', () => {
     const f = fakeSpawn();
     await expect(openUrl(TELEGRAM_APPS_URL, { platform: 'darwin', stdoutIsTTY: true, spawn: f.spawn })).resolves.toBe(true);
     expect(f.calls).toEqual([{ command: '/usr/bin/open', args: ['https://my.telegram.org/apps'], options: { stdio: 'ignore', detached: true } }]);
-    expect(f.unrefs()).toBe(1);
   });
 
   it('never starts anything when stdout is not a terminal (scripts, pipes, cron)', async () => {
@@ -81,7 +76,6 @@ describe('revealPath', () => {
     const f = fakeSpawn();
     await expect(revealPath('/tmp/report.csv', { platform: 'darwin', stdoutIsTTY: true, spawn: f.spawn })).resolves.toBe(true);
     expect(f.calls).toEqual([{ command: '/usr/bin/open', args: ['-R', '/tmp/report.csv'], options: { stdio: 'ignore', detached: true } }]);
-    expect(f.unrefs()).toBe(1);
   });
 
   it('never starts anything when stdout is not a terminal, on another platform, or for an empty path', async () => {

@@ -18,7 +18,7 @@ export interface OpenUrlDeps {
   /** Whether stdout is a terminal: a script or a pipe never gets a browser window. */
   stdoutIsTTY?: boolean;
   /** Process spawner (a test seam). */
-  spawn?: (command: string, args: string[], options: SpawnOptions) => Pick<ChildProcess, 'once' | 'unref'>;
+  spawn?: (command: string, args: string[], options: SpawnOptions) => Pick<ChildProcess, 'once'>;
 }
 
 /** Whether this computer has a known way to open a file and to show it in its folder. */
@@ -30,12 +30,12 @@ export function canOpenFiles(platform: NodeJS.Platform = process.platform): bool
 function launch(command: string, args: string[], { platform = process.platform, spawn: start = spawn }: OpenUrlDeps, verbatim = false): Promise<boolean> {
   const { promise, resolve } = Promise.withResolvers<boolean>();
   try {
+    // Never unref'd: nothing else keeps the menu running while it waits for the answer, so the whole program would end here.
     const child = start(command, args, { stdio: 'ignore', detached: true, ...(verbatim ? { windowsVerbatimArguments: true } : {}) });
     child.once('error', () => resolve(false));
     // Explorer ends with 1 also when all went well, so there a start has to count as success.
     if (platform === 'win32') child.once('spawn', () => resolve(true));
     else child.once('exit', (code) => resolve(code === 0));
-    child.unref();
   } catch {
     resolve(false);
   }

@@ -72,7 +72,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Menu in a real console
-        run: node --disable-warning=ExperimentalWarning tests/smoke/zz-diagnose.ts
+        run: npx vitest run tests/pty
 
   audit:
     name: npm audit (production)

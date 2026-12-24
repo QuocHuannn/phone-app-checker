@@ -60,7 +60,7 @@ The two newest adapters are the best templates: [`src/adapters/threema.ts`](../s
 
 ## Pacing defaults
 
-Pick conservative defaults and document them as guesses (platforms publish no limits). Start from `batchSize: 1`, a `dailyCap` of 100 or less, a `minIntervalMs` of seconds, and `maxParallelAccounts: 1`. The scheduler charges the whole batch to `dailyCap` and starts the pause before it calls `check`, whatever the outcome, so an adapter must not retry or pace on its own. If the app has a single device or session (Viber), the dispatcher must be forced to 1 and a higher config value rejected.
+Pick conservative defaults and document them as guesses (platforms publish no limits). Start from `batchSize: 1`, a `dailyCap` of 100 or less, a `minIntervalMs` of seconds, and `maxParallelAccounts: 1`. The scheduler charges the whole batch to `dailyCap` and starts the pause before it calls `check`, whatever the outcome, so an adapter must not retry or pace on its own. If the app is asked with one request per number, use `askOneByOne` (`src/adapters/one-by-one.ts`): it ends the batch at the first error, keeps the answers before it and names the numbers that were not asked, which the scheduler then does not blame. If the app has a single device or session (Viber), the dispatcher must be forced to 1 and a higher config value rejected.
 
 ## Tests
 

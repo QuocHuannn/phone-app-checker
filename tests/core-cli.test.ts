@@ -894,6 +894,8 @@ describe('stopping a check by force', () => {
       process.exitCode = undefined;
     }
     expect(env.exits).toEqual(exits);
+    // Two numbers on Telegram.
+    expect(env.logs.filter((line) => line.includes('about 4 min at most'))).toHaveLength(1);
   });
 });
 

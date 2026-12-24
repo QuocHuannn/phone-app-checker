@@ -224,6 +224,9 @@ describe('stopping a trial', () => {
     // A trial has no report to save.
     expect(drawn).toContain('Ctrl+C stops; the answers you have so far are kept');
     expect(drawn).not.toContain('saves the report');
+    // Said once: the dashboard has a line of its own for it.
+    expect(drawn).toContain('about 7 min at most');
+    expect(env.logs.join('\n')).not.toContain('at most');
     expect(env.printed.join('\n')).toMatch(/telegram\s+10\s+5\s+5\s+0\s+0\s+5/);
     expect(env.printed.join('\n')).toContain('no answer: rows 7, 8, 9, 10, 11');
     expect(process.listenerCount('SIGINT')).toBe(listeners);

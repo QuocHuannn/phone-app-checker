@@ -290,7 +290,7 @@ describe('the menu in Vietnamese', () => {
     };
     const screen = await visit('trial', { check, isRich: true });
     expect(screen).toContain('╭─ ');
-    expectVietnamese(screen, 'trialHintStop', 'dashHintPower', 'lookupStopping');
+    expectVietnamese(screen, 'trialHintStop', 'dashHintPower', 'lookupStopping', 'dashStoppingLimit');
   });
 
   it('trial: nobody in the list has agreed', async () => {

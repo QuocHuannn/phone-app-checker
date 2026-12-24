@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { localDay, nextLocalMidnight, refreshDay, Store, usageResetAt, type AccountState } from '../src/store.ts';
+import { carryUsage, localDay, nextLocalMidnight, refreshDay, roomResetAt, roomToday, settleUsage, Store, type AccountState } from '../src/store.ts';
 import type { CheckStatus } from '../src/types.ts';
 
 const dirs: string[] = [];
@@ -134,6 +134,17 @@ describe('local calendar helpers', () => {
   });
 });
 
+describe('a batch that is out', () => {
+  it.each([null, 0, 1, 2500])('is marked without losing the last batch time (%s)', (lastBatchMs) => {
+    const store = new Store(':memory:');
+    store.saveAccount(account({ lastBatchMs, batchOut: true }));
+    expect(store.getAccount('telegram', 'a')).toEqual(account({ lastBatchMs, batchOut: true }));
+    store.saveAccount(account({ lastBatchMs, batchOut: false }));
+    expect(store.getAccount('telegram', 'a')).toEqual(account({ lastBatchMs }));
+    store.close();
+  });
+});
+
 describe('daily usage', () => {
   const noon = (day: number) => new Date(2026, 9, day, 12, 0, 0).getTime();
   const midnight = (day: number) => new Date(2026, 9, day, 0, 0, 0).getTime();
@@ -156,11 +167,44 @@ describe('daily usage', () => {
     expect(refreshDay(account({ day: '2027-03-01', usedToday: 7 }), noon(8))).toEqual(account({ usedToday: 7 }));
   });
 
-  it('ends at the first midnight after its own day', () => {
-    expect(usageResetAt(account(), noon(8))).toBe(midnight(9));
-    expect(usageResetAt(account(), noon(6))).toBe(midnight(9));
-    expect(usageResetAt(account({ day: '2026-10-01' }), noon(8))).toBe(midnight(9));
-    expect(usageResetAt(account({ day: '2027-03-01' }), noon(8))).toBe(midnight(9));
+  it('leaves room up to the cap on its own day, and none while the clock shows an earlier one', () => {
+    const used = account({ usedToday: 7 });
+    expect(roomToday(used, noon(8), 10)).toBe(3);
+    expect(roomToday(used, noon(9), 10)).toBe(10);
+    for (const day of [7, 6]) expect(roomToday(used, noon(day), 10)).toBe(0);
+    expect(roomToday(account({ day: '2027-03-01', usedToday: 7 }), noon(8), 10)).toBe(3);
+  });
+
+  it('leaves room again at the first midnight after its own day, or at the one that starts it', () => {
+    const full = account({ usedToday: 10 });
+    expect(roomResetAt(full, noon(8), 10)).toBe(midnight(9));
+    expect(roomResetAt(full, noon(6), 10)).toBe(midnight(9));
+    expect(roomResetAt(account({ usedToday: 7 }), noon(6), 10)).toBe(midnight(8));
+    expect(roomResetAt(account({ day: '2026-10-01', usedToday: 10 }), noon(8), 10)).toBe(midnight(9));
+    expect(roomResetAt(account({ day: '2027-03-01', usedToday: 10 }), noon(8), 10)).toBe(midnight(9));
+    // No day has room with a cap of nothing: the next one is the answer, not a search without end.
+    expect(roomResetAt(account({ usedToday: 0 }), noon(8), 0)).toBe(midnight(9));
+  });
+
+  it('counts a batch for the new day too when midnight passed while it was out', () => {
+    const charged = account({ usedToday: 7 });
+    expect(carryUsage(charged, 3, noon(8))).toEqual(charged);
+    expect(carryUsage(charged, 3, noon(9))).toEqual(account({ day: '2026-10-09', usedToday: 3 }));
+    // The clock went back: the day it was charged to goes on counting.
+    expect(carryUsage(charged, 3, noon(7))).toEqual(charged);
+    expect(carryUsage(account({ day: '2027-03-01', usedToday: 7 }), 3, noon(8))).toEqual(charged);
+  });
+
+  it('counts the batch a killed run left out for the day it may have reached, once and never more than was charged', () => {
+    const killed = account({ usedToday: 7, batchOut: true });
+    // On the same day it is charged already.
+    expect(settleUsage(killed, 3, noon(8))).toMatchObject({ day: '2026-10-08', usedToday: 7, batchOut: false });
+    const next = settleUsage(killed, 3, noon(9));
+    expect(next).toMatchObject({ day: '2026-10-09', usedToday: 3, batchOut: false });
+    expect(settleUsage(next, 3, noon(9))).toMatchObject({ usedToday: 3 });
+    expect(settleUsage(killed, 10, noon(9)).usedToday).toBe(7);
+    // Nothing was out: the new day starts empty.
+    expect(settleUsage(account({ usedToday: 7 }), 3, noon(9)).usedToday).toBe(0);
   });
 });
 

@@ -364,6 +364,39 @@ describe('ProgressRenderer on a rich terminal (dashboard)', () => {
     expect(t.writes).toHaveLength(count);
   });
 
+  it('says how long the batches that are out can take at most once the run is being stopped, and counts down', () => {
+    const t = setup({ mode: 'bar' });
+    const end = t.now() + 3 * MINUTE;
+    t.renderer.update({ ...event('zalo', 10, 9, undefined, [acct('z1', 'working')]), batchesEndBy: end });
+    t.renderer.update({ ...event('telegram', 10, 9, undefined, [acct('t1', 'working')]), batchesEndBy: end - MINUTE });
+    t.draw();
+    expect(t.screen()).not.toContain('at most');
+    t.renderer.stopping();
+    expect(t.screen()).toContain('Waiting for answers that are on their way: about 3 min at most.');
+    t.advance(MINUTE + SECOND);
+    expect(t.screen()).toContain('about 2 min at most');
+    // Zalo is done; only the shorter wait is left, and none after that.
+    t.renderer.update(event('zalo', 10, 8, undefined, [acct('z1', 'waiting')]));
+    t.draw();
+    expect(t.screen()).toContain('about 1 min at most');
+    t.renderer.update(event('telegram', 10, 8, undefined, [acct('t1', 'waiting')]));
+    t.draw();
+    expect(t.screen()).not.toContain('at most');
+    t.renderer.finish();
+  });
+
+  it('says it in one line without a dashboard, and not at all when nothing is out', () => {
+    const t = setup({ mode: 'lines', tr: translator('vi') });
+    const seen = (batchesEndBy?: number): string[] => {
+      t.renderer.update({ ...event('zalo', 10, 9), ...(batchesEndBy === undefined ? {} : { batchesEndBy }) });
+      t.lines.length = 0;
+      t.renderer.stopping();
+      return [...t.lines];
+    };
+    expect(seen(t.now() + 3 * MINUTE - SECOND)).toEqual(['Chờ nốt các câu trả lời đang về: tối đa khoảng 3 phút.']);
+    expect(seen()).toEqual([]);
+  });
+
   it('wrapLog erases the frame, writes the message, then draws the frame again', () => {
     const t = setup({ mode: 'bar' });
     const logged: string[] = [];

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { translator, type Translator } from '../i18n/index.ts';
 import { askHidden, askVisible } from '../prompt.ts';
 import { untilStopped } from './login-stop.ts';
+import { askOneByOne } from './one-by-one.ts';
 import {
   AccountBanned,
   RateLimited,
@@ -128,13 +129,7 @@ class ThreemaSession implements Session {
   }
 
   async check(numbers: PhoneNumber[]): Promise<Map<string, CheckStatus>> {
-    const results = new Map<string, CheckStatus>();
-    for (const number of numbers) {
-      // Malformed numbers are left out and reported as `unknown`.
-      if (!E164.test(number.e164)) continue;
-      results.set(number.e164, await this.#lookup(number.e164, results));
-    }
-    return results;
+    return askOneByOne(numbers, { valid: E164, ask: (e164, answers) => this.#lookup(e164, answers) });
   }
 
   async #lookup(e164: string, partial: Map<string, CheckStatus>): Promise<CheckStatus> {

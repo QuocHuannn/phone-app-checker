@@ -10,7 +10,7 @@ import { VirtualClock } from './helpers/virtual-clock.ts';
  * Property, for one app, on a clock that only moves forward and with a pacing configuration that does not change.
  * Whatever the platform and the person at the keyboard do, for every account
  *   (a) a lookup starts at least `minIntervalMs` after the last one started, and, unless the process was killed in
- *       between, at least that long after the last one ended or was given up on (time limit, Ctrl-C),
+ *       between, at least that long after the last one ended or was given up on (time limit),
  *   (b) the numbers sent in one local day never exceed `dailyCap`,
  *   (c) nothing is sent after a ban or after Ctrl-C,
  * and after every run that was not killed
@@ -25,7 +25,6 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const MAX_AGE = 30 * DAY;
 const START = new Date(2026, 9, 8, 21, 0, 0).getTime();
-const GRACE = 2 * MINUTE;
 const SCENARIOS = 250;
 
 const never = <T>() => new Promise<T>(() => {});
@@ -37,7 +36,6 @@ interface Seen {
   throttles: number;
   errors: number;
   hangs: number;
-  abandoned: number;
   openFailures: number;
   kills: number;
   aborts: number;
@@ -83,8 +81,6 @@ async function scenario(seed: number, seen: Seen): Promise<string[]> {
     // Every process has a clock of its own: once one is killed, nothing it was waiting for ever happens.
     const clock = new VirtualClock(at);
     const stop = new AbortController();
-    let stoppedAt = Infinity;
-    stop.signal.addEventListener('abort', () => (stoppedAt = clock.now()));
     const killed = Promise.withResolvers<never>();
     const kill = <T>(): Promise<T> => {
       seen.kills += 1;
@@ -192,8 +188,6 @@ async function scenario(seed: number, seen: Seen): Promise<string[]> {
         now: clock.now,
         sleep: (ms, signal) => (prng.chance(0.0005) ? kill() : clock.sleep(ms, signal)),
         callTimer: clock.sleep,
-        // Longer than any lookup that answers, so that after Ctrl-C only the ones that hang are given up on.
-        closeTimeoutMs: GRACE,
         random: () => prng.next(),
       });
       [summary] = await clock.drive(Promise.race([running, killed.promise]));
@@ -202,12 +196,7 @@ async function scenario(seed: number, seen: Seen): Promise<string[]> {
     }
     for (const ledger of ledgers.values()) {
       if (ledger.hung === undefined) continue;
-      if (summary !== undefined) {
-        const limit = ledger.hung.at + ledger.hung.limit;
-        const givenUp = stoppedAt + GRACE;
-        if (pacing.maxParallelAccounts > 1 && givenUp < limit) seen.abandoned += 1;
-        ledger.lastEnd = pacing.maxParallelAccounts > 1 ? Math.min(limit, givenUp) : limit;
-      }
+      if (summary !== undefined) ledger.lastEnd = ledger.hung.at + ledger.hung.limit;
       ledger.hung = undefined;
     }
     if (summary !== undefined) {
@@ -231,7 +220,7 @@ async function scenario(seed: number, seen: Seen): Promise<string[]> {
 
 describe('no account is ever asked too soon or too often', () => {
   it(`holds over ${SCENARIOS} random scenarios with errors, throttles, bans, hung calls, Ctrl-C, kills and restarts`, async () => {
-    const seen: Seen = { lookups: 0, throttles: 0, errors: 0, hangs: 0, abandoned: 0, openFailures: 0, kills: 0, aborts: 0, parked: 0, capped: 0 };
+    const seen: Seen = { lookups: 0, throttles: 0, errors: 0, hangs: 0, openFailures: 0, kills: 0, aborts: 0, parked: 0, capped: 0 };
     const violations: string[] = [];
     for (let seed = 1; seed <= SCENARIOS; seed += 1) violations.push(...(await scenario(seed, seen)));
     expect(violations.slice(0, 20), `${violations.length} violations`).toEqual([]);

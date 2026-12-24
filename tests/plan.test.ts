@@ -79,6 +79,11 @@ describe('planRun', () => {
     set('gone', {});
     const [zalo] = plan(list(...vietnamese(5)), ['zalo'], config('zalo', { dailyCap: 30 })).apps;
     expect(zalo).toMatchObject({ accounts: 3, dailyCap: 90, roomToday: 30 + 18 + 30 });
+    // Killed yesterday with a batch out, which can have gone on past midnight; and one that already counts tomorrow.
+    set('yesterday', { usedToday: 30, day: localDay(NOW - DAY), batchOut: true });
+    set('half', { usedToday: 12, day: localDay(NOW + DAY) });
+    const [later] = plan(list(...vietnamese(100)), ['zalo'], config('zalo', { dailyCap: 30, batchSize: 10 })).apps;
+    expect(later).toMatchObject({ accounts: 3, roomToday: 30 + 0 + 20, estimate: { today: 50 } });
   });
 
   it('says how many days it takes when stopping at each daily cap, and that nothing finishes without an account', () => {

@@ -3,7 +3,7 @@ import { lstatSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { accountDirPath, type Config } from './config.ts';
-import { refreshDay, type Store } from './store.ts';
+import { settleUsage, type Store } from './store.ts';
 import type { App } from './types.ts';
 import { UserError } from './user-error.ts';
 
@@ -75,7 +75,8 @@ export async function removeAccount(
   if (!hasLogin && !store.listAccounts().some((account) => account.app === app && account.name === name)) {
     throw new UserError('acctRemoveNone', [{ app, account: name }]);
   }
-  const usedToday = refreshDay(store.getAccount(app, name), now).usedToday;
+  const stored = store.getAccount(app, name);
+  const state = settleUsage(stored, config.apps[app].batchSize, now);
   if (hasLogin) {
     try {
       await moveAway(dir, removedDir(config.dataDir), rename);
@@ -84,6 +85,8 @@ export async function removeAccount(
       throw new UserError('acctRemoveBusy', [{ app, account: name }], { cause: error });
     }
   }
+  // Settled first: what a killed run left uncounted would be forgotten together with the account.
+  if (stored.batchOut === true) store.saveAccount(state);
   store.removeAccount(app, name, now);
-  return { deleted: finishAccountRemovals(config.dataDir), usedToday, unlink: LISTS_DEVICES.includes(app) };
+  return { deleted: finishAccountRemovals(config.dataDir), usedToday: state.usedToday, unlink: LISTS_DEVICES.includes(app) };
 }

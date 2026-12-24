@@ -33,6 +33,8 @@ export interface AccountState {
   avgBatchMs: number | null;
   /** Batches that completed since the counters were added (the average is over these). */
   batchesDone: number;
+  /** Set while a batch is out. Found set at the start of a run, it means that the program was killed during one. */
+  batchOut?: boolean;
 }
 
 const SCHEMA_VERSION = 4;
@@ -89,12 +91,39 @@ export function refreshDay(state: AccountState, now: number): AccountState {
   return state.day > localDay(now + 2 * DAY_MS) ? { ...state, day: today } : state;
 }
 
-/** Epoch ms at which the account's current usage stops counting: the first local midnight that starts a later day. */
-export function usageResetAt(state: AccountState, now: number): number {
-  const { day } = refreshDay(state, now);
+/**
+ * `state` once a batch of `sent` numbers, charged when it was sent, is over at `now`. When a new day began in the
+ * meantime nobody knows which of them were asked on which day, so they count for both.
+ */
+export function carryUsage(state: AccountState, sent: number, now: number): AccountState {
+  const today = refreshDay(state, now);
+  return today.day > state.day ? { ...today, usedToday: sent } : today;
+}
+
+/**
+ * How many numbers the account may still be asked at `now`. None while the clock shows a day before the one its usage
+ * counts for (after a flight west, or with the clock set back): what it used on that day is not stored any more.
+ */
+export function roomToday(state: AccountState, now: number, dailyCap: number): number {
+  const { day, usedToday } = refreshDay(state, now);
+  return day > localDay(now) ? 0 : dailyCap - usedToday;
+}
+
+/** Epoch ms of the first local midnight after `now` at which the account has room again. */
+export function roomResetAt(state: AccountState, now: number, dailyCap: number): number {
+  const { day, usedToday } = refreshDay(state, now);
   let at = nextLocalMidnight(now);
-  while (localDay(at) <= day) at = nextLocalMidnight(at);
-  return at;
+  while (localDay(at) < day) at = nextLocalMidnight(at);
+  return localDay(at) === day && usedToday >= dailyCap ? nextLocalMidnight(at) : at;
+}
+
+/**
+ * The account as a run that starts at `now` finds it. A batch that is still marked as out was cut off when the program
+ * was killed: it can have gone on past midnight, and nobody counted it for the new day.
+ */
+export function settleUsage(state: AccountState, batchSize: number, now: number): AccountState {
+  if (state.batchOut !== true) return refreshDay(state, now);
+  return { ...carryUsage(state, Math.min(state.usedToday, batchSize), now), batchOut: false };
 }
 
 interface ResultRow {
@@ -122,7 +151,19 @@ interface AccountRow {
   batches_done: number;
 }
 
+/**
+ * The schema has no column for `batchOut`: while a batch is out, `last_batch_ms` is negative, and still holds the last
+ * time (-1 for none).
+ */
+function storedBatchMs({ lastBatchMs, batchOut }: AccountState): number | null {
+  if (batchOut !== true) return lastBatchMs;
+  return lastBatchMs === null ? -1 : -2 - lastBatchMs;
+}
+
 function toState(row: AccountRow): AccountState {
+  const stored = row.last_batch_ms;
+  const batchOut = stored !== null && stored < 0;
+  const lastBatchMs = batchOut ? (stored === -1 ? null : -2 - stored) : stored;
   return {
     app: row.app,
     name: row.name,
@@ -131,9 +172,10 @@ function toState(row: AccountRow): AccountState {
     day: row.day,
     usedToday: row.used_today,
     nextAllowedAt: row.next_allowed_at,
-    lastBatchMs: row.last_batch_ms,
+    lastBatchMs,
     avgBatchMs: row.avg_batch_ms,
     batchesDone: row.batches_done,
+    ...(batchOut ? { batchOut } : {}),
   };
 }
 
@@ -729,7 +771,7 @@ export class Store {
         state.day,
         state.usedToday,
         state.nextAllowedAt,
-        state.lastBatchMs,
+        storedBatchMs(state),
         state.avgBatchMs,
         state.batchesDone,
       );

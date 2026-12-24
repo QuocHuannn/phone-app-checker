@@ -449,7 +449,7 @@ phone-app-checker check staff.csv --apps telegram --out staff-telegram.csv --no-
 
 - `--no-wait`: if every account is resting or has used its daily limit, the run **stops** instead of sleeping for days, and says from what time more numbers can be checked (Mac's local time).
 - **Keep the Mac plugged in** and do not close the lid. **When the Mac sleeps, the process is frozen** (it checks nothing, but the clock keeps running); it resumes when the Mac wakes.
-- To stop: press **Ctrl-C exactly once, then wait**. The program finishes the current batch, writes the report and exits (code 130). This can take from a few tens of seconds to a few minutes. Closing the window also stops the run gently, but you will not see the result. Do not press Ctrl-C a second time or force-quit (Force Quit / `kill -9`): saved results are not lost, but the running batch may be asked again, and temporary contacts on the Viber device may be left behind (section 12, step C). Run the same command again to continue.
+- To stop: press **Ctrl-C exactly once, then wait**. The program finishes the current batch, writes the report and exits (code 130). This can take from a few tens of seconds to a few minutes; the program says how long at most. Closing the window also stops the run gently, but you will not see the result. Do not press Ctrl-C a second time or force-quit (Force Quit / `kill -9`): saved results are not lost, but the running batch may be asked again, and temporary contacts on the Viber device may be left behind (section 12, step C). Run the same command again to continue.
 
 After a successful small trial (section 12), run the real list:
 

@@ -14,6 +14,7 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const NINE = new Date(2026, 11, 7, 9, 0, 0).getTime();
 const LATE = new Date(2026, 11, 7, 23, 50, 0).getTime();
+const MIDNIGHT = new Date(2026, 11, 8).getTime();
 const SEEDS = [1, 2, 3, 4, 5, 6, 7];
 
 const numbers = (count: number): PhoneNumber[] =>
@@ -69,12 +70,20 @@ async function simulate(
     app: scenario.app,
     async login() {},
     async open() {
+      // Telegram is asked for one number at a time, at least 3 seconds after the last one and after the session was opened.
+      let nextLookupAt = clock.now() + 3 * SECOND;
       await clock.sleep(scenario.openMs ?? 2 * SECOND);
       return {
         async check(batch) {
-          // Telegram is asked for one number at a time, 3 seconds apart.
-          const spacing = scenario.app === 'telegram' ? (batch.length - 1) * 3 * SECOND : 0;
-          await clock.sleep(spacing + (scenario.latencyMs ?? 1500));
+          const latency = scenario.latencyMs ?? 1500;
+          if (scenario.app !== 'telegram') await clock.sleep(latency);
+          else {
+            for (const _ of batch) {
+              await clock.sleep(nextLookupAt - clock.now());
+              await clock.sleep(latency / batch.length);
+              nextLookupAt = clock.now() + 3 * SECOND;
+            }
+          }
           return new Map(batch.map((n) => [n.e164, 'yes' as const]));
         },
         async close() {},
@@ -134,6 +143,18 @@ describe('the finish time against the real scheduler', () => {
     ],
     ['telegram, slow answers on two accounts at once', { app: 'telegram', count: 300, accounts: 2, latencyMs: 8 * SECOND, pacing: { maxParallelAccounts: 2 } }],
     ['viber, 250 numbers', { app: 'viber', count: 250, latencyMs: 4 * MINUTE, openMs: 40 * SECOND }],
+    // The first batch is out at midnight and counts for both days, so ten numbers are left for the day after.
+    ['telegram, 210 numbers from ten seconds before midnight', { app: 'telegram', count: 210, start: MIDNIGHT - 10 * SECOND }],
+    ['viber, 1050 numbers from two minutes before midnight', { app: 'viber', count: 1050, start: MIDNIGHT - 2 * MINUTE, latencyMs: 4 * MINUTE, openMs: 40 * SECOND }],
+    [
+      'telegram, 195 numbers after a run that was killed the day before with a batch out',
+      { app: 'telegram', count: 195, first: { day: localDay(NINE - DAY), usedToday: 120, batchOut: true } },
+    ],
+    [
+      'zalo, 60 numbers while the clock shows the day before the one the account counts',
+      { app: 'zalo', count: 60, first: { day: localDay(NINE + DAY), usedToday: 12 } },
+    ],
+    ['telegram, a pause in the config that is shorter than Telegram allows', { app: 'telegram', count: 190, latencyMs: 3 * SECOND, pacing: { batchSize: 1, minIntervalMs: 0, jitterMs: 0 } }],
     ['zalo, over the night the clocks go back', { app: 'zalo', count: 100, timeZone: 'Europe/Berlin' }],
   ])('%s', async (_name, given) => {
     const scenario = { ...given };
@@ -205,6 +226,33 @@ describe('the finish time against the real scheduler', () => {
       );
       store.close();
     }
+  });
+
+  it.each<[string, Scenario]>([
+    ['zalo, stopped at the cap', { app: 'zalo', count: 75 }],
+    ['telegram on two accounts, stopped at the cap', { app: 'telegram', count: 750, accounts: 2 }],
+    ['telegram, whose last batch of the day is out at midnight', { app: 'telegram', count: 405, start: MIDNIGHT - 58 * MINUTE }],
+  ])('for a job that goes on the next day: %s', async (_name, scenario) => {
+    const start = scenario.start ?? NINE;
+    const durations: number[] = [];
+    const errors: number[] = [];
+    for (const seed of SEEDS) {
+      const { store, names, work } = prepare(scenario);
+      const clock = new VirtualClock(start);
+      const first = await simulate(scenario, seed, { store, names, clock, wait: false });
+      expect(first.remaining).toBeGreaterThan(0);
+
+      clock.t = Math.max(clock.t, NINE + DAY);
+      const resumedAt = clock.t;
+      const accounts = names.map((name) => ({ state: store.getAccount(scenario.app, name) }));
+      const estimate = estimateApp({ ...work, together: first.remaining, accounts }, resumedAt);
+      expect(estimate.toAsk).toBe(first.remaining);
+      expect(await simulate(scenario, seed + 100, { store, names, clock })).toMatchObject({ stopped: 'done', remaining: 0 });
+      durations.push(clock.t - resumedAt);
+      errors.push(Math.abs((estimate.finishAt as number) - clock.t));
+      store.close();
+    }
+    expect(median(errors)).toBeLessThanOrEqual(Math.max(0.1 * median(durations), configFor(scenario).apps[scenario.app].jitterMs));
   });
 
   it('stays right while the run goes on, from what the scheduler reports', async () => {

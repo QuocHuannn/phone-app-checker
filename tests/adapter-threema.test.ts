@@ -1,10 +1,11 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { inspect } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { phoneHash, threemaAdapter } from '../src/adapters/threema.ts';
 import { PromptCancelled } from '../src/prompt.ts';
-import { AccountBanned, RateLimited, type AdapterContext, type PhoneNumber } from '../src/types.ts';
+import { AccountBanned, LookupFailed, RateLimited, type AdapterContext, type PhoneNumber } from '../src/types.ts';
 
 // Test doubles for the two hidden/visible prompts only; the adapter, its HTTP mapping and its file writes are real.
 const prompts = vi.hoisted(() => ({
@@ -208,6 +209,19 @@ describe('threema check()', () => {
     expect((failure as Error).message).toContain(String(status));
   });
 
+  it.each([
+    ['an ordinary error', reply(500), LookupFailed],
+    ['a network failure', new Error('connect ECONNREFUSED'), LookupFailed],
+    ['a throttle', reply(429), RateLimited],
+    ['a rejected secret', reply(401), AccountBanned],
+  ])('keeps the answers before %s and names the numbers it did not ask about', async (_name, answer, kind) => {
+    replies = [reply(404), answer];
+    const failure = await (await session()).check([A, B, C]).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(kind);
+    expect(failure).toMatchObject({ partial: new Map([[A.e164, 'not_found']]), unasked: [C.e164] });
+    expect(requests).toHaveLength(2);
+  });
+
   it('leaves malformed numbers out of the answer (they become unknown) without calling the Gateway', async () => {
     replies = [reply(200, 'ABCD1234')];
     const result = await (await session()).check([{ e164: '+0123', country: '' }, { e164: 'not a number', country: '' }, A]);
@@ -225,8 +239,8 @@ describe('threema check()', () => {
     const failure = await (await session()).check([A]).catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(Error);
     expect(failure).not.toBeInstanceOf(RateLimited);
-    expect(String((failure as Error).message)).not.toContain(SECRET);
-    expect((failure as Error).cause).toBeUndefined();
+    // inspect() follows `cause`, as an uncaught-error printout would.
+    expect(inspect(failure)).not.toMatch(new RegExp(`${SECRET}|secret=(?!\\[secret\\])`));
   });
 
   it('never logs the secret, the request URL, a full number or the Threema ID', async () => {

@@ -450,7 +450,7 @@ phone-app-checker check staff.csv --apps telegram --out staff-telegram.csv --no-
 
 - `--no-wait`: nếu mọi tài khoản đều đang nghỉ hoặc hết hạn mức trong ngày thì **dừng** thay vì ngủ chờ nhiều ngày, và cho biết từ mấy giờ có thể kiểm tra tiếp (theo giờ của máy bạn).
 - **Cắm điện** và đừng gập máy. **Khi Mac ngủ, tiến trình bị đóng băng** (không kiểm tra gì, nhưng đồng hồ vẫn trôi); nó tiếp tục khi máy thức.
-- Muốn dừng: bấm **Ctrl-C đúng một lần rồi đợi** – chương trình hoàn tất lô hiện tại, ghi báo cáo rồi thoát (mã 130); có thể mất từ vài chục giây tới vài phút. Đóng cửa sổ cũng làm chương trình dừng nhẹ nhàng như vậy, nhưng bạn sẽ không thấy kết quả. Đừng bấm Ctrl-C lần hai hay buộc thoát (Force Quit/`kill -9`): kết quả đã lưu không mất, nhưng lô đang chạy có thể bị hỏi lại và danh bạ tạm trên máy Android chạy Viber có thể còn sót (mục 12 bước C). Chạy lại cùng lệnh để tiếp tục.
+- Muốn dừng: bấm **Ctrl-C đúng một lần rồi đợi** – chương trình hoàn tất lô hiện tại, ghi báo cáo rồi thoát (mã 130); có thể mất từ vài chục giây tới vài phút, chương trình có ghi tối đa khoảng bao lâu. Đóng cửa sổ cũng làm chương trình dừng nhẹ nhàng như vậy, nhưng bạn sẽ không thấy kết quả. Đừng bấm Ctrl-C lần hai hay buộc thoát (Force Quit/`kill -9`): kết quả đã lưu không mất, nhưng lô đang chạy có thể bị hỏi lại và danh bạ tạm trên máy Android chạy Viber có thể còn sót (mục 12 bước C). Chạy lại cùng lệnh để tiếp tục.
 
 Sau khi thử nhỏ đạt (mục 12), chạy danh sách thật:
 

@@ -76,6 +76,13 @@ describe('account-remove', () => {
     expect(env.printed.join('\n')).toMatch(/telegram\s+a\s+ready\s+200\/200/);
   });
 
+  it('does not forget either what a killed run asked after midnight', async () => {
+    withStore((store) => store.saveAccount({ ...store.getAccount('telegram', 'a'), day: localDay(NOW - DAY), usedToday: 200, batchOut: true }));
+    await env.run(['account-remove', 'telegram', 'a', '--yes']);
+    await env.run(['login', 'telegram', '--account', 'a']);
+    expect(withStore((store) => store.getAccount('telegram', 'a'))).toMatchObject({ day: localDay(NOW), usedToday: loadConfig(env.config).apps.telegram.batchSize });
+  });
+
   it('does not end a rest by removing the account and logging in again', async () => {
     use('telegram', 'a', 5, { cooldownUntil: NOW + 30 * HOUR });
     await env.run(['account-remove', 'telegram', 'a', '--yes']);

@@ -115,12 +115,15 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+/** The first lookup of a session leaves 3 seconds after it was opened. */
+const FIRST_LOOKUP = { timeout: 5_000 };
+
 describe('a Telegram session written by an earlier version', () => {
   it.each(['closed', 'interrupted'] as const)('opens and is used with its own key and server, without the cached people (%s)', async (state) => {
     useOldSession(state);
     const session = await telegramAdapter.open(ctx());
     const check = session.check([A]).catch(() => undefined);
-    await vi.waitFor(() => expect(sent()).toEqual(['resolvePhone']));
+    await vi.waitFor(() => expect(sent()).toEqual(['resolvePhone']), FIRST_LOOKUP);
     expect(wire.lines[0]?.address).toBe('149.154.167.41');
     expect(logs.join('\n')).toContain('removed 1 cached peer profile');
 
@@ -146,7 +149,7 @@ describe('a Telegram lookup is sent once', () => {
   it('when the connection breaks before the answer: nothing goes out again', async () => {
     const session = await telegramAdapter.open(ctx());
     const check = session.check([A]).catch((e: unknown) => e);
-    await vi.waitFor(() => expect(sent()).toEqual(['resolvePhone']));
+    await vi.waitFor(() => expect(sent()).toEqual(['resolvePhone']), FIRST_LOOKUP);
     wire.lines[0]?.drop();
     expect((await check as Error).message).toContain('The connection to Telegram dropped during a lookup');
     // mtcute connects again by itself, and that is when it would send what is unanswered.

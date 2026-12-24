@@ -1,9 +1,9 @@
 # Telegram setup
 
 The Telegram adapter logs in as a real user account over MTProto (via
-[mtcute](https://mtcute.dev)) and asks Telegram to resolve each phone number by temporarily
-importing it as a contact. It never sends messages and never reads names, usernames, user
-ids or avatars.
+[mtcute](https://mtcute.dev)) and asks Telegram about one phone number at a time, without
+touching the account's contacts ([how a check works](#3-how-a-check-works)). It sends no messages,
+and keeps only whether there is an account: no names, usernames, user ids or avatars.
 
 > This is an unofficial-client technique. Telegram may throttle or ban the account used
 > for checking. Use a dedicated SIM/account you can afford to lose, not a personal one.
@@ -67,6 +67,7 @@ After a successful login the screen says which account was linked (display name 
 | `API_ID_INVALID` | Telegram rejected the `api_id` / `api_hash`; copy both again from my.telegram.org/apps; the menu asks for them, otherwise replace the saved ones (below) |
 | `PHONE_NUMBER_BANNED`, `USER_DEACTIVATED*` | Telegram does not let this number log in |
 | `PHONE_NUMBER_FLOOD` | too many attempts; wait a few hours |
+| `FROZEN_*` | Telegram has frozen the account; open Telegram on it and appeal (see [Limits](#4-limits-and-caveats)) |
 | nothing for 30 seconds | Telegram did not answer; check the internet connection (some networks block Telegram). The time you take to type or scan does not count |
 | anything else | `Telegram refused the request (<CODE>)`, with the code, and a pointer here |
 
@@ -91,8 +92,9 @@ To use several accounts, repeat with different `--account` names. To re-login af
 ## 3. How a check works
 
 The adapter asks Telegram about one number at a time with `contacts.resolvePhone`, and leaves at
-least 3 seconds between two requests, as Telegram asks for this method. A batch of 10 numbers
-therefore takes about 30 seconds. Nothing is added to, changed in or removed from the account's
+least 3 seconds between two requests, as Telegram asks for this method. That also holds between two
+batches and after a new connection: when `minIntervalMs` in the config is below 3000, the program
+says so and still waits 3 seconds. A batch of 10 numbers therefore takes about 30 seconds. Nothing is added to, changed in or removed from the account's
 contacts, so somebody you already have as a contact stays exactly as you saved them.
 
 | Telegram response | Status |
@@ -103,6 +105,7 @@ contacts, so somebody you already have as a contact stays exactly as you saved t
 | `FLOOD_WAIT_X` | rate-limited for X seconds |
 | no answer within 30 seconds, a dropped connection, any other error | error; the account rests for `errorCooldownMs` |
 | `PEER_FLOOD`, `AUTH_KEY_UNREGISTERED`, `SESSION_REVOKED`, `USER_DEACTIVATED*`, any HTTP-401-class error | account marked banned/logged out; re-login required |
+| `FROZEN_METHOD_INVALID`, `FROZEN_PARTICIPANT_MISSING` | account marked as frozen and not used again; see [Limits](#4-limits-and-caveats) |
 
 The first error ends the batch. Answers received before it are kept, no request is repeated on the
 spot, and the numbers after it are not sent; they are asked later. They do count against today's
@@ -147,6 +150,11 @@ logs `removed N cached peer profile(s)`. To do it by hand: close the CLI, then
   not publish how many that is. The account then rests for as long as Telegram asks. Stay within
   the `apps.telegram` pacing limits (`batchSize`, `dailyCap`, `minIntervalMs`); reduce them if
   this happens often.
+- **Frozen accounts.** Telegram [freezes](https://core.telegram.org/api/auth#frozen-accounts) an
+  account for serious violations of its terms. The account can then only read, and Telegram deletes it
+  after some time unless an appeal is accepted. Resting does not help, so the program stops using the
+  account. Open Telegram on it and submit the appeal; once it is accepted, run
+  `account-reset telegram <account>`.
 - **New or unused accounts** are flagged (`PEER_FLOOD`) much faster. Use the account normally
   for a few days first and run from a residential IP, not a datacenter VPN.
 - Telegram's official Gateway `checkSendAbility` API is deliberately not used: its terms

@@ -1,6 +1,6 @@
 import type { AppConfig } from './config.ts';
 import { maxParallelBatches } from './scheduler.ts';
-import { nextLocalMidnight, refreshDay, usageResetAt, type AccountState } from './store.ts';
+import { nextLocalMidnight, refreshDay, roomResetAt, roomToday, settleUsage, type AccountState } from './store.ts';
 import type { App } from './types.ts';
 
 /** One account as the estimator sees it. */
@@ -74,21 +74,25 @@ const TYPICAL_MS: Record<App, { open: number; batch: number }> = {
 };
 
 /**
- * The pause an adapter keeps between two numbers of one batch. A batch cannot be faster than that, whatever the
- * account's average says: up to 0.3.0 Telegram answered a whole batch with one request.
+ * The pause an adapter keeps between two numbers, whatever the config says. A batch cannot be faster than that, even if
+ * the account's average says so: up to 0.3.0 Telegram answered a whole batch with one request.
  */
 const SPACING_MS: Partial<Record<App, number>> = { telegram: 3 * SECOND };
 
 interface Lane {
   usedToday: number;
-  /** When `usedToday` starts over. */
+  /** The midnight at which `usedToday` becomes `usedAfterReset`. */
   resetAt: number;
+  /** 0, unless the clock shows an earlier day than the one the account's usage counts for. */
+  usedAfterReset: number;
   cooldownUntil: number;
   nextAllowedAt: number;
   batchMs: number;
   sessionOpen: boolean;
   /** When its batch is answered; Infinity while it has none out. */
   returnsAt: number;
+  /** The numbers in that batch. */
+  out: number;
 }
 
 interface Simulation {
@@ -117,7 +121,7 @@ function simulate(work: AppWork, now: number, stopWhenBlocked: boolean): Simulat
   const { batchSize, dailyCap } = pacing;
   const typical = TYPICAL_MS[app];
   const takes = (lane: Lane, count: number): number => Math.max(lane.batchMs, (count - 1) * (SPACING_MS[app] ?? 0));
-  const pause = pacing.minIntervalMs + pacing.jitterMs / 2;
+  const pause = Math.max(pacing.minIntervalMs + pacing.jitterMs / 2, SPACING_MS[app] ?? 0);
   const parallel = maxParallelBatches(app, pacing);
   const midnight = nextLocalMidnight(now);
   let { together, alone } = work;
@@ -134,18 +138,24 @@ function simulate(work: AppWork, now: number, stopWhenBlocked: boolean): Simulat
     batchesDone >= MEASURED_BATCHES && avgBatchMs !== null ? avgBatchMs : undefined;
   let batchMs: number = typical.batch;
   for (const { state } of usable) batchMs = measured(state) ?? batchMs;
-  const lanes = usable.map(({ state, sessionOpen, running }): Lane => {
+  const lanes = usable.map(({ state: stored, sessionOpen, running }): Lane => {
+    const state = running === undefined ? settleUsage(stored, batchSize, now) : stored;
+    const usedAt = (at: number): number => (roomToday(state, at, dailyCap) <= 0 ? dailyCap : refreshDay(state, at).usedToday);
+    const resetAt = roomResetAt(state, now, dailyCap);
     const lane: Lane = {
-      usedToday: refreshDay(state, now).usedToday,
-      resetAt: usageResetAt(state, now),
+      usedToday: usedAt(now),
+      resetAt,
+      usedAfterReset: usedAt(resetAt),
       cooldownUntil: state.cooldownUntil,
       // The scheduler cuts back a pause that only a wrong clock can have written.
       nextAllowedAt: Math.min(state.nextAllowedAt, now + pacing.minIntervalMs + pacing.jitterMs),
       batchMs: measured(state) ?? batchMs,
       sessionOpen: sessionOpen === true,
       returnsAt: Infinity,
+      out: 0,
     };
     if (running !== undefined) {
+      lane.out = running.count;
       if (running.startedAt === undefined) lane.usedToday += running.count;
       lane.returnsAt = Math.max(now, (running.startedAt ?? now + typical.open) + takes(lane, running.count));
       lane.sessionOpen = true;
@@ -166,6 +176,11 @@ function simulate(work: AppWork, now: number, stopWhenBlocked: boolean): Simulat
     let ready: Lane | undefined;
     for (const lane of lanes) {
       if (lane.returnsAt <= t) {
+        // A batch that was out at midnight counts for the new day too.
+        if (lane.returnsAt >= lane.resetAt) {
+          lane.usedToday = lane.out;
+          lane.resetAt = nextLocalMidnight(lane.returnsAt);
+        }
         lane.nextAllowedAt = lane.returnsAt + pause;
         lane.returnsAt = Infinity;
         out -= 1;
@@ -175,7 +190,8 @@ function simulate(work: AppWork, now: number, stopWhenBlocked: boolean): Simulat
         continue;
       }
       if (t >= lane.resetAt) {
-        lane.usedToday = 0;
+        lane.usedToday = lane.usedAfterReset;
+        lane.usedAfterReset = 0;
         lane.resetAt = nextLocalMidnight(t);
       }
       if (lane.usedToday >= dailyCap) blockEnds = Math.min(blockEnds, Math.max(lane.cooldownUntil, lane.resetAt));
@@ -194,6 +210,7 @@ function simulate(work: AppWork, now: number, stopWhenBlocked: boolean): Simulat
       if (together > 0) together -= count;
       else alone -= 1;
       ready.usedToday += count;
+      ready.out = count;
       ready.returnsAt = t + (ready.sessionOpen ? 0 : typical.open) + takes(ready, count);
       ready.sessionOpen = true;
       out += 1;

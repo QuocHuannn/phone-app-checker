@@ -15,7 +15,7 @@ import { normalizePhone } from '../phone.ts';
 import { planRun, withEmptyStore, type Plan } from '../plan.ts';
 import { erasePerson, findOlder, findPerson, isErased, purgeOlder, type CleaningStep, type EraseOutcome, type PurgeOutcome, type Traces } from '../privacy.ts';
 import { describeTarget, proposeResult, type TargetFacts } from '../result-target.ts';
-import { ensureDataDirectory, refreshDay, Store, usageResetAt } from '../store.ts';
+import { ensureDataDirectory, roomResetAt, roomToday, settleUsage, Store } from '../store.ts';
 import { parseTrial, readTrialTable, trialScope, writeTrialTemplate, type TrialInput } from '../trial.ts';
 import { APPS, terminalSafe, type App, type PhoneNumber } from '../types.ts';
 
@@ -40,7 +40,7 @@ export interface AccountView {
   dailyCap: number;
   /** What is left of the cap, whether or not the account can work now. */
   roomToday: number;
-  /** When `usedToday` starts over. */
+  /** The next midnight at which the account has room: usually the coming one, when `usedToday` starts over. */
   usageResetsAt: number;
   /** How long its batches took on average and the last time; `null` until one finished. */
   avgBatchMs: number | null;
@@ -239,11 +239,11 @@ export function readInput({ path, column, sheet, consentColumn, consentYes }: In
 function viewAccounts(cfg: Config, store: Store, now: number): AccountView[] {
   const recorded = store.listAccounts();
   return APPS.flatMap((app) => {
-    const { dailyCap } = cfg.apps[app];
+    const { batchSize, dailyCap } = cfg.apps[app];
     const sessions = listAccountNames(cfg, app);
     const names = new Set([...sessions, ...recorded.filter((account) => account.app === app).map((account) => account.name)]);
     return [...names].sort().map((name): AccountView => {
-      const account = refreshDay(store.getAccount(app, name), now);
+      const account = settleUsage(store.getAccount(app, name), batchSize, now);
       let state: AccountView['state'] = 'ready';
       if (!sessions.includes(name)) state = 'no_session';
       else if (account.disabledReason !== null) state = 'disabled';
@@ -256,8 +256,8 @@ function viewAccounts(cfg: Config, store: Store, now: number): AccountView[] {
         restEndsAt: state === 'resting' ? account.cooldownUntil : undefined,
         usedToday: account.usedToday,
         dailyCap,
-        roomToday: Math.max(0, dailyCap - account.usedToday),
-        usageResetsAt: usageResetAt(account, now),
+        roomToday: Math.max(0, roomToday(account, now, dailyCap)),
+        usageResetsAt: roomResetAt(account, now, dailyCap),
         avgBatchMs: account.avgBatchMs,
         lastBatchMs: account.lastBatchMs,
       };

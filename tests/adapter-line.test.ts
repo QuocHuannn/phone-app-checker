@@ -7,7 +7,7 @@ import type * as LinejsBase from '@evex/linejs/base';
 import { lineAdapter } from '../src/adapters/line.ts';
 import { PromptCancelled } from '../src/prompt.ts';
 import { QrScreen } from '../src/qr.ts';
-import { AccountBanned, RateLimited, type AdapterContext, type PhoneNumber } from '../src/types.ts';
+import { AccountBanned, LookupFailed, RateLimited, type AdapterContext, type PhoneNumber } from '../src/types.ts';
 
 interface FakeStorage {
   set(key: string, value: string): Promise<void>;
@@ -327,6 +327,23 @@ describe('line check()', () => {
     const error = await s.check([A]).catch((e: unknown) => e);
     // inspect() follows `cause`, as an uncaught-error printout would.
     expect(inspect(error) + logs.join('\n')).not.toMatch(/eyJ|sig-nature|short-1|x-line/);
+  });
+
+  it.each([
+    ['an ordinary error', 'INTERNAL_ERROR', LookupFailed],
+    ['a throttle', 'EXCESSIVE_ACCESS', RateLimited],
+    ['a revoked login', 'NOT_AUTHENTICATED', AccountBanned],
+  ])('keeps the answers before %s and names the numbers it did not ask about', async (_name, code, kind) => {
+    const queried: string[] = [];
+    fake.findContact = async ({ phone }) => {
+      queried.push(phone);
+      if (phone === A.e164) return { mid: 'u1' };
+      throw talkError(code);
+    };
+    const error = await (await session()).check([A, B, C]).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(kind);
+    expect(error).toMatchObject({ partial: new Map([[A.e164, 'yes']]), unasked: [C.e164] });
+    expect(queried).toEqual([A.e164, B.e164]);
   });
 
   it('closes push connections on close()', async () => {

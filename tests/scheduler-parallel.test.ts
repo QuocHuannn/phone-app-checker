@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_APPS, type AppConfig, type Config } from '../src/config.ts';
 import type { ProgressEvent } from '../src/progress.ts';
-import { runChecks, type AppRunSummary } from '../src/scheduler.ts';
+import { callLimits, runChecks, type AppRunSummary } from '../src/scheduler.ts';
 import { Store } from '../src/store.ts';
-import { APPS, RateLimited, type Adapter, type App, type CheckStatus, type PhoneNumber } from '../src/types.ts';
+import { APPS, LookupFailed, RateLimited, type Adapter, type App, type CheckStatus, type PhoneNumber } from '../src/types.ts';
 import { VirtualClock } from './helpers/virtual-clock.ts';
 
 /*
- * Per-app dispatcher with maxParallelAccounts > 1, on a virtual clock (no real waiting except the
- * short grace window of the Ctrl-C tests). Adapter doubles only; nothing touches a platform.
+ * Per-app dispatcher with maxParallelAccounts > 1, on a virtual clock. Adapter doubles only; nothing touches a
+ * platform.
  */
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -45,13 +45,12 @@ interface RunOptions {
   apps?: App[];
   wait?: boolean;
   signal?: AbortSignal;
-  closeTimeoutMs?: number;
   /** Replaces the default behaviour: wait `LATENCY` on the virtual clock, then answer yes. */
   behave?: Behave;
 }
 
 /** One scheduler run per call; `probe` records what the adapters saw. */
-function rig(parallel: number, options: { pacing?: Partial<AppConfig>; accounts?: string[]; store?: Store; start?: number; instant?: boolean } = {}) {
+function rig(parallel: number, options: { pacing?: Partial<AppConfig>; accounts?: string[]; store?: Store; start?: number } = {}) {
   const store = options.store ?? new Store(':memory:');
   if (options.store === undefined) stores.push(store);
   const clock = new VirtualClock(options.start ?? NOON);
@@ -90,8 +89,8 @@ function rig(parallel: number, options: { pacing?: Partial<AppConfig>; accounts?
     },
   });
 
-  const run = (given: RunOptions = {}): Promise<AppRunSummary[]> => {
-    const pending = runChecks({
+  const run = (given: RunOptions = {}): Promise<AppRunSummary[]> =>
+    clock.drive(runChecks({
       store,
       config,
       numbers: given.numbers ?? numbers(8),
@@ -103,15 +102,12 @@ function rig(parallel: number, options: { pacing?: Partial<AppConfig>; accounts?
       listAccounts: () => options.accounts ?? ['a', 'b'],
       accountDir: (app, name) => `/unused/${app}/${name}`,
       now: clock.now,
-      // `instant` advances the clock without yielding to the virtual-clock driver (no timers to fire).
-      sleep: options.instant ? async (ms) => clock.advance(ms) : clock.sleep,
+      sleep: clock.sleep,
+      callTimer: clock.sleep,
       random: () => 0,
       log: (message) => logs.push(message),
       onProgress: (event) => events.push(structuredClone(event)),
-      ...(given.closeTimeoutMs === undefined ? {} : { closeTimeoutMs: given.closeTimeoutMs }),
-    });
-    return options.instant ? pending : clock.drive(pending);
-  };
+    }));
   return { store, clock, probe, logs, events, run };
 }
 
@@ -204,86 +200,66 @@ describe('maxParallelAccounts > 1', () => {
 });
 
 describe('Ctrl-C with batches in flight', () => {
-  it('lets batches that return inside the grace window commit, and loses nothing', async () => {
+  const MINUTE = 60_000;
+
+  it.each([1, 2, 3])('with %i accounts at work, waits for slow batches and keeps their answers', async (parallel) => {
+    const abort = new AbortController();
+    const r = rig(parallel, { accounts: ['a', 'b', 'c'].slice(0, parallel) });
+    const [summary] = await r.run({
+      numbers: numbers(12),
+      signal: abort.signal,
+      behave: async ({ batch }) => {
+        void r.clock.sleep(LATENCY).then(() => abort.abort());
+        // A Telegram batch that Telegram answers slowly: longer than closing a session may take.
+        await r.clock.sleep(2 * MINUTE);
+        return yes(batch);
+      },
+    });
+
+    expect(summary).toMatchObject({ stopped: 'aborted', answered: 2 * parallel, remaining: 12 - 2 * parallel, errors: 0 });
+    for (const n of numbers(2 * parallel)) expect(r.store.getResult(n.e164, 'telegram')?.status).toBe('yes');
+    expect(r.store.allResults('telegram').size).toBe(2 * parallel);
+  });
+
+  it('keeps what a batch had answered when it ends with an error after the interrupt', async () => {
     const abort = new AbortController();
     const r = rig(2);
-    let first = true;
     const [summary] = await r.run({
       signal: abort.signal,
-      closeTimeoutMs: 5000,
       behave: async ({ batch }) => {
-        if (first) {
-          first = false;
-          // the interrupt arrives while both accounts are still waiting for their platform
-          void r.clock.sleep(LATENCY / 2).then(() => abort.abort());
-        }
-        await r.clock.sleep(LATENCY);
-        return yes(batch);
+        void r.clock.sleep(LATENCY).then(() => abort.abort());
+        await r.clock.sleep(MINUTE);
+        throw new LookupFailed('connection lost', yes(batch.slice(0, 1)));
       },
     });
-
-    expect(summary).toMatchObject({ stopped: 'aborted', answered: 4, remaining: 4 });
-    expect(r.logs.join('\n')).not.toContain('did not return in time');
-    for (const account of ['a', 'b']) expect(r.store.getAccount('telegram', account).usedToday).toBe(2);
-    for (const n of numbers(4)) expect(r.store.getResult(n.e164, 'telegram')?.status).toBe('yes');
-    expect(r.store.getResult(numbers(5)[4]!.e164, 'telegram')).toBeUndefined();
+    expect(summary).toMatchObject({ stopped: 'aborted', answered: 2, attempted: 4, remaining: 6 });
   });
 
-  it('abandons a batch that never returns: its numbers stay unknown and count against the cap; a rerun skips what finished', async () => {
+  it('gives up on a batch that never returns at its own time limit: its numbers count, stay unknown and are all a rerun asks', async () => {
     const abort = new AbortController();
-    const r = rig(2, { instant: true });
-    let finishedCalls = 0;
+    const r = rig(2);
     const [summary] = await r.run({
-      numbers: numbers(6),
+      numbers: numbers(4),
       signal: abort.signal,
-      closeTimeoutMs: 30,
       behave: async ({ account, batch }) => {
-        // b's platform never answers; a answers twice, and the second answer comes with the interrupt
+        void r.clock.sleep(LATENCY).then(() => abort.abort());
+        // b's platform never answers.
         if (account === 'b') return new Promise<Map<string, CheckStatus>>(() => {});
-        finishedCalls += 1;
-        if (finishedCalls === 2) abort.abort();
+        await r.clock.sleep(MINUTE);
         return yes(batch);
       },
     });
 
-    expect(summary).toMatchObject({ stopped: 'aborted', answered: 4, remaining: 2 });
-    expect(r.logs.join('\n')).toContain('did not return in time');
-    const stuck = numbers(6).slice(2, 4);
+    expect(summary).toMatchObject({ stopped: 'aborted', answered: 2, remaining: 2 });
+    expect(r.clock.t).toBe(NOON + callLimits('telegram', { options: {} }, 2).checkMs);
+    const stuck = numbers(4).slice(2);
     for (const n of stuck) expect(r.store.getResult(n.e164, 'telegram')).toBeUndefined();
-    for (const n of [...numbers(2), ...numbers(6).slice(4)]) expect(r.store.getResult(n.e164, 'telegram')?.status).toBe('yes');
     // The platform may have counted b's two numbers already: they are charged although nothing came back.
     expect(r.store.getAccount('telegram', 'b').usedToday).toBe(2);
-    expect(r.store.getAccount('telegram', 'a').usedToday).toBe(4);
 
-    const rerun = rig(2, { instant: true, store: r.store, start: r.clock.t + DAY });
-    // `instant` has no virtual-clock driver, so the adapter must answer without waiting on the clock.
-    const [again] = await rerun.run({ numbers: numbers(6), behave: async ({ batch }) => yes(batch) });
+    const rerun = rig(2, { store: r.store, start: r.clock.t + DAY });
+    const [again] = await rerun.run({ numbers: numbers(4) });
     expect(again).toMatchObject({ needed: 2, answered: 2, remaining: 0, stopped: 'done' });
-    expect([...rerun.probe.sent.values()].flat()).toEqual(stuck.map((n) => n.e164));
-  });
-
-  it('with one account at a time (K = 1) waits for the batch in flight however long it takes, as before', async () => {
-    const abort = new AbortController();
-    const r = rig(1, { instant: true, accounts: ['a'] });
-    const [summary] = await r.run({
-      numbers: numbers(6),
-      signal: abort.signal,
-      // far shorter than the batch: the old single-batch contract has no deadline, so it must not apply
-      closeTimeoutMs: 20,
-      behave: async ({ batch }) => {
-        abort.abort();
-        // Real time on purpose: the grace window under test is a real timer (like the session close window),
-        // so only a genuinely slower batch shows that K = 1 does not apply it; the virtual clock cannot.
-        const { promise, resolve } = Promise.withResolvers<void>();
-        setTimeout(resolve, 120);
-        await promise;
-        return yes(batch);
-      },
-    });
-
-    expect(summary).toMatchObject({ stopped: 'aborted', answered: 2, remaining: 4 });
-    expect(r.logs.join('\n')).not.toContain('did not return in time');
-    expect(r.store.getAccount('telegram', 'a').usedToday).toBe(2);
-    for (const n of numbers(2)) expect(r.store.getResult(n.e164, 'telegram')?.status).toBe('yes');
+    expect([...rerun.probe.sent.values()].flat().sort()).toEqual(stuck.map((n) => n.e164));
   });
 });

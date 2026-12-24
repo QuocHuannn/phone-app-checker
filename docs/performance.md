@@ -105,7 +105,7 @@ The finish time on screen comes from `src/estimate.ts`. It steps through the bat
 | Viber, 250 numbers, 4 min per batch | 79.3 min | 80.3 min | -1.1 % |
 | Viber, 1 050 numbers from 23:58, 4 min per batch | 24.1 h | 24.1 h | -0.1 % |
 
-The same holds for jobs that stopped at the daily cap and go on the next day (at most 2.5 % off). The test fails when a case is off by more than 10 % or one jitter, whichever is larger. Rate limits, errors and bans cannot be foreseen, so the time is shown as the **earliest** finish and is worked out again whenever an app reports something new.
+The same holds for jobs that stopped at the daily cap and go on the next day (at most 2.5 % off). A run that starts shortly before midnight can take a day longer than shown when one batch is out at midnight and uses up the new day's room as well. The test fails when a case is off by more than 10 % or one jitter, whichever is larger. Rate limits, errors and bans cannot be foreseen, so the time is shown as the **earliest** finish and is worked out again whenever an app reports something new.
 
 Cost for 100 000 numbers asked one by one (Zalo, 3 334 days), including the second pass for "stop at each daily cap": 7 ms with one account and 9 ms with three (median of 9 calls in one process, Apple M2 Max, Node.js source run; the first call took 16 to 21 ms). The dashboard calls it at most once per redraw, and only for apps that reported since the last one.
 

@@ -6,7 +6,7 @@ phone-app-checker is a single-process Node.js CLI written in TypeScript. From a 
 
 ```mermaid
 flowchart LR
-    CSV[/"Input CSV"/] --> P["csv.ts + phone.ts<br/>detect column, normalise to E.164,<br/>de-duplicate"]
+    CSV[/"Excel or CSV list"/] --> P["input.ts, csv.ts, consent.ts, phone.ts<br/>sheet, columns, who agreed,<br/>E.164, de-duplicate"]
     P --> S["scheduler.ts<br/>per-app dispatcher: batching, pacing,<br/>daily caps, cooldowns, resume, Ctrl-C"]
     ST[("store.ts<br/>SQLite schema 4: results, accounts,<br/>failed_checks, unanswered_checks")] <--> S
     S -->|"Adapter.open(ctx).check(batch)"| A
@@ -20,11 +20,13 @@ flowchart LR
         VB["viber.ts<br/>adb + Viber's own contact sync"]
         TH["threema.ts<br/>Gateway lookup/phone_hash (HTTPS)"]
         MX["matrix.ts<br/>identity-server 3PID lookup (HTTPS)"]
+    end
 
     A -->|"yes / not_found / unknown,<br/>RateLimited, AccountBanned"| S
-    ST --> R["report.ts<br/>report.csv + terminal summary"]
-    R --> OUT[/"report.csv"/]
-    CLI["cli.ts / menu.ts<br/>commands and interactive menu"] --> P
+    ST --> R["report.ts, result-workbook.ts<br/>CSV, workbook, summary"]
+    R --> OUT[/".xlsx or .csv"/]
+    CLI["cli.ts / menu.ts<br/>commands and interactive menu"] --> PL["plan.ts, estimate.ts, job.ts<br/>what would be asked, how long,<br/>which job goes on"]
+    PL --> P
     CLI --> L["login flows<br/>(QR / pairing code / OTP)"]
     L --> SES[("data/sessions/&lt;app&gt;/&lt;account&gt;<br/>mode 700, files 600")]
     SES --> A
@@ -46,12 +48,14 @@ flowchart LR
 | `src/privacy.ts`, `src/number-trace.ts` | Erasing one person and purging old data under the run lock: delete, rewrite the database, remove upgrade copies, logs and history entries. Every part can be repeated after an interruption. `number-trace.ts` recognises a number in its usual spellings, in text and in the bytes of any file. |
 | `src/accounts.ts` | Removing a login: the folder is renamed into `data/sessions/.removed` first, then deleted; `openStore` in `cli.ts` finishes an interrupted removal. |
 | `src/store.ts` | SQLite (`node:sqlite`) with schema version 4 and an explicit per-version migration ladder: `results(e164, app, status, checked_at, needs_recheck)`, `accounts` (cooldown, disabled reason, daily usage, next allowed start, batch latency), `failed_checks`, `unanswered_checks(e164, app, sent_at)`. Prepared statements are reused. Created with mode 600; symlinks and foreign owners are refused. |
+| `src/keep-awake.ts`, `src/notify.ts` | On macOS: no sleep while a check runs, and a notification at its end. Best effort; a check never depends on them. |
+| `src/user-error.ts`, `src/outcome.ts` | What went wrong and how a run ended, as data: the command line and the menu each say it in their own way. |
 | `src/adapters/*.ts` | One adapter per app behind the interface in `src/types.ts` (`Adapter.login`, `Adapter.open`, `Session.check`). Adapters are imported dynamically, so an unofficial client that breaks does not take the other apps or `report` down. Errors are classified as `RateLimited` (back off) or `AccountBanned` (needs a human); everything else is a temporary error. `APPS` in `src/types.ts` is the single source of truth for the app list. How to add one: [adding-an-adapter.md](adding-an-adapter.md). |
 | `src/report.ts` | Builds `report.csv` (status and `*_checked_at` / `*_stale` columns per app) by streaming rows to a private temp file, and the terminal summary; protects against overwriting the input or foreign files, and neutralises spreadsheet formulas. |
 | `src/home.ts`, `src/paths.ts`, `src/lock.ts`, `src/private-file.ts` | App home and data directory resolution, refusal of unsafe or cloud-synced folders, the single-run lock and the lifecycle barrier that keeps install/uninstall from running next to a command, private file modes. |
 | `src/doctor.ts` | Offline readiness checks (runtime, config, data dir, each adapter's prerequisites). By default it only resolves each adapter's package; `--deep` also loads every adapter module. It never contacts a platform. |
 | `src/i18n/*` | Menu, login and run texts: English (source), Vietnamese, and first-draft Indonesian, Malay, Korean, Chinese. Non-English catalogs load lazily. |
-| `release/`, `scripts/build-release.sh`, `scripts/verify-release.sh`, `tsconfig.build.json` | macOS arm64 portable archive: pinned official Node.js, precompiled JavaScript, production `node_modules` built by that Node, `install.sh` / `uninstall.sh`, and a clean-room verification (V1-V20). |
+| `release/`, `scripts/build-release.sh`, `scripts/verify-release.sh`, `tsconfig.build.json` | macOS arm64 portable archive: pinned official Node.js, precompiled JavaScript, production `node_modules` built by that Node, `install.sh` / `uninstall.sh`, and a clean-room verification (V1-V21). |
 
 ## How each app is checked
 
@@ -90,7 +94,7 @@ Why not group commits: durability was kept as in 0.1.0 on purpose, and the 100k-
 
 Both are one-way ladders with explicit per-version steps, so later versions add a step instead of an ad-hoc change.
 
-- **Config.** `configVersion` (absent means 1, the 0.1.0 format; current is 3, which added `theme`). `loadConfig` migrates in memory, validates, then writes a mode-600 backup (`checker.config.json.v<N>.bak`, created exclusively, never overwritten) and replaces the file atomically; it prints one line naming the backup. A file with a newer version is refused untouched (`the config file needs a newer version of this program`). Unknown keys are still rejected. New optional keys with defaults need no step. The `theme` key (`auto` / `dark` / `light` / `high-contrast`, `auto` resolves the terminal background from `COLORFGBG` and falls back to dark) and the `--theme` flag choose the rich-tier accent colour; the plain tier is unaffected.
+- **Config.** `configVersion` (absent means 1, the 0.1.0 format; current is 3, which added `theme`). `loadConfig` migrates in memory, validates, then writes a mode-600 backup (`checker.config.json.v<N>.bak`, created exclusively, never overwritten) and replaces the file atomically; it prints one line naming the backup. A file with a newer version is refused untouched (`the config file needs a newer version of this program`). Unknown keys are still rejected. New optional keys with defaults need no step. The `theme` key (`auto` / `dark` / `light` / `high-contrast`, `auto` resolves the terminal background from `COLORFGBG` and uses colours for both when it is not set) and the `--theme` flag choose the rich-tier accent colour; the plain tier is unaffected.
 - **Database.** `src/store.ts` `migrate()` runs `version < 1` to `version < 4` blocks and sets `PRAGMA user_version`, all in one transaction that reads the version again under the write lock, so two processes cannot upgrade the same file twice. An existing database is first copied to `checker.db.v<N>.bak` next to it (mode 600, never overwritten; `VACUUM INTO`, so the WAL is included). The copy is made as `checker.db.backup.tmp`, flushed, and only then given its name, so a kill never leaves an incomplete backup; without the copy there is no upgrade, and it is removed if the upgrade rolls back. `Store.upgradeBackup` holds its path and the CLI prints it once. Schema 2 added `failed_checks`; schema 3 added `last_batch_ms`, `avg_batch_ms` and `batches_done` to `accounts`; schema 4 adds `results.needs_recheck` and the table `unanswered_checks`. `needs_recheck` marks answers that cannot be trusted: the upgrade sets it for every stored WhatsApp `not_found`, because earlier versions also stored that when WhatsApp gave no answer. Such a row is never fresh, still shows in the report as an old (stale) answer, and is cleared by the next real answer. `unanswered_checks` holds the time a number was last sent without a stored answer to show for it; it is a table of its own because a row in `results` would be an answer nobody gave. A number is personal data in three tables: `results`, `failed_checks` and `unanswered_checks`. A database from a newer build is refused before anything is changed.
 - **Tested with fixtures.** `tests/fixtures/v0.1.0/` holds a synthetic 0.1.0 config and a generator for the 0.1.0 database; the unit tests and release check V20 upgrade them.
 
@@ -104,4 +108,4 @@ Both are one-way ladders with explicit per-version steps, so later versions add 
 
 ## Release pipeline
 
-`scripts/build-release.sh` downloads the pinned Node.js tarball, verifies its SHA-256 and Apple signature, compiles the TypeScript with that Node, runs `npm ci --omit=dev` with it (deployment target macOS 13.5), then gates the stage: load gate (every adapter in `APPS` imports from the compiled `.js`), architecture gate (every native file is arm64), minimum-OS gate (every Mach-O `minos` <= 13.5), `npm audit --omit=dev`, hygiene gate (no config, CSV, databases, maps, `.ts` sources). `scripts/verify-release.sh` unpacks the finished archive in a temporary `HOME` with an empty environment and runs install, `doctor --deep`, an offline `report`, reinstall, an upgrade from a 0.1.0 home (config and database migrate, backup is mode 600, second run is a no-op) and uninstall (checks V1-V20). The archive ships `LICENSE`, `THIRD_PARTY_LICENSES.md` and the bundled Node.js licence. The tag workflow and the maintainer runbook are in [CONTRIBUTING.md](../CONTRIBUTING.md#releasing-maintainers).
+`scripts/build-release.sh` downloads the pinned Node.js tarball, verifies its SHA-256 and Apple signature, compiles the TypeScript with that Node, runs `npm ci --omit=dev` with it (deployment target macOS 13.5), then gates the stage: load gate (every adapter in `APPS` imports from the compiled `.js`), architecture gate (every native file is arm64), minimum-OS gate (every Mach-O `minos` <= 13.5), `npm audit --omit=dev`, hygiene gate (no config, CSV, databases, maps, `.ts` sources). `scripts/verify-release.sh` unpacks the finished archive in a temporary `HOME` with an empty environment and runs install, `doctor --deep`, an offline `report`, reinstall, an upgrade from a 0.1.0 home (config and database migrate, backup is mode 600, second run is a no-op) and uninstall (checks V1-V21). The archive ships `LICENSE`, `THIRD_PARTY_LICENSES.md` and the bundled Node.js licence. The tag workflow and the maintainer runbook are in [CONTRIBUTING.md](../CONTRIBUTING.md#releasing-maintainers).

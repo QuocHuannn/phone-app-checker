@@ -18,13 +18,13 @@ The Gateway ID is **not** your personal Threema ID. Use a Gateway account you co
 
 ## Enable and log in
 
-1. Turn the app on by editing `checker.config.json` (menu item 5, "Check this Mac is ready (doctor)", shows where the file is):
+1. Turn the app on: `7` in the menu, then *Apps and daily limits*. Or edit `checker.config.json` (*Settings* shows where the file is):
 
    ```json
    { "apps": { "threema": { "enabled": true } } }
    ```
 
-2. Log in (menu item 2, "Log in an app account", or the command line):
+2. Log in: `3` in the menu, or the command line:
 
    ```sh
    phone-app-checker login threema --account <name>

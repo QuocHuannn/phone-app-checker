@@ -2,52 +2,60 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { loadAdapter } from '../src/adapters/index.ts';
 import type { CliDeps } from '../src/cli.ts';
 import { translate, type MessageKey } from '../src/i18n/index.ts';
 import { LIFECYCLE_BARRIER } from '../src/lock.ts';
-import { SCREENS } from '../src/menu.ts';
+import { runMenu, SCREENS } from '../src/menu.ts';
 import type { MenuContext, MenuHost } from '../src/menu/context.ts';
 import type { Nav, ScreenId, ScreenParams } from '../src/menu/nav.ts';
 import { PromptCancelled } from '../src/prompt.ts';
-import { Store } from '../src/store.ts';
-import { AccountBanned, RateLimited, type App, type CheckStatus, type PhoneNumber } from '../src/types.ts';
+import { localDay, Store } from '../src/store.ts';
+import { AccountBanned, APPS, RateLimited, type App, type CheckStatus, type PhoneNumber } from '../src/types.ts';
 import { UserError } from '../src/user-error.ts';
 import { catalogTexts, englishIn } from './helpers/english.ts';
 import { scriptedTerminal } from './helpers/menu-io.ts';
 import { realMenu } from './helpers/real-menu.ts';
+import { writeTestWorkbook } from './helpers/workbook.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 const NUMBER = '0901234567';
 
-/**
- * What a user types to go through a screen with everything in order, or why it is not walked yet. A new screen is one line
- * here: it then also goes through every trouble of `TROUBLES`. `LIST` stands for the path of the trial file.
- */
+/** Stand for the paths of the trial file and of the customer list. */
 const LIST = '<list>';
-const ROUTES: Record<ScreenId, readonly string[] | 'under construction'> = {
+const CUSTOMERS = '<customers>';
+
+/**
+ * What a user types to go through a screen with everything in order. A new screen is one line here: it then also goes
+ * through every trouble of `TROUBLES`.
+ */
+const ROUTES: Record<ScreenId, readonly string[]> = {
+  home: ['9', '0'],
+  // The consent column with its unclear answers, the phone column, the apps, one sheet only, the place; then the run.
+  check: [CUSTOMERS, '4', '5', '1', '3', '2', '2', '1,2', '6', '7', '', '1', 'o', 'f', '0'],
+  login: ['3', '', '1', '2', 'b'],
+  accounts: ['x1', '2', '0', 'b'],
   single: [NUMBER, '', '2', '2'],
   trial: ['2', LIST, '', '', '1'],
   privacy: ['1', NUMBER, 'y', '1', '2', '1', 'y', '1', 'b'],
+  rebuild: [CUSTOMERS, '2', '', 'o', 'f', '0'],
+  history: ['b'],
+  guide: ['b'],
   settings: ['1', '1', 'e3', 'x', '80', 'n', 'b', '2', '4', 'y', '4', 'b'],
-  home: 'under construction',
-  check: 'under construction',
-  login: 'under construction',
-  accounts: 'under construction',
-  rebuild: 'under construction',
-  history: 'under construction',
-  guide: 'under construction',
-  language: 'under construction',
+  language: ['2'],
 };
-const WALKED = (Object.keys(ROUTES) as ScreenId[]).filter((id) => ROUTES[id] !== 'under construction');
-/** The screens that ask the apps, and those that open the saved answers for a change. */
+const ALL = Object.keys(ROUTES) as ScreenId[];
+/** The screens that read the settings, those that ask the apps, and those that open the saved answers for a change. */
+const CONFIGURED = ALL.filter((id) => id !== 'guide' && id !== 'language');
 const ASKING: readonly ScreenId[] = ['single', 'trial'];
-const CHANGING: readonly ScreenId[] = [...ASKING, 'privacy'];
+const CHANGING: readonly ScreenId[] = [...ASKING, 'privacy', 'check'];
 
 let dir: string;
 let appHome: string;
 let dataDir: string;
 let configFile: string;
 let list: string;
+let customers: string;
 
 const writeConfig = (apps: object = {}, more: object = {}): void =>
   writeFileSync(configFile, JSON.stringify({ configVersion: 3, dataDir: 'data', apps: { telegram: { minIntervalMs: 0, jitterMs: 0 }, zalo: { enabled: true, minIntervalMs: 0, jitterMs: 0 }, whatsapp: { enabled: false }, ...apps }, ...more }));
@@ -61,6 +69,20 @@ beforeEach(() => {
   for (const app of ['telegram', 'zalo']) mkdirSync(join(dataDir, 'sessions', app, 'shop'), { recursive: true });
   for (const path of [appHome, dataDir]) chmodSync(path, 0o700);
   writeConfig();
+  customers = join(dir, 'khách hàng.xlsx');
+  writeTestWorkbook(customers, [
+    {
+      name: 'Tháng 12',
+      rows: [
+        ['Tên', 'SĐT', 'SĐT người giới thiệu', 'Đồng ý'],
+        ['Lan', '0901234567', '0912000001', 'có'],
+        ['Minh', '0912345678', '0912000001', 'để hỏi lại'],
+        ['Hoa', '0912345679', null, 'không'],
+        ['Hoa', '0912345679', null, 'chắc được'],
+        ['Kim', '09012', null, 'có'],
+      ],
+    },
+  ]);
   writeFileSync(list, `phone,telegram,zalo\n${NUMBER},yes,no\n0912345678,no,yes\n0912345679,yes,yes\n`);
   const store = Store.open(dataDir);
   store.saveResults('zalo', new Map<string, CheckStatus>([['+84987654321', 'yes']]), Date.now() - 200 * DAY);
@@ -85,17 +107,16 @@ interface Visit {
 
 const everybody = (numbers: PhoneNumber[]): Map<string, CheckStatus> => new Map(numbers.map(({ e164 }) => [e164, 'yes']));
 
-/** Everything a person saw on one screen in Vietnamese, the dashboard and the lines of the commands included. */
-async function visit(id: ScreenId, { answers, check = everybody, change, deps, onRun, isRich = false }: Visit = {}): Promise<string> {
-  const route = ROUTES[id];
-  const typed = answers ?? (route === 'under construction' ? [] : route);
-  const terminal = scriptedTerminal(typed.map((answer) => (answer === LIST ? list : answer)));
+/** The menu over a terminal that types `answers`, with fake platforms and nothing that would open on this computer. */
+function openMenu(typed: readonly string[], { check = everybody, change, deps, onRun, isRich = false }: Visit, langEnv: NodeJS.ProcessEnv = { PHONE_APP_CHECKER_LANG: 'vi' }) {
+  const terminal = scriptedTerminal(typed.map((answer) => (answer === LIST ? list : answer === CUSTOMERS ? customers : answer)));
   // Wide enough that no text is broken: a path cut in two would read as words.
   Object.assign(terminal.io.output, { columns: 4000, rows: 100 });
   const say = (text: string): void => void terminal.io.output.write(`${text}\n`);
   const env = { HOME: dir, PHONE_APP_CHECKER_HOME: appHome };
-  const menu = realMenu(terminal.io, env, 'vi', change, {
-    env: { ...env, PHONE_APP_CHECKER_LANG: 'vi', ...(isRich ? { TERM: 'xterm-256color' } : {}) },
+  const opened = async (): Promise<boolean> => true;
+  const menu = realMenu(terminal.io, env, 'vi', { cwd: dir, homeDir: dir, openUrl: opened, openFile: opened, revealPath: opened, ...change }, {
+    env: { ...env, ...langEnv, ...(isRich ? { TERM: 'xterm-256color' } : {}) },
     log: say,
     print: say,
     display: { isTTY: true, columns: 4000, rows: 100, write: (text) => terminal.io.output.write(text) },
@@ -113,14 +134,31 @@ async function visit(id: ScreenId, { answers, check = everybody, change, deps, o
     onRun?.();
     return run(...args);
   };
+  return { menu, terminal };
+}
+
+/** Everything a person saw on one screen in Vietnamese, the dashboard and the lines of the commands included. */
+async function visit(id: ScreenId, given: Visit = {}): Promise<string> {
+  const { menu, terminal } = openMenu(given.answers ?? ROUTES[id], given);
   try {
     const open = SCREENS[id] as (context: MenuContext, params: ScreenParams[ScreenId]) => Promise<Nav>;
-    await open(menu, undefined);
+    await open(menu, id === 'login' ? {} : undefined);
   } catch (error) {
     // The typed answers ran out: the person closed the window there.
     if (!(error instanceof PromptCancelled)) throw error;
   }
   return terminal.screen();
+}
+
+/** Everything a person saw from the start of the program to its end, through as many screens as `answers` lead to. */
+async function journey(answers: readonly string[], given: Omit<Visit, 'answers'> = {}, langEnv?: NodeJS.ProcessEnv): Promise<string> {
+  const { menu, terminal } = openMenu(answers, given, langEnv);
+  expect(await runMenu(menu.host)).toBe(0);
+  expect(terminal.remaining()).toEqual([]);
+  const screen = terminal.screen();
+  // An answer that nobody asked for means that the journey went another way than its test says.
+  expect(flat(screen)).not.toContain(flat(beginning('keyPromptUnknown')));
+  return screen;
 }
 
 const flat = (text: string): string => text.replace(/\s+/g, ' ');
@@ -136,7 +174,7 @@ const beginning = (key: MessageKey): string => {
 /** The screen says `key`, so the trouble was really met, and nothing on it is English. */
 function expectVietnamese(screen: string, ...keys: MessageKey[]): void {
   for (const key of keys) expect(flat(screen), key).toContain(flat(beginning(key)));
-  expect(englishIn(screen, ['known-answers.csv'])).toEqual([]);
+  expect(englishIn(screen, ['known-answers.csv', 'App title', 'Short name', 'Create application'])).toEqual([]);
 }
 
 interface Trouble extends Visit {
@@ -147,7 +185,7 @@ interface Trouble extends Visit {
   make?: () => void;
 }
 
-const brokenConfig = (name: string, content: string, shows: MessageKey): Trouble => ({ name, on: WALKED, shows, make: () => writeFileSync(configFile, content) });
+const brokenConfig = (name: string, content: string, shows: MessageKey): Trouble => ({ name, on: CONFIGURED, shows, make: () => writeFileSync(configFile, content) });
 const ofSettings = (settings: object): string => JSON.stringify({ configVersion: 3, ...settings });
 
 const TROUBLES: readonly Trouble[] = [
@@ -167,17 +205,17 @@ const TROUBLES: readonly Trouble[] = [
   brokenConfig('a region that is none', ofSettings({ defaultRegion: 'UK' }), 'errCfgRegion'),
   brokenConfig('no data folder', ofSettings({ dataDir: '' }), 'errCfgDataDir'),
   brokenConfig('an unknown theme', ofSettings({ theme: 'pink' }), 'errCfgTheme'),
-  { name: 'a settings file that may not be read', on: WALKED, shows: 'errCfgRead', make: () => chmodSync(configFile, 0) },
-  { name: 'an app folder that is a link', on: WALKED, shows: 'errFolderLink', make: () => (renameSync(appHome, join(dir, 'real')), symlinkSync(join(dir, 'real'), appHome)) },
+  { name: 'a settings file that may not be read', on: CONFIGURED, shows: 'errCfgRead', make: () => chmodSync(configFile, 0) },
+  { name: 'an app folder that is a link', on: CONFIGURED, shows: 'errFolderLink', make: () => (renameSync(appHome, join(dir, 'real')), symlinkSync(join(dir, 'real'), appHome)) },
   {
     name: 'an installation that is running',
-    on: WALKED,
+    on: CONFIGURED,
     shows: 'errInstalling',
     make: () => (mkdirSync(join(dir, 'lifecycle')), writeFileSync(join(dir, 'lifecycle', LIFECYCLE_BARRIER), JSON.stringify({ pid: process.pid }))),
   },
   {
     name: 'an installation that was cut off',
-    on: WALKED,
+    on: CONFIGURED,
     shows: 'errInstallBroken',
     make: () => (mkdirSync(join(dir, 'lifecycle')), writeFileSync(join(dir, 'lifecycle', LIFECYCLE_BARRIER), 'x')),
   },
@@ -210,9 +248,9 @@ const TROUBLES: readonly Trouble[] = [
 ];
 
 describe('the menu in Vietnamese', () => {
-  it.each(WALKED)('%s: no English on the way through', async (id) => {
+  it.each(ALL)('%s: no English on the way through', async (id) => {
     const screen = await visit(id);
-    expect(screen.length).toBeGreaterThan(200);
+    expect(screen.length).toBeGreaterThan(150);
     expectVietnamese(screen);
   });
 
@@ -273,6 +311,160 @@ describe('the menu in Vietnamese', () => {
   it('nothing in the catalog itself reads as English, apart from the labels of a web page and the words in a CSV result', () => {
     const labels = ['App title', 'Short name', 'Create application', 'yes, not_found, unknown, skipped, invalid'];
     expect(catalogTexts('vi').flatMap((text) => englishIn(text, labels))).toEqual([]);
+  });
+});
+
+describe('whole journeys in Vietnamese', () => {
+  /** To the plan of the customer list from the main menu. */
+  const PLAN = ['1', CUSTOMERS];
+  const banned = (app: App): never => {
+    throw new AccountBanned(app === 'zalo' ? translate('vi', 'zaloErrSession', { account: 'shop', reason: '-216' }) : translate('vi', 'telegramErrBanned'));
+  };
+
+  it('the first start: the language, the welcome, the guide, the menu without an account', async () => {
+    rmSync(dataDir, { recursive: true });
+    const screen = await journey(['2', '2', 'b', '1', '1', 'b', '0'], {}, { LANG: 'vi_VN.UTF-8' });
+    expectVietnamese(screen, 'welcomeTitle', 'guideTitle', 'homeNoAccount', 'checkNoAccounts', 'loginPickApp');
+  });
+
+  it('a plan with two phone columns and unclear answers, finished; then the saved result, made again', async () => {
+    const screen = await journey([...PLAN, '4', '5', '1', '1', '0', '4', '1', 'o', 'l', 'r', '1', '', '0', 'b', '0']);
+    expectVietnamese(screen, 'planOtherPhones', 'planAgreeOffer', 'unclearTitle', 'planUnclear', 'closeTitleDone', 'savedIntro', 'savedNumbers', 'closeTitleRebuilt');
+  });
+
+  it("today's limit, then the job goes on from the main menu and from the saved results", async () => {
+    const small = { dailyCap: 1, batchSize: 1, minIntervalMs: 0, jitterMs: 0 };
+    writeConfig({ telegram: small, zalo: { enabled: true, ...small } });
+    const screen = await journey([...PLAN, '1', '0', 'c', 'b', '4', '1', 'c', 'b', '0']);
+    expectVietnamese(screen, 'planLate', 'planStartToday', 'planStartWait', 'closeTitleToday', 'closeWhyCap', 'closeNextLater', 'planTitleJob', 'planOffResting', 'savedContinue');
+  });
+
+  it('apps that ask to slow down: what rests, and ending a rest early', async () => {
+    const screen = await journey([...PLAN, '1', '0', '3', 'r1', '2', 'b', '0'], { check: () => { throw new RateLimited(translate('vi', 'whatsappErrThrottled'), 3000); } });
+    expectVietnamese(screen, 'closeTitlePartly', 'closeWhyRestingUntil', 'acctRestWhy', 'acctRestRisk', 'acctRestEnded');
+    // The command that ends the rest has nothing to say besides the message of the list.
+    expect(screen).not.toContain('cooldown');
+  });
+
+  it('accounts that are shut out: the closing screen leads to them, and to a removal', async () => {
+    const screen = await journey([...PLAN, '1', '3', 'x1', '2', '0', 'b', '0'], { check: (_numbers, app) => banned(app) });
+    expectVietnamese(screen, 'closeWhyBlocked', 'closeNextAccounts', 'closeHandleAccount', 'acctStateBlocked', 'acctStateSignedOut', 'acctRemoveCounted', 'acctUnlinkAsk');
+  });
+
+  it('nothing could be asked, because no app can be started', async () => {
+    const loadBroken: CliDeps['loadAdapter'] = async (app) => { throw new UserError('errAppLoad', [{ app }], { message: `Cannot load the ${app} adapter: missing package` }); };
+    expectVietnamese(await journey([...PLAN, '1', '0', '0'], { deps: { loadAdapter: loadBroken } }), 'closeTitleNothing', 'closeWhyNoConnection');
+  });
+
+  it('Ctrl+C stops the check, which goes on at once', async () => {
+    let stops = 0;
+    writeConfig({ telegram: { batchSize: 1, minIntervalMs: 0, jitterMs: 0 } });
+    const check = (numbers: PhoneNumber[]): Map<string, CheckStatus> => {
+      if (stops++ === 0) process.emit('SIGINT');
+      return everybody(numbers);
+    };
+    const screen = await journey([...PLAN, '1', 'c', '1', '0', '0'], { check });
+    expectVietnamese(screen, 'closeTitleStopped', 'closeWhyStopped', 'closeContinueNow', 'planJobSince', 'closeTitleDone');
+  });
+
+  it('the live dashboard of a check', async () => {
+    const screen = await journey([...PLAN, '1', '0', '0'], { isRich: true });
+    expect(screen).toContain('╭─ ');
+    expectVietnamese(screen, 'dashHintPower', 'closeTitleDone');
+  });
+
+  it.each<[string, () => void, readonly MessageKey[]]>([
+    ['was changed', () => writeFileSync(list, `phone,telegram,zalo\n${NUMBER},yes,no\n0912345670,no,yes\n`), ['homeJobChanged', 'planJobChanged']],
+    ['is gone', () => rmSync(list), ['homeJobMissing', 'planJobGone']],
+    ['lost its phone column', () => writeFileSync(list, 'name,note\nLan,x\nMinh,y\n'), ['columnEmpty']],
+  ])('a job whose list %s', async (_what, spoil, shows) => {
+    const small = { dailyCap: 1, batchSize: 1, minIntervalMs: 0, jitterMs: 0 };
+    writeConfig({ telegram: small, zalo: { enabled: true, ...small } });
+    await journey(['1', LIST, '1', '0', '0']);
+    spoil();
+    const { menu, terminal } = openMenu(['c', 'b', '4', '1', 'c'], {});
+    await runMenu(menu.host);
+    expectVietnamese(terminal.screen(), ...shows);
+  });
+
+  it('a list that cannot be read, and a result that cannot be saved', async () => {
+    const closed = join(dir, 'closed');
+    mkdirSync(closed, { mode: 0o500 });
+    writeFileSync(join(dir, 'khách hàng-ket-qua.xlsx'), 'something else');
+    writeFileSync(join(dir, 'broken.xlsx'), Buffer.from('PK\u0003\u0004 no workbook'));
+    const screen = await journey(['1', join(dir, 'gone.xlsx'), join(dir, 'broken.xlsx'), dir, CUSTOMERS, '6', join(closed, 'x.xlsx'), customers, join(dir, 'new', 'x'), '', '6', 'x', '1', '0', '0']);
+    expectVietnamese(screen, 'fileNotFound', 'reportFolderReadOnly', 'reportIsInput', 'reportFolderMissing', 'closeTitleDone');
+  });
+
+  it('a result file of somebody else is asked about', async () => {
+    writeFileSync(join(dir, 'khách hàng-ket-qua.xlsx'), 'something else');
+    expectVietnamese(await journey([...PLAN, '1', '3', 'y', '0', '0']), 'placeForeign', 'placeReplaceAsk', 'closeTitleDone');
+  });
+
+  it('accounts in every state', async () => {
+    const reasons: [App, string, string][] = [
+      ['telegram', 'signed-out', translate('vi', 'telegramErrSession', { account: 'signed-out', code: 'AUTH_KEY_UNREGISTERED' })],
+      ['telegram', 'limited', translate('en', 'telegramErrLimited', { code: 'PEER_FLOOD' })],
+      ['whatsapp', 'blocked', translate('en', 'whatsappErrForbidden')],
+      ['whatsapp', 'taken', translate('vi', 'whatsappErrReplaced', { account: 'taken' })],
+      ['line', 'outdated', translate('en', 'lineErrOutdated', { reason: 'APP_UPGRADE_REQUIRED' })],
+      ['threema', 'no-credit', translate('en', 'threemaErrNoCredits')],
+      ['matrix', 'new-terms', translate('ko', 'matrixErrTerms', { account: 'new-terms' })],
+      ['zalo', 'unknown', 'code 42'],
+    ];
+    const now = Date.now();
+    const store = Store.open(dataDir);
+    const save = (app: App, name: string, state: object): void => {
+      mkdirSync(join(dataDir, 'sessions', app, name), { recursive: true });
+      store.saveAccount({ ...store.getAccount(app, name), day: localDay(now), ...state });
+    };
+    for (const [app, name, disabledReason] of reasons) save(app, name, { disabledReason });
+    save('telegram', 'resting', { cooldownUntil: now + 5 * 60 * 60 * 1000 });
+    save('telegram', 'used-up', { usedToday: 200 });
+    store.saveAccount({ ...store.getAccount('viber', 'no-login'), day: localDay(now), usedToday: 1 });
+    store.close();
+    const screen = await journey(['3', 'b', '0']);
+    expectVietnamese(screen, 'acctStateSignedOut', 'acctStateBlocked', 'acctStateLimited', 'acctStateTaken', 'acctStateOutdated', 'acctStateNoCredit', 'acctStateNewTerms', 'acctWhyUnknown', 'acctRestWhy', 'acctUsedUp', 'acctRoomToday');
+  });
+
+  /** What each app asks for after its name, up to the login itself. */
+  const HASH = '0123456789abcdef0123456789abcdef';
+  const FIRST_STEPS: Record<App, { answers: readonly string[]; shows: MessageKey[] }> = {
+    telegram: { answers: [HASH, '12345', '12345', HASH, '2'], shows: ['telegramIntro', 'telegramApiIdLooksLikeHash', 'telegramApiHashLooksLikeId', 'telegramCredentialsSaved', 'telegramMethodIntro'] },
+    whatsapp: { answers: ['1', '12', '0901234567'], shows: ['whatsappMethodIntro', 'whatsappPhoneInvalid'] },
+    zalo: { answers: [], shows: ['acctNeedPhone'] },
+    viber: { answers: [], shows: ['hintViber'] },
+    line: { answers: [], shows: ['hintLine'] },
+    threema: { answers: [], shows: ['hintThreema'] },
+    matrix: { answers: [], shows: ['hintMatrix'] },
+  };
+  const toLogin = (app: App): string[] => ['3', 'n', String(APPS.indexOf(app) + 1), '', ...FIRST_STEPS[app].answers];
+
+  it.each(APPS)('login of %s: every question, and the end', async (app) => {
+    const login = async (): Promise<void> => {};
+    const given: Visit = { deps: { loadAdapter: async (name) => ({ app: name, login, open: async () => { throw new Error('not opened'); } }) } };
+    expectVietnamese(await journey([...toLogin(app), '0', 'b', '0'], given), 'acctNameHelp', 'acctDoneTitle', ...FIRST_STEPS[app].shows);
+  });
+
+  it.each<[App, MessageKey, object]>([
+    ['telegram', 'telegramErrFlood', { wait: '2 giờ' }],
+    ['whatsapp', 'whatsappErrLoginTimeout', { account: 'wa1' }],
+    ['zalo', 'zaloErrTimeout', { seconds: 60 }],
+    ['line', 'lineErrNoScan', {}],
+    ['threema', 'threemaErrRejected', {}],
+    ['matrix', 'matrixErrCredentials', { server: 'https://matrix.org' }],
+  ])('login of %s that fails, tried again', async (app, key, params) => {
+    const said = (translate as (lang: 'vi', key: MessageKey, params: object) => string)('vi', key, params);
+    const login = async (): Promise<void> => { throw new Error(said); };
+    const given: Visit = { deps: { loadAdapter: async (name) => ({ app: name, login, open: async () => { throw new Error('not opened'); } }) } };
+    // The second time only the way in and what it needs are asked.
+    const again = app === 'telegram' ? ['2'] : app === 'whatsapp' ? ['1', '0901234567'] : [];
+    expectVietnamese(await journey([...toLogin(app), '1', ...again, '0', 'b', '0'], given), 'acctFailTitle', 'acctFailNothing', key);
+  });
+
+  it('login of viber without the Android tools', async () => {
+    writeConfig({ viber: { options: { adbPath: join(dir, 'no-adb') } } });
+    expectVietnamese(await journey([...toLogin('viber'), '0', 'b', '0'], { deps: { loadAdapter } }), 'acctFailTitle', 'acctFailNothing');
   });
 });
 

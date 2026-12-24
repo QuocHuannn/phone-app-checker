@@ -6,11 +6,11 @@ This page is general information, **not legal advice**. Rules differ by country 
 
 ## The rules of the road
 
-1. **Consent first.** Only check numbers of people who agreed to be contacted or checked, or where you have another lawful basis that you have assessed yourself. The tool does not and cannot verify consent. Do not check numbers you scraped, bought, guessed or generated.
+1. **Consent first.** Only check numbers of people who agreed to be contacted or checked, or where you have another lawful basis that you have assessed yourself. The tool does not and cannot verify consent. If your list has a column that says who agreed, name it (in the plan of the menu, or with [`--consent-column`](reference.md#consent-column)): then only rows with a clear yes are looked up, and one clear no blocks the number. Without it, everybody in the list is looked up. Do not check numbers you scraped, bought, guessed or generated.
 2. **Purpose limitation.** Use the result for the purpose you collected the number for (for example: finding the channel a customer who asked to be reached prefers). Do not use it to track, profile, harass, stalk, discriminate against, pressure or spam anyone.
-3. **Data minimisation.** Check only what you need. The tool stores each number, its status and a timestamp locally, and nothing else about the person. Run [`purge --older-than <days>`](reference.md#purge) regularly: it deletes old answers, run history, logs and the copies of the database that upgrades leave. Reports and lists are your own files: delete them yourself when you no longer need them (see [data and secrets](reference.md#data-and-secrets)).
+3. **Data minimisation.** Check only what you need. The tool stores each number, its status and a timestamp locally, and nothing else about the person. Clear old results regularly, with `6` in the menu or [`purge --older-than <days>`](reference.md#purge): it deletes old answers, run history, logs and the copies of the database that upgrades leave. Reports and lists are your own files: delete them yourself when you no longer need them (see [data and secrets](reference.md#data-and-secrets)).
 4. **Keep it local and private.** The data folder holds live login sessions of your checking accounts and the numbers you checked. Do not commit, share, sync or upload it. Do not paste phone numbers, session files, `api_hash` values or reports into public issues, chats or logs.
-5. **Honour a request to be erased.** [`erase`](reference.md#erase) removes one person from everything the tool keeps, checks that nothing is left, and names your lists and reports that still contain the number. It cannot reach backups, cloud copies or email, nor what the messaging apps received when the number was looked up: tell the person so. Take the number out of your lists too, or the next check looks it up again.
+5. **Honour a request to be erased.** `6` in the menu, or [`erase`](reference.md#erase), removes one person from everything the tool keeps, checks that nothing is left, and names your lists and reports that still contain the number. It cannot reach backups, cloud copies or email, nor what the messaging apps received when the number was looked up: tell the person so. Take the number out of your lists too, or the next check looks it up again.
 6. **No contact, no side effects.** The tool never sends messages, calls, friend requests or invitations. Do not extend it, or combine it with other tools, to do so for people who did not ask for it.
 
 ## Privacy and data-protection law
@@ -26,6 +26,22 @@ Many countries regulate collecting and checking phone numbers of identifiable pe
 - United States: a growing set of state privacy laws (for example California's CCPA/CPRA) plus federal rules on marketing contact.
 
 Typical obligations include having a lawful basis (often consent), telling people what you do with their data, keeping it secure, limiting retention, honouring access and deletion requests, and rules for transferring data abroad. Marketing-contact rules may apply separately from data-protection rules. If in doubt, ask a qualified lawyer.
+
+### When somebody asks you to stop, or to delete their data
+
+In Vietnam, [Decree 356/2025/NĐ-CP](https://congbaocdn.chinhphu.vn/180507251028987904/2026/1/17/356signed-1768638052103952849513.pdf) (Article 5) sets deadlines that count from the request:
+
+| Request | Answer the person within | Do it within |
+| --- | --- | --- |
+| Delete my data | 2 working days | 20 days; 30 when somebody who processes the data for you, or a third party, has to act too |
+| I withdraw my consent | 2 working days | 15 days; 20 when others have to act too |
+
+Each can be extended once, with reasons. Other countries have other deadlines. What to do with this tool:
+
+1. Run `erase` (`6` in the menu) for the number. It removes the person from everything the tool keeps on this computer and names the lists and results it knows of that still have the number.
+2. Delete the number from those files yourself, or write a clear no in your consent column, so that the next check does not look it up again.
+3. Delete copies elsewhere: backups, cloud storage, email, other computers.
+4. Tell the person what you could not delete: the messaging apps received the number when it was looked up, and the tool cannot take that back.
 
 ## Platform terms of service and account risk
 

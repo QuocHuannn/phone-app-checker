@@ -12,15 +12,15 @@ ids or avatars.
 
 Telegram requires **every program that logs in to a Telegram account** to identify itself with an `api_id` and an `api_hash`. They are free, belong to the person who creates them, and are tied to that person's phone number. A shared pair (one shipped inside this tool) would break Telegram's rules and put every user's accounts at risk of bans, so the tool deliberately does **not** include one: each operator makes their own, once.
 
-The login is therefore three steps, shown up front by the menu:
+The first login in the menu therefore has three steps:
 
 | Step | What happens |
 | --- | --- |
-| 1/3 Get your free Telegram API keys (one-time) | You create the keys on <https://my.telegram.org/apps>. The menu can open the page for you (macOS, only after you answer yes). |
-| 2/3 Save the keys | You paste the `api_id` and `api_hash`; the menu saves them in the config file. |
-| 3/3 Scan the QR code (or enter phone + code) | The QR code appears here, right after the keys are saved. |
+| Name the account | Only you see the name. Enter takes the one on offer. |
+| Get the two codes of Telegram, once | You create them on <https://my.telegram.org/apps>; the menu can open the page for you, only after you answer yes. You paste `api_id` and `api_hash`, and the menu saves them in the config file. |
+| Log in to Telegram | With a QR code, or with your phone number and a login code. |
 
-If the keys are already saved the menu says `API keys found` and goes straight to step 3/3.
+When the codes are saved already, the menu skips that step.
 
 ## 1. Get API credentials
 
@@ -43,7 +43,7 @@ Config options win over environment variables. `api_hash` is a secret: do not co
 
 ## 2. Log in
 
-Easiest: run `phone-app-checker`, choose **2 (log in) → Telegram**. If `api_id` / `api_hash` are missing the menu shows the three steps and the reason, prints the address, tells you what to type in the form, offers to open the page (only on a terminal, only that one address, only after you answer yes), asks for the `api_id` (digits only) and the `api_hash` (32 hex characters, **shown only as mask characters while you type and never printed back**), validates them with a friendly message for the usual mistakes (hash typed as id and the reverse, wrong length), and saves them in the config file (atomic write, mode 600, every other setting kept). Type `b` (or press Enter) at any of those questions to go back. Then it asks how to log in. Or directly:
+Easiest: run `phone-app-checker`, press `3` (with accounts already there, then `n`) and choose Telegram. If `api_id` / `api_hash` are missing the menu says why they are needed, prints the address, tells you what to type in the form, offers to open the page (only on a terminal, only that one address, only after you answer yes), asks for the `api_id` (digits only) and the `api_hash` (32 hex characters, **shown only as mask characters while you type and never printed back**), validates them with a friendly message for the usual mistakes (hash typed as id and the reverse, wrong length), and saves them in the config file (atomic write, mode 600, every other setting kept). Type `b` (or press Enter) at any of those questions to go back. Then it asks how to log in. Or directly:
 
 ```sh
 npm run cli -- login telegram --account tg1 --method qr   # QR code
@@ -70,7 +70,7 @@ After a successful login the screen says which account was linked (display name 
 | nothing for 30 seconds | Telegram did not answer; check the internet connection (some networks block Telegram). The time you take to type or scan does not count |
 | anything else | `Telegram refused the request (<CODE>)`, with the code, and a pointer here |
 
-To **replace saved keys**, edit `apps.telegram.options.apiId` / `apiHash` in the config file (the menu printed its path when it saved them: `api_id and api_hash saved in <path>`), or remove both values so the menu asks again, then log in again.
+To **replace saved keys**, edit `apps.telegram.options.apiId` / `apiHash` in the config file (*Settings* in the menu shows where it is), or remove both values so the menu asks again, then log in again.
 
 **Phone number + code** (default without `--method`) prompts in the terminal for:
 

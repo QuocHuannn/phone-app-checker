@@ -95,9 +95,6 @@ export const ko = {
   telegramErrSession: ({ account, code }) => `Telegram이 이 로그인을 종료했습니다 (${code}). 다시 로그인하세요: login telegram --account ${account}`,
   telegramErrLimited: ({ code }) => `너무 많은 사람을 조회하여 Telegram이 이 계정을 제한했습니다 (${code}). 며칠 동안 쉬게 하거나 다른 계정을 사용하세요`,
   telegramErrThrottled: ({ reason }) => `Telegram이 현재 이 계정의 조회를 제한하고 있습니다 (${reason}).`,
-  telegramContactsRetry: ({ count, numbers, reason }) => `임시 연락처 ${count}개를 삭제하지 못했습니다 (${numbers}): ${reason}. 다시 시도합니다.`,
-  telegramContactsLeft: ({ count, numbers, reason }) =>
-    `임시 연락처 ${count}개를 삭제하지 못했습니다 (${numbers}): ${reason}. 이 계정의 Telegram을 열고 이름이 "chk"와 숫자로 된 연락처를 삭제하세요.`,
   whatsappErrLoggedOut: ({ account }) =>
     `WhatsApp이 이 연결된 기기를 로그아웃시켰습니다. 휴대폰에서 기기가 제거되었거나 계정이 차단되었습니다. 휴대폰의 WhatsApp을 확인한 다음 다시 로그인하세요: login whatsapp --account ${account}`,
   whatsappErrForbidden: 'WhatsApp이 연결을 거부했습니다 (403): 계정이 차단되었거나 제한되었습니다. 다시 사용하기 전에 휴대폰의 WhatsApp을 확인하세요',

@@ -73,6 +73,12 @@ const TYPICAL_MS: Record<App, { open: number; batch: number }> = {
   matrix: { open: 2 * SECOND, batch: 2 * SECOND },
 };
 
+/**
+ * The pause an adapter keeps between two numbers of one batch. A batch cannot be faster than that, whatever the
+ * account's average says: up to 0.3.0 Telegram answered a whole batch with one request.
+ */
+const SPACING_MS: Partial<Record<App, number>> = { telegram: 3 * SECOND };
+
 interface Lane {
   usedToday: number;
   /** When `usedToday` starts over. */
@@ -110,6 +116,7 @@ function simulate(work: AppWork, now: number, stopWhenBlocked: boolean): Simulat
   const { app, pacing } = work;
   const { batchSize, dailyCap } = pacing;
   const typical = TYPICAL_MS[app];
+  const takes = (lane: Lane, count: number): number => Math.max(lane.batchMs, (count - 1) * (SPACING_MS[app] ?? 0));
   const pause = pacing.minIntervalMs + pacing.jitterMs / 2;
   const parallel = maxParallelBatches(app, pacing);
   const midnight = nextLocalMidnight(now);
@@ -140,7 +147,7 @@ function simulate(work: AppWork, now: number, stopWhenBlocked: boolean): Simulat
     };
     if (running !== undefined) {
       if (running.startedAt === undefined) lane.usedToday += running.count;
-      lane.returnsAt = Math.max(now, (running.startedAt ?? now + typical.open) + lane.batchMs);
+      lane.returnsAt = Math.max(now, (running.startedAt ?? now + typical.open) + takes(lane, running.count));
       lane.sessionOpen = true;
       out += 1;
       today += running.count;
@@ -187,7 +194,7 @@ function simulate(work: AppWork, now: number, stopWhenBlocked: boolean): Simulat
       if (together > 0) together -= count;
       else alone -= 1;
       ready.usedToday += count;
-      ready.returnsAt = t + (ready.sessionOpen ? 0 : typical.open) + ready.batchMs;
+      ready.returnsAt = t + (ready.sessionOpen ? 0 : typical.open) + takes(ready, count);
       ready.sessionOpen = true;
       out += 1;
       asked += count;

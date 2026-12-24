@@ -72,7 +72,9 @@ async function simulate(
       await clock.sleep(scenario.openMs ?? 2 * SECOND);
       return {
         async check(batch) {
-          await clock.sleep(scenario.latencyMs ?? 1500);
+          // Telegram is asked for one number at a time, 3 seconds apart.
+          const spacing = scenario.app === 'telegram' ? (batch.length - 1) * 3 * SECOND : 0;
+          await clock.sleep(spacing + (scenario.latencyMs ?? 1500));
           return new Map(batch.map((n) => [n.e164, 'yes' as const]));
         },
         async close() {},
@@ -116,6 +118,10 @@ describe('the finish time against the real scheduler', () => {
     ['telegram, 1000 numbers on two accounts', { app: 'telegram', count: 1000, accounts: 2 }],
     ['telegram, 200 numbers, the account rests for 6 hours', { app: 'telegram', count: 200, first: { cooldownUntil: NINE + 6 * HOUR } }],
     ['telegram, two accounts and one of them rests for 3 hours', { app: 'telegram', count: 300, accounts: 2, first: { cooldownUntil: NINE + 3 * HOUR } }],
+    [
+      'telegram, 116 numbers on an account whose average is from the time of one request per batch',
+      { app: 'telegram', count: 116, first: { avgBatchMs: SECOND, batchesDone: 100 } },
+    ],
     ['telegram, most of the cap is used', { app: 'telegram', count: 150, first: { usedToday: 170 } }],
     ['whatsapp, 1000 numbers', { app: 'whatsapp', count: 1000 }],
     ['whatsapp, 60 numbers of which 40 failed before', { app: 'whatsapp', count: 60, failed: 40 }],

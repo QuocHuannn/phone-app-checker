@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_APPS, type Config } from '../src/config.ts';
 import { runChecks, type AppRunSummary } from '../src/scheduler.ts';
 import { Store } from '../src/store.ts';
-import { APPS, RateLimited, type Adapter, type App, type CheckStatus, type PacingSettings, type PhoneNumber, type Session } from '../src/types.ts';
+import { AccountBanned, APPS, LookupFailed, RateLimited, type Adapter, type App, type CheckStatus, type PacingSettings, type PhoneNumber, type Session } from '../src/types.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOON = new Date(2026, 9, 8, 12, 0, 0).getTime();
@@ -108,6 +108,93 @@ describe('adapters that misbehave', () => {
     expect(r.logs.join('\n')).toContain('error (1/3)');
     // The numbers are suspects for the next run.
     expect(r.store.failedChecks('telegram').size).toBe(2);
+  });
+
+  describe('a batch that ends part-way: one answer, one failure, two numbers not asked', () => {
+    const [first, second, third, fourth] = numbers(4).map((n) => n.e164) as [string, string, string, string];
+    const partial = () => new Map<string, CheckStatus>([[first, 'yes']]);
+    const stopped = <T extends LookupFailed | RateLimited | AccountBanned>(error: T): T => {
+      error.unasked = [third, fourth];
+      return error;
+    };
+
+    it.each([
+      ['an ordinary error', () => stopped(new LookupFailed('no answer', partial())), [second]],
+      ['a throttle', () => stopped(new RateLimited('slow down', 60_000, partial())), []],
+      ['a banned account', () => stopped(new AccountBanned('limited', partial())), []],
+    ])('%s keeps the answer and leaves the others as never tried', async (_name, failure, failed) => {
+      const r = rig();
+      const [summary] = await r.run({ numbers: numbers(4), config: config({ batchSize: 4 }), session: () => ({ check: () => Promise.reject(failure()) }) });
+      expect(summary).toMatchObject({ answered: 1, attempted: 2, remaining: 3 });
+      expect(r.store.getResult(first, 'telegram')?.status).toBe('yes');
+      expect([...r.store.failedChecks('telegram').keys()]).toEqual(failed);
+      // The next run starts with the numbers nobody asked about; the one that got no answer comes last.
+      const batches: string[][] = [];
+      const next = rig(r.store);
+      r.store.saveAccount({ ...r.store.getAccount('telegram', 'a'), cooldownUntil: 0, nextAllowedAt: 0, disabledReason: null });
+      next.clock.t = NOON + 60_000;
+      await next.run({
+        numbers: numbers(4),
+        config: config({ batchSize: 4 }),
+        session: () => ({
+          check: async (batch) => {
+            batches.push(batch.map((n) => n.e164));
+            return new Map(batch.map((n) => [n.e164, 'yes' as const]));
+          },
+        }),
+      });
+      expect(batches.flat()).toEqual([third, fourth, second]);
+    });
+
+    it('every number gets its turn, however often others stop the batch', async () => {
+      const r = rig();
+      const [stuck, alsoStuck] = [first, second];
+      const asked = new Set<string>();
+      for (let day = 0; day < 6; day += 1) {
+        const next = rig(r.store);
+        r.store.saveAccount({ ...r.store.getAccount('telegram', 'a'), cooldownUntil: 0, nextAllowedAt: 0 });
+        next.clock.t = NOON + day * 24 * 60 * 60_000;
+        await next.run({
+          numbers: numbers(4),
+          config: config({ batchSize: 4 }),
+          session: () => ({
+            check: async (batch) => {
+              const answers = new Map<string, CheckStatus>();
+              for (const [index, { e164 }] of batch.entries()) {
+                asked.add(e164);
+                if (e164 === stuck || e164 === alsoStuck) {
+                  const error = new RateLimited('slow down', 60_000, answers);
+                  error.unasked = batch.slice(index + 1).map((n) => n.e164);
+                  throw error;
+                }
+                answers.set(e164, 'yes');
+              }
+              return answers;
+            },
+          }),
+        });
+      }
+      expect([...asked].sort()).toEqual([first, second, third, fourth].sort());
+    });
+
+    it('does not ask the answered number again in the same run, and finishes the rest', async () => {
+      const r = rig();
+      const batches: string[][] = [];
+      const [summary] = await r.run({
+        numbers: numbers(4),
+        config: config({ batchSize: 4 }),
+        wait: true,
+        session: () => ({
+          check: async (batch) => {
+            batches.push(batch.map((n) => n.e164));
+            if (batches.length === 1) throw stopped(new LookupFailed('no answer', partial()));
+            return new Map(batch.map((n) => [n.e164, 'yes' as const]));
+          },
+        }),
+      });
+      expect(batches).toEqual([[first, second, third, fourth], [third, fourth], [second]]);
+      expect(summary).toMatchObject({ answered: 4, attempted: 4, remaining: 0 });
+    });
   });
 
   it('a session that cannot be opened is an account problem, not a verdict on the numbers', async () => {

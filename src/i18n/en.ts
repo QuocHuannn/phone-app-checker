@@ -127,10 +127,6 @@ export const en = {
   telegramErrLimited: ({ code }: { code: string }) =>
     `Telegram has limited this account for looking up too many people (${code}). Let it rest for some days, or use another account`,
   telegramErrThrottled: ({ reason }: { reason: string }) => `Telegram is limiting lookups on this account for now (${reason}).`,
-  telegramContactsRetry: ({ count, numbers, reason }: { count: number; numbers: string; reason: string }) =>
-    `could not delete ${count} imported contact(s) (${numbers}): ${reason}. This will be tried again.`,
-  telegramContactsLeft: ({ count, numbers, reason }: { count: number; numbers: string; reason: string }) =>
-    `could not delete ${count} imported contact(s) (${numbers}): ${reason}. Open Telegram on this account and delete the contacts named "chk" plus a number.`,
   whatsappErrLoggedOut: ({ account }: { account: string }) =>
     `WhatsApp logged this linked device out: it was removed on the phone, or the account is banned. Check WhatsApp on the phone, then log in again: login whatsapp --account ${account}`,
   whatsappErrForbidden: 'WhatsApp refused the connection (403): the account is banned or restricted. Check WhatsApp on the phone before using it again',

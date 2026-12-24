@@ -13,7 +13,7 @@ flowchart LR
 
     subgraph A["src/adapters (one per app)"]
         direction TB
-        TG["telegram.ts<br/>mtcute, contacts.importContacts"]
+        TG["telegram.ts<br/>mtcute, contacts.resolvePhone"]
         WA["whatsapp.ts<br/>Baileys, onWhatsApp"]
         ZA["zalo.ts<br/>zca-js, findUser (+84 only)"]
         LN["line.ts<br/>linejs, findContactByPhoneV3"]
@@ -57,7 +57,7 @@ flowchart LR
 
 | App | Mechanism | Sends anything to the person? |
 | --- | --- | --- |
-| Telegram | Logs in as a user account (MTProto, via mtcute) and imports the numbers as temporary contacts (`contacts.importContacts`); only the mapping `number -> exists` is used. Imported contacts are removed after each batch. The session database stores credentials only, not profiles. | No |
+| Telegram | Logs in as a user account (MTProto, via mtcute) and looks up one number at a time (`contacts.resolvePhone`), at least 3 seconds apart; only the mapping `number -> exists` is used. The account's contacts are not touched. The session database stores credentials only, not profiles. | No |
 | WhatsApp | Linked device of a dedicated account (Baileys); asks WhatsApp's contact-discovery service (`onWhatsApp`) which numbers are registered. | No |
 | Zalo | Logged-in session (zca-js); `findUser` by phone number. Error 216 is treated as `not_found` (no account **or** hidden from phone search). Vietnamese numbers only. | No |
 | LINE | Logged-in secondary device (linejs); read-only `findContactByPhoneV3`. Meaningful only where LINE enables phone search. | No |

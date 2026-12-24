@@ -96,9 +96,6 @@ export const id = {
   telegramErrSession: ({ account, code }) => `Telegram mengakhiri login ini (${code}). Login lagi: login telegram --account ${account}`,
   telegramErrLimited: ({ code }) => `Telegram membatasi akun ini karena mencari terlalu banyak orang (${code}). Istirahatkan akun beberapa hari, atau pakai akun lain`,
   telegramErrThrottled: ({ reason }) => `Telegram sedang membatasi pencarian pada akun ini (${reason}).`,
-  telegramContactsRetry: ({ count, numbers, reason }) => `tidak dapat menghapus ${count} kontak sementara (${numbers}): ${reason}. Akan dicoba lagi.`,
-  telegramContactsLeft: ({ count, numbers, reason }) =>
-    `tidak dapat menghapus ${count} kontak sementara (${numbers}): ${reason}. Buka Telegram akun ini dan hapus kontak bernama "chk" yang diikuti angka.`,
   whatsappErrLoggedOut: ({ account }) =>
     `WhatsApp mengeluarkan perangkat tertaut ini: perangkat dihapus di ponsel, atau akun diblokir. Periksa WhatsApp di ponsel, lalu login lagi: login whatsapp --account ${account}`,
   whatsappErrForbidden: 'WhatsApp menolak koneksi (403): akun diblokir atau dibatasi. Periksa WhatsApp di ponsel sebelum memakainya lagi',

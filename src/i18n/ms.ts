@@ -96,9 +96,6 @@ export const ms = {
   telegramErrSession: ({ account, code }) => `Telegram menamatkan log masuk ini (${code}). Log masuk semula: login telegram --account ${account}`,
   telegramErrLimited: ({ code }) => `Telegram mengehadkan akaun ini kerana mencari terlalu ramai orang (${code}). Rehatkan akaun beberapa hari, atau gunakan akaun lain`,
   telegramErrThrottled: ({ reason }) => `Telegram sedang mengehadkan carian pada akaun ini (${reason}).`,
-  telegramContactsRetry: ({ count, numbers, reason }) => `tidak dapat memadam ${count} kenalan sementara (${numbers}): ${reason}. Ini akan dicuba lagi.`,
-  telegramContactsLeft: ({ count, numbers, reason }) =>
-    `tidak dapat memadam ${count} kenalan sementara (${numbers}): ${reason}. Buka Telegram akaun ini dan padam kenalan bernama "chk" yang diikuti nombor.`,
   whatsappErrLoggedOut: ({ account }) =>
     `WhatsApp telah melog keluar peranti dipautkan ini: peranti dibuang pada telefon, atau akaun disekat. Semak WhatsApp pada telefon, kemudian log masuk semula: login whatsapp --account ${account}`,
   whatsappErrForbidden: 'WhatsApp menolak sambungan (403): akaun disekat atau dihadkan. Semak WhatsApp pada telefon sebelum menggunakannya semula',

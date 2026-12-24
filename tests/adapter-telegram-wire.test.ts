@@ -53,9 +53,9 @@ const crypto = new NodeCryptoProvider();
 /** The key in the fixtures: made for this test, no account has it. */
 const AUTH_KEY = Uint8Array.from({ length: 256 }, (_, i) => (i * 7) % 256);
 /** TL constructor numbers, as they appear on the wire. */
-const METHODS = { importContacts: 0x2c800be5, deleteByPhones: 0x1013fd9e };
+const METHODS = { resolvePhone: 0x8af94344, importContacts: 0x2c800be5, deleteByPhones: 0x1013fd9e };
 
-/** The lookups and clean-ups that left, in order. A packet that AUTH_KEY does not open makes this throw or miss them. */
+/** The lookups that left, and anything that would change the contact list, in order. A packet that AUTH_KEY does not open makes this throw or miss them. */
 function sent(): string[] {
   return wire.packets.flatMap((packet) => {
     const plain = Buffer.from(createAesIgeForMessage(crypto, AUTH_KEY, packet.subarray(8, 24), true).decrypt(packet.subarray(24)));
@@ -119,7 +119,7 @@ describe('a Telegram session written by an earlier version', () => {
     useOldSession(state);
     const session = await telegramAdapter.open(ctx());
     const check = session.check([A]).catch(() => undefined);
-    await vi.waitFor(() => expect(sent()).toEqual(['importContacts']));
+    await vi.waitFor(() => expect(sent()).toEqual(['resolvePhone']));
     expect(wire.lines[0]?.address).toBe('149.154.167.41');
     expect(logs.join('\n')).toContain('removed 1 cached peer profile');
 
@@ -142,16 +142,15 @@ describe('a Telegram session written by an earlier version', () => {
 describe('a Telegram lookup is sent once', () => {
   beforeEach(() => useOldSession('closed'));
 
-  it('when the connection breaks before the answer: after reconnecting only the clean-up goes out', async () => {
+  it('when the connection breaks before the answer: nothing goes out again', async () => {
     const session = await telegramAdapter.open(ctx());
     const check = session.check([A]).catch((e: unknown) => e);
-    await vi.waitFor(() => expect(sent()).toEqual(['importContacts']));
+    await vi.waitFor(() => expect(sent()).toEqual(['resolvePhone']));
     wire.lines[0]?.drop();
-    await vi.waitFor(() => expect(sent()).toContain('deleteByPhones'));
-    expect(wire.lines).toHaveLength(2);
-    expect(sent()).toEqual(['importContacts', 'deleteByPhones']);
-    await wire.clients[0]?.destroy();
     expect((await check as Error).message).toContain('The connection to Telegram dropped during a lookup');
+    // mtcute connects again by itself, and that is when it would send what is unanswered.
+    await vi.waitFor(() => expect(wire.lines).toHaveLength(2));
+    expect(sent()).toEqual(['resolvePhone']);
   });
 
   it('when Telegram has a server error: the error is reported instead of asking every second', async () => {
@@ -164,7 +163,7 @@ describe('a Telegram lookup is sent once', () => {
       return { _: 'mt_rpc_error', errorCode: 500, errorMessage: 'RPC_CALL_FAIL' };
     };
     await expect(session.check([A])).rejects.toThrow('RPC_CALL_FAIL');
-    expect(calls).toEqual(['contacts.importContacts', 'contacts.deleteByPhones']);
+    expect(calls).toEqual(['contacts.resolvePhone']);
   });
 });
 

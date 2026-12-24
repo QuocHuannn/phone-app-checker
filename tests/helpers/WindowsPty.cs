@@ -28,6 +28,8 @@ public static class WindowsPty {
   [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
   [DllImport("kernel32.dll")] static extern bool GetExitCodeProcess(IntPtr process, out int code);
 
+  [DllImport("kernel32.dll")] static extern bool SetConsoleCtrlHandler(IntPtr handler, bool add);
+
   static void Check(bool done, string step) { if (!done) throw new Exception(step + " failed: " + Marshal.GetLastWin32Error()); }
 
   static void Copy(Stream from, Stream to) {
@@ -58,6 +60,8 @@ public static class WindowsPty {
     startup.Attributes = Marshal.AllocHGlobal(size);
     Check(InitializeProcThreadAttributeList(startup.Attributes, 1, 0, ref size), "InitializeProcThreadAttributeList");
     Check(UpdateProcThreadAttribute(startup.Attributes, 0, (IntPtr)0x20016, console, (IntPtr)IntPtr.Size, IntPtr.Zero, IntPtr.Zero), "UpdateProcThreadAttribute");
+    // Whoever started this may ignore Ctrl+C, as a test runner often does, and that is handed on. A window of a person does not.
+    SetConsoleCtrlHandler(IntPtr.Zero, false);
     ProcessInfo info;
     Check(CreateProcess(null, new StringBuilder(command), IntPtr.Zero, IntPtr.Zero, false, 0x80000, IntPtr.Zero, directory, ref startup, out info), "CreateProcess");
     inputRead.Close();

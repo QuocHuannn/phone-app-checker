@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -48,6 +48,11 @@ export const windowsPty: PtyDriver = {
       },
       exited: promise,
       kill: () => child.stdin.end(),
+      destroy: () => {
+        // Ending the bridge alone leaves what runs in its console.
+        spawnSync(windowsProgram('System32', 'taskkill.exe'), ['/T', '/F', '/PID', String(child.pid)], { windowsHide: true, timeout: 20_000 });
+        child.kill();
+      },
     };
   },
 };

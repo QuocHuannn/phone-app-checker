@@ -23,6 +23,8 @@ export interface PtyProcess {
   /** Its exit code. */
   exited: Promise<number>;
   kill: () => void;
+  /** End the program and all that it started, whether they answer or not. */
+  destroy: () => void;
 }
 
 /** How a system gives a program a terminal. Windows needs another one than the one below. */
@@ -85,6 +87,7 @@ export const pythonPty: PtyDriver = {
       exited: promise,
       // Closing the terminal ends the program in it, as closing a window does.
       kill: () => child.stdin.end(),
+      destroy: () => void child.kill('SIGKILL'),
     };
   },
 };
@@ -112,6 +115,8 @@ export const HOME = '╭─ Phone App Checker';
 const PATIENCE_MS = 30_000;
 /** A frame can arrive in pieces, with nothing in between: after this long without a new one it is all there. */
 const QUIET_MS = 20;
+/** Windows gives a program five seconds when its window is closed. */
+const CLOSING_MS = 10_000;
 
 export interface Terminal {
   /** The rows of the window as they are now. */
@@ -122,7 +127,12 @@ export interface Terminal {
   /** A key, or a letter, whatever is on the screen. */
   press: (key: KeyName | 'b' | 'o' | '0') => void;
   exited: Promise<number>;
+  /** Close the window. */
   close: () => void;
+  /** Close the window and wait for the end; what does not end by itself is ended. */
+  end: () => Promise<void>;
+  /** End everything in the window at once. */
+  destroy: () => void;
 }
 
 /** Folds blanks and drops the bar at the left of a frame, so that a wrapped sentence is found. */
@@ -166,14 +176,14 @@ export function openTerminal(command: PtyCommand, driver: PtyDriver = systemPty)
     const wanted = fold(text);
     const deadline = Date.now() + PATIENCE_MS;
     for (;;) {
-      if (isAnswer(wanted) && fold(grid.snapshot()).includes(wanted)) {
+      const left = deadline - Date.now();
+      if (left > 0 && isAnswer(wanted) && fold(grid.snapshot()).includes(wanted)) {
         // The rest of this frame, seen after the next key, would pass for the answer to it.
         const length = raw.length;
         await new Promise((resolve) => setTimeout(resolve, QUIET_MS));
         if (raw.length === length) return;
         continue;
       }
-      const left = deadline - Date.now();
       if (ended || left <= 0) throw new Error(`${ended ? 'the program ended' : 'nothing more came'} before "${text}" was on the screen:\n${grid.snapshot()}`);
       const timer = Promise.withResolvers<void>();
       const alarm = setTimeout(timer.resolve, left);
@@ -198,6 +208,12 @@ export function openTerminal(command: PtyCommand, driver: PtyDriver = systemPty)
     press: (key) => pty.write(key in KEYS ? KEYS[key as KeyName] : key),
     exited: pty.exited,
     close: pty.kill,
+    end: async () => {
+      pty.kill();
+      const timer = setTimeout(pty.destroy, CLOSING_MS);
+      await pty.exited.finally(() => clearTimeout(timer));
+    },
+    destroy: pty.destroy,
   };
 }
 

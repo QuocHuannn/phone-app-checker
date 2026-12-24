@@ -263,7 +263,8 @@ function describeError(error: unknown): string {
 /**
  * Numbers that still need a check for one app: in scope and without a fresh yes/not_found. Least recently tried
  * first: never-tried numbers in input order, then the others by their last attempt, answered or not. In input order,
- * numbers that stay `unknown`, go stale or are always throttled would use up every day's cap before the rest of a long list is reached.
+ * numbers that stay `unknown`, go stale, are always throttled or always rejected would use up every day's cap
+ * before the rest of a long list is reached.
  */
 export function selectPending(
   options: Pick<SchedulerOptions, 'store' | 'numbers' | 'maxAgeMs' | 'inScope'> & { stored?: Map<string, StoredResult> },
@@ -273,6 +274,7 @@ export function selectPending(
   const inScope = options.inScope ?? ((a: App, n: PhoneNumber) => APP_SCOPE[a](n));
   const stored = options.stored ?? options.store.allResults(app);
   const unanswered = options.store.unansweredSince(app);
+  const failures = options.store.failedChecks(app);
   const pending: PhoneNumber[] = [];
   const tried: { number: PhoneNumber; at: number }[] = [];
   for (const number of options.numbers) {
@@ -282,7 +284,9 @@ export function selectPending(
     if (at === undefined) pending.push(number);
     else tried.push({ number, at });
   }
-  tried.sort((a, b) => a.at - b.at);
+  // Numbers of one batch share their time: those that failed least often come first among them.
+  const failed = ({ number }: { number: PhoneNumber }): number => failures.get(number.e164) ?? 0;
+  tried.sort((a, b) => a.at - b.at || failed(a) - failed(b));
   for (const { number } of tried) pending.push(number);
   return pending;
 }
@@ -399,21 +403,31 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
 
   // Batches that failed with an unexpected error, or were throttled, wait here (behind all fresh numbers) for a retry.
   const retries: RetryBatch[] = [];
-  // Numbers whose batch failed in an earlier run and were never answered since go last and alone:
-  // a number the platform keeps rejecting would otherwise sit at the head of every run, fail the
-  // first batches before anything succeeds, and get the account dropped before the rest is reached.
-  // Checked one by one, the healthy neighbours of such a number are answered and only it stays
-  // unknown; one more failure in a run that works parks it at once.
+  // Numbers whose batch failed in an earlier run and were never answered since ("suspects") are sent one by one:
+  // the healthy neighbours of a number the platform keeps rejecting are answered and only it stays unknown; one
+  // more failure in a run that works parks it at once. They take their turn by last attempt like every other
+  // number, behind the never-tried ones, so neither they nor the numbers around them wait for ever. Everything
+  // before the first suspect is `pending`; from there on the order is kept in entries of the retry queue.
   const failedBefore = store.failedChecks(app);
-  const pending = failedBefore.size === 0 ? needed : needed.filter((n) => !failedBefore.has(n.e164));
-  if (failedBefore.size > 0) {
-    // Least-failed first (stable, so least recently tried within a count): numbers that only shared a
-    // batch with a bad one are answered before the ones that keep failing.
-    const suspects = needed
-      .filter((n) => failedBefore.has(n.e164))
-      .sort((a, b) => (failedBefore.get(a.e164) ?? 0) - (failedBefore.get(b.e164) ?? 0));
-    for (const n of suspects) retries.push({ numbers: [n], failures: MAX_BATCH_FAILURES - 1, cooldowns: [] });
-    detail(tr('schFailedBefore', { count: retries.length }));
+  const firstSuspect = needed.findIndex((n) => failedBefore.has(n.e164));
+  const pending = firstSuspect < 0 ? needed : needed.slice(0, firstSuspect);
+  if (firstSuspect >= 0) {
+    let group: PhoneNumber[] = [];
+    let suspects = 0;
+    for (const n of needed.slice(firstSuspect)) {
+      if (failedBefore.has(n.e164)) {
+        suspects += 1;
+        retries.push({ numbers: [n], failures: MAX_BATCH_FAILURES - 1, cooldowns: [] });
+        continue;
+      }
+      // Full batches of the others: each one stands where its oldest number does.
+      if (group.length === 0 || group.length >= pacing.batchSize) {
+        group = [];
+        retries.push({ numbers: group, failures: 0, cooldowns: [] });
+      }
+      group.push(n);
+    }
+    detail(tr('schFailedBefore', { count: suspects }));
   }
   let successes = 0;
   let quarantined = 0;

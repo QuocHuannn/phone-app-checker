@@ -577,6 +577,45 @@ describe('a long list, run once a day up to the daily cap', () => {
     expect(r.store.unansweredSince('telegram').has(numbers(20)[19]!.e164)).toBe(false);
   });
 
+  it.each([
+    ['numbers that failed once in an outage', [1, 1]],
+    ['numbers that failed more often', [2, 3]],
+  ])('a number that is always throttled does not hold up %s', async (_name, failures) => {
+    const throttled = numbers(3)[2]!.e164;
+    const r = rig({
+      pacing: { batchSize: 1 },
+      check: (batch) => (batch[0]!.e164 === throttled ? Promise.reject(new RateLimited('slow down', HOUR)) : yes(batch)),
+    });
+    r.store.saveResults('telegram', yes(numbers(2)), NOON);
+    r.store.recordSent('telegram', [throttled], NOON - 3 * DAY);
+    r.store.recordFailedChecks('telegram', [throttled], NOON - 3 * DAY);
+    for (const [i, count] of failures.entries()) {
+      for (let n = 0; n < count; n += 1) r.store.recordFailedChecks('telegram', [numbers(5)[3 + i]!.e164], NOON - 2 * DAY);
+    }
+    for (let day = 0; day < 3; day += 1) {
+      await r.run(5, { wait: false });
+      r.clock.advance(DAY);
+    }
+    // One throttle ends a run without waiting, so the first day goes to the number tried longest ago.
+    expect(r.lookups.slice(0, 3).flatMap((lookup) => lookup.e164s)).toEqual([2, 3, 4].map((i) => numbers(5)[i]!.e164));
+    expect(r.store.allResults('telegram').size).toBe(4);
+  });
+
+  it('a number the platform rejects is still sent alone, so its neighbours get their answers', async () => {
+    const bad = numbers(1)[0]!.e164;
+    const r = rig({
+      pacing: { batchSize: 4 },
+      check: (batch) => (batch.some((n) => n.e164 === bad) ? Promise.reject(new Error('response not understood')) : yes(batch)),
+    });
+    for (let day = 0; day < 4; day += 1) {
+      await r.run(8, { wait: false });
+      r.clock.advance(DAY);
+    }
+    expect(r.store.allResults('telegram').size).toBe(7);
+    // Its first batch had neighbours; from then on it never has any again.
+    expect(r.lookups.filter((lookup) => lookup.e164s.includes(bad)).slice(1).every((lookup) => lookup.e164s.length === 1)).toBe(true);
+  });
+
   it('one run that waits gets to every other number too, those that failed before included', async () => {
     const first = numbers(1)[0]!.e164;
     const stop = new AbortController();

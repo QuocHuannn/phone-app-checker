@@ -17,16 +17,25 @@ if (step === 'write') {
   // In a process of its own, so that writing does not count.
   const written = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', fileURLToPath(import.meta.url), folder, 'write'], { stdio: 'inherit' });
   if (written.status !== 0) process.exit(1);
+  // Counted right after a garbage collection, so the numbers are what is really held and the same in every run.
   const used = () => {
     globalThis.gc?.();
-    const { heapUsed, external } = process.memoryUsage();
-    return (heapUsed + external) / 1e6;
+    return process.memoryUsage();
+  };
+  // The heap limit does not cover buffers and long texts. Most of them are alive when the library turns the sheet into text.
+  let buffers = 0;
+  const { decode } = TextDecoder.prototype;
+  TextDecoder.prototype.decode = function (...args) {
+    const text = decode.apply(this, args);
+    if (text.length > 1e6) buffers = Math.max(buffers, used().external / 1e6);
+    return text;
   };
   const before = used();
   const input = await readPhoneFile(path, { defaultRegion: 'VN', table: true });
   // Memory of buffers and long texts is only given back after a turn of the event loop.
   await new Promise((resolve) => setImmediate(resolve));
-  const kept = used() - before;
+  const after = used();
+  const kept = (after.heapUsed + after.external - before.heapUsed - before.external) / 1e6;
   const same = input.table?.rows.slice(1).every((cells, n) => JSON.stringify(cells) === JSON.stringify(row(n)));
-  console.log(JSON.stringify({ rows: input.rows, same, kept, peak: process.resourceUsage().maxRSS / 1024 }));
+  console.log(JSON.stringify({ rows: input.rows, same, kept, buffers }));
 }

@@ -31,6 +31,8 @@ export interface SheetContent {
   widths: readonly number[];
   /** The titles: this row and those above it stay in view, and the rows from here to the last (`rows`) get filter buttons. */
   table?: { headerRow: number; columns: number; rows: number };
+  /** 1-based columns of the table with phone numbers as text. Excel is told not to offer to turn them into numbers, which would lose the + or the first 0. */
+  phoneColumns?: readonly number[];
 }
 
 const FONTS: Record<FontName, string> = {
@@ -210,7 +212,7 @@ export function writeWorkbook(fd: number, sheets: readonly SheetContent[], sourc
       }
       if (xml !== '') yield `<row r="${number}">${xml}</row>`;
     }
-    yield `</sheetData>${table !== undefined && hasFilter(table) ? `<autoFilter ref="${filterRange(table)}"/>` : ''}</worksheet>`;
+    yield `</sheetData>${table !== undefined && hasFilter(table) ? `<autoFilter ref="${filterRange(table)}"/>${ignoredErrors(table, sheet.phoneColumns)}` : ''}</worksheet>`;
   }
 
   // First, as Office does: some programs tell the kind of file by it.
@@ -270,6 +272,11 @@ type SheetTable = NonNullable<SheetContent['table']>;
 
 /** Titles alone have nothing to filter. */
 const hasFilter = ({ headerRow, rows }: SheetTable): boolean => rows > headerRow;
+
+function ignoredErrors({ headerRow, rows }: SheetTable, columns: readonly number[] = []): string {
+  const ranges = columns.map((column) => `${columnLetters(column)}${headerRow + 1}:${columnLetters(column)}${rows}`);
+  return ranges.length === 0 ? '' : `<ignoredErrors><ignoredError sqref="${ranges.join(' ')}" numberStoredAsText="1"/></ignoredErrors>`;
+}
 
 function filterRange({ headerRow, columns, rows }: SheetTable, fixed: '' | '$' = ''): string {
   return `${fixed}A${fixed}${headerRow}:${fixed}${columnLetters(columns)}${fixed}${rows}`;

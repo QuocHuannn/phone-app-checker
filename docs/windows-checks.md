@@ -8,8 +8,8 @@ This section is the only place that says what has run on Windows. Every other pa
 
 | What | State on 2026-12-25, commit `ab7c51b` |
 | --- | --- |
-| The program from source: unit tests, smoke tests, the menu in a console | Ran green on GitHub's `windows-2025` runner ([run](https://github.com/QuocHuannn/phone-app-checker/actions/runs/51639261133)) |
-| The zip, its launchers, installing and uninstalling, checks W1-W20 | All 20 passed on the same kind of runner ([run](https://github.com/QuocHuannn/phone-app-checker/actions/runs/51639261101)). The apps were played by a stand-in: no real lookup or login. |
+| The program from source: unit tests, smoke tests, the menu in a console | Ran green on GitHub's `windows-2025` runner. For later commits see the *CI* run of the pull request. |
+| The zip, its launchers, installing and uninstalling, checks W1-W20 | All 20 passed on the same kind of runner. W17 and W20 test more since then; for later commits see the *Archive* run of the pull request. The apps were played by a stand-in: no real lookup or login. |
 | Staying awake during a check | The runner shows that Windows gets the request and that it ends with the check. Whether a PC stays awake: **not tried** |
 | The notification at the end of a check | Written, **never seen on Windows** |
 | Real Windows 10 and 11 PCs (M-1 to M-13) | **Nothing done** |
@@ -44,10 +44,10 @@ The runner is Windows **Server** without the protections of a normal PC, so a gr
 | W14 | A login without keys fails and leaves nothing |
 | W15 | Installing twice; the shortcut, also on a moved Desktop; the script that replaces it |
 | W16 | Upgrade while the old version is open |
-| W17 | Uninstalling keeps the data; deletes it after a clear yes; files of the user in the program and data folders stay and are named; no junction is followed |
+| W17 | Uninstalling keeps the data; deletes it after a clear yes; files of the user in the program and data folders stay and are named; no junction is followed: not in the data, not in place of the installation, and not in place of `app` or `app\bin` in a version |
 | W18 | Refuses while a command or an installation runs, but not after one that was killed; refuses Documents and OneDrive |
 | W19 | Data of 0.1.0 and 0.2.0 is upgraded |
-| W20 | The menu in a console: drop a file, check, Ctrl+C, no "Terminate batch job" question. The apps are played by a stand-in |
+| W20 | The menu in a console: drop a file, check, Ctrl+C, no "Terminate batch job" question; the same for the commands `check` and `doctor`. The apps are played by a stand-in |
 
 ## Open: only a real PC can show it
 
@@ -76,5 +76,5 @@ Look at these on the same occasion: the picture of the icon, a double-click on i
 - **The mark of the internet is never removed** by the program. The guide asks the user to unblock the zip.
 - **A launcher finds itself in a subroutine** (`call :here`), before it changes the folder. `%~dp0` elsewhere follows the current folder when the name was typed in quotes, and `call` with a path reads `%` and `^` twice. So each launcher sets its variables itself, and nothing goes on without a place for the data.
 - **Only what is provably ours is deleted**, by name and place. An installation folder that is a link, or that holds the extracted zip, is refused.
-- **"Is it running?"** is asked by opening `node.exe` for writing, which Windows refuses while it runs. W16 and W17 have to prove it.
+- **"Is it running?"** is asked by opening `node.exe` for writing, which Windows refuses while it runs. W16 and W17 prove it.
 - **An installation puts each version into its own folder** and switches with one small file, because Windows cannot replace a program that is running.

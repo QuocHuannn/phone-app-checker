@@ -468,7 +468,8 @@ describe('scheduler soak', () => {
     expect(chaotic.runs - chaotic.incompleteRuns, 'runs that ended complete').toBeGreaterThan(0);
     expect(chaotic.report(false)).toBe(clean.report(false));
     expect(chaotic.definitiveCount()).toBe(clean.definitiveCount());
-  }, 120_000);
+    // A guard against a hang only: a shared runner with two cores needs two minutes for 10,000 numbers.
+  }, 400_000);
 
   it('poison numbers: only the poison stays unanswered, nothing is lost, nothing wrong is stored', async () => {
     const s = sim({ seed: 77, total: 4000, kill: true, poisonPerApp: 8, killEvery: 60 });

@@ -7,7 +7,8 @@ import { readReportRows } from '../../src/history.ts';
 import { translator } from '../../src/i18n/index.ts';
 import { displayWidth } from '../../src/ui.ts';
 import { workbookOrigin } from '../../src/xlsx-read.ts';
-import { offlineProgram, openTerminal, pythonPty, type Step, type Terminal } from '../helpers/pty.ts';
+import { homeEnv } from '../helpers/home-env.ts';
+import { offlineProgram, openTerminal, systemPty, type Step, type Terminal } from '../helpers/pty.ts';
 import { writeTestWorkbook } from '../helpers/workbook.ts';
 
 let dir: string;
@@ -29,11 +30,11 @@ afterEach(async () => {
 
 const vi = translator('vi');
 
-describe.skipIf(!pythonPty.available())('the menu in a real terminal, Vietnamese, 80x24', () => {
+describe.skipIf(!systemPty.available())('the menu in a real terminal, Vietnamese, 80x24', () => {
   const start = (): Terminal =>
     (terminal = openTerminal({
       ...offlineProgram('menu-child.ts', ['--lang', 'vi']),
-      env: { HOME: dir, PATH: process.env.PATH ?? '', TERM: 'xterm-256color', PHONE_APP_CHECKER_HOME: join(dir, 'app'), NETWORK_LOG: join(dir, 'network.log') },
+      env: { ...homeEnv(dir), PATH: process.env.PATH ?? '', TERM: 'xterm-256color', PHONE_APP_CHECKER_HOME: join(dir, 'app'), NETWORK_LOG: join(dir, 'network.log') },
       cwd: dir,
       columns: 80,
       rows: 24,

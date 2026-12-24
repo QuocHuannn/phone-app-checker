@@ -20,9 +20,11 @@ import { charWidth } from '../../src/ui.ts';
  * widths come from `charWidth` in `src/ui.ts`: wide glyphs occupy two cells (the second is a
  * continuation cell), combining marks join the cell to their left.
  *
- * Intentionally not handled (nothing in `src/` emits them): `ESC]...` OSC strings and other non-CSI
- * sequences (`ESC c`, `ESC 7`, `ESC O A`, …) have only their introducer bytes skipped — their
- * payload would land as text, but nothing emits one — plus tabs, backspace, insert/delete, and
+ * The pseudo console of Windows draws the screen anew in its own words, so its repertoire is handled too: `ESC[nX`
+ * (erase characters), `ESC[nd` (go to row) and `ESC]...` (the title of the window), which is skipped whole.
+ *
+ * Intentionally not handled (nothing in `src/` emits them): other non-CSI sequences (`ESC c`, `ESC 7`, `ESC O A`, …)
+ * have only their introducer bytes skipped — their payload would land as text, but nothing emits one — plus tabs, backspace, insert/delete, and
  * partial scroll regions. An incomplete escape sequence at the end of a `feed` chunk is buffered
  * for the next call.
  */
@@ -38,6 +40,7 @@ export interface ScreenGrid {
 }
 
 const CSI = /^\u001b\[([0-?]*)([ -/]*)([@-~])/;
+const OSC = /^\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/;
 const BLANK = ' ';
 
 /** A `columns` × `rows` character grid with a cursor; see the module comment for the repertoire. */
@@ -158,6 +161,8 @@ export function screenGrid(options: { columns: number; rows: number }): ScreenGr
       }
       case 'J': eraseScreen(numeric(params, 0)); break;
       case 'K': eraseLine(numeric(params, 0)); break;
+      case 'X': eraseCells(row, Math.min(col, columns - 1), Math.min(col, columns - 1) + n - 1); break;
+      case 'd': row = Math.min(rowCount - 1, n - 1); wrapPending = false; break;
       default:
         // SGR 'm', private '?25l/h' set/reset and anything else: no effect on the grid.
         break;
@@ -183,6 +188,13 @@ export function screenGrid(options: { columns: number; rows: number }): ScreenGr
         if (match !== null) {
           csi(match[1] as string, match[3] as string);
           i += match[0].length;
+        } else if (input.startsWith('\u001b]', i)) {
+          const title = OSC.exec(input.slice(i));
+          if (title === null) {
+            held = input.slice(i);
+            return;
+          }
+          i += title[0].length;
         } else if (input.startsWith('\u001b[', i)) {
           // Incomplete CSI: wait for the rest — unless a byte outside the CSI grammar already
           // aborted it (a stray `ESC[` must not swallow real text forever).

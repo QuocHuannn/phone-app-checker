@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { translator } from '../../src/i18n/index.ts';
 import { displayWidth } from '../../src/ui.ts';
-import { offlineProgram, openTerminal, pythonPty, type Terminal } from '../helpers/pty.ts';
+import { homeEnv } from '../helpers/home-env.ts';
+import { offlineProgram, openTerminal, systemPty, type Terminal } from '../helpers/pty.ts';
 
 let dir: string;
 let terminal: Terminal | undefined;
@@ -24,11 +25,11 @@ afterEach(async () => {
 
 const vi = translator('vi');
 
-describe.skipIf(!pythonPty.available())('one number in a real terminal, Vietnamese', () => {
+describe.skipIf(!systemPty.available())('one number in a real terminal, Vietnamese', () => {
   const start = (columns: number, rows: number): Terminal =>
     (terminal = openTerminal({
       ...offlineProgram('lookup-screens-child.ts', ['single']),
-      env: { HOME: dir, PATH: process.env.PATH ?? '', TERM: 'xterm-256color', PHONE_APP_CHECKER_HOME: join(dir, 'app'), NETWORK_LOG: join(dir, 'network.log') },
+      env: { ...homeEnv(dir), PATH: process.env.PATH ?? '', TERM: 'xterm-256color', PHONE_APP_CHECKER_HOME: join(dir, 'app'), NETWORK_LOG: join(dir, 'network.log') },
       cwd: dir,
       columns,
       rows,

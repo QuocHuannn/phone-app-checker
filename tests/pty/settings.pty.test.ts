@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { translator } from '../../src/i18n/index.ts';
 import { displayWidth } from '../../src/ui.ts';
-import { offlineProgram, openTerminal, pythonPty, type Terminal } from '../helpers/pty.ts';
+import { homeEnv } from '../helpers/home-env.ts';
+import { offlineProgram, openTerminal, systemPty, type Terminal } from '../helpers/pty.ts';
 
 const vi = translator('vi');
 let dir: string;
@@ -27,13 +28,13 @@ afterEach(async () => {
 const start = (columns: number, rows: number): Terminal =>
   (terminal = openTerminal({
     ...offlineProgram('menu-child.ts', ['--lang', 'vi']),
-    env: { HOME: dir, PATH: process.env.PATH ?? '', TERM: 'xterm-256color', PHONE_APP_CHECKER_HOME: join(dir, 'app'), NETWORK_LOG: join(dir, 'network.log') },
+    env: { ...homeEnv(dir), PATH: process.env.PATH ?? '', TERM: 'xterm-256color', PHONE_APP_CHECKER_HOME: join(dir, 'app'), NETWORK_LOG: join(dir, 'network.log') },
     cwd: dir,
     columns,
     rows,
   }));
 
-describe.skipIf(!pythonPty.available())('settings in a real terminal, Vietnamese', () => {
+describe.skipIf(!systemPty.available())('settings in a real terminal, Vietnamese', () => {
   it('80x24: turns an app off with Space and raises a limit after a yes', async () => {
     const { play, screen } = start(80, 24);
     await play([

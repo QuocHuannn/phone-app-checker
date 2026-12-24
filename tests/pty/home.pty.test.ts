@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { translator } from '../../src/i18n/index.ts';
 import { displayWidth } from '../../src/ui.ts';
-import { offlineProgram, openTerminal, pythonPty, type Terminal } from '../helpers/pty.ts';
+import { homeEnv } from '../helpers/home-env.ts';
+import { offlineProgram, openTerminal, systemPty, type Terminal } from '../helpers/pty.ts';
 
 let dir: string;
 let terminal: Terminal | undefined;
@@ -24,7 +25,7 @@ const vi = translator('vi');
 function start(columns: number, rows: number): Terminal {
   terminal = openTerminal({
     ...offlineProgram('menu-child.ts', []),
-    env: { HOME: dir, PATH: process.env.PATH ?? '', TERM: 'xterm-256color', LANG: 'vi_VN.UTF-8', PHONE_APP_CHECKER_HOME: join(dir, 'app'), NETWORK_LOG: join(dir, 'network.log') },
+    env: { ...homeEnv(dir), PATH: process.env.PATH ?? '', TERM: 'xterm-256color', LANG: 'vi_VN.UTF-8', PHONE_APP_CHECKER_HOME: join(dir, 'app'), NETWORK_LOG: join(dir, 'network.log') },
     cwd: dir,
     columns,
     rows,
@@ -38,7 +39,7 @@ function expectClean({ said, screen }: Terminal, columns: number): void {
   expect(existsSync(join(dir, 'network.log'))).toBe(false);
 }
 
-describe.skipIf(!pythonPty.available())('the first start in a real terminal, on a Vietnamese computer', () => {
+describe.skipIf(!systemPty.available())('the first start in a real terminal, on a Vietnamese computer', () => {
   it('80x24: language, welcome, guide to its end, main menu; the next start goes straight to the menu', async () => {
     const first = start(80, 24);
     await first.play([

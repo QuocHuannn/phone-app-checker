@@ -5,7 +5,8 @@ import readWorkbook from 'read-excel-file/node';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { translator } from '../../src/i18n/index.ts';
 import { displayWidth } from '../../src/ui.ts';
-import { offlineProgram, openTerminal, pythonPty, type Terminal } from '../helpers/pty.ts';
+import { homeEnv } from '../helpers/home-env.ts';
+import { offlineProgram, openTerminal, systemPty, type Terminal } from '../helpers/pty.ts';
 import { writeTestWorkbook } from '../helpers/workbook.ts';
 
 let dir: string;
@@ -27,11 +28,11 @@ afterEach(async () => {
 
 const vi = translator('vi');
 
-describe.skipIf(!pythonPty.available())('a trial in a real terminal, Vietnamese', () => {
+describe.skipIf(!systemPty.available())('a trial in a real terminal, Vietnamese', () => {
   const start = (columns: number, rows: number): Terminal =>
     (terminal = openTerminal({
       ...offlineProgram('lookup-screens-child.ts', ['trial']),
-      env: { HOME: dir, PATH: process.env.PATH ?? '', TERM: 'xterm-256color', PHONE_APP_CHECKER_HOME: join(dir, 'app'), NETWORK_LOG: join(dir, 'network.log') },
+      env: { ...homeEnv(dir), PATH: process.env.PATH ?? '', TERM: 'xterm-256color', PHONE_APP_CHECKER_HOME: join(dir, 'app'), NETWORK_LOG: join(dir, 'network.log') },
       cwd: dir,
       columns,
       rows,

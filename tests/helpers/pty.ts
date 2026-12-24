@@ -2,6 +2,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath } from 'node:url';
 import { screenGrid } from './screen-grid.ts';
+import { windowsPty } from './windows-pty.ts';
 
 /* Programs under test in a real terminal: raw mode, echo, window size and signals are those of the system. */
 
@@ -83,6 +84,9 @@ export const pythonPty: PtyDriver = {
   },
 };
 
+/** The driver of this system. */
+export const systemPty: PtyDriver = process.platform === 'win32' ? windowsPty : pythonPty;
+
 /** Keys by name, so that a journey can be read, and replayed by another driver. */
 const KEYS = { enter: '\r', esc: '\u001b', up: '\u001b[A', down: '\u001b[B', space: ' ', 'ctrl+c': '\u0003' } as const;
 export type KeyName = keyof typeof KEYS;
@@ -112,7 +116,7 @@ export interface Terminal {
 /** Folds blanks and drops the bar at the left of a frame, so that a wrapped sentence is found. */
 const fold = (text: string): string => text.replace(/\n│ ?/g, '\n').replace(/\s+/g, ' ');
 
-export function openTerminal(command: PtyCommand, driver: PtyDriver = pythonPty): Terminal {
+export function openTerminal(command: PtyCommand, driver: PtyDriver = systemPty): Terminal {
   const grid = screenGrid(command);
   const pty = driver.start(command);
   let raw = '';
@@ -158,7 +162,8 @@ export function openTerminal(command: PtyCommand, driver: PtyDriver = pythonPty)
 
   return {
     screen: () => grid.text(),
-    said: () => fold(raw.replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '')),
+    // A console of Windows skips blanks with cursor moves, and sends the title of its window.
+    said: () => fold(raw.replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, '').replace(/\u001b\[\d*C/g, ' ').replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '')),
     play: async (steps) => {
       for (const { see, press, type } of steps) {
         await waitFor(see);
@@ -174,6 +179,6 @@ export function openTerminal(command: PtyCommand, driver: PtyDriver = pythonPty)
 
 /** Command and arguments that start a TypeScript fixture with the network off; what tried to connect is written to `NETWORK_LOG`. */
 export function offlineProgram(fixture: string, args: readonly string[]): Pick<PtyCommand, 'command' | 'args'> {
-  const path = (name: string): string => fileURLToPath(new URL(`../fixtures/${name}`, import.meta.url));
-  return { command: process.execPath, args: ['--disable-warning=ExperimentalWarning', '--import', path('no-network.ts'), path(fixture), ...args] };
+  const url = (name: string): URL => new URL(`../fixtures/${name}`, import.meta.url);
+  return { command: process.execPath, args: ['--disable-warning=ExperimentalWarning', '--import', url('no-network.ts').href, fileURLToPath(url(fixture)), ...args] };
 }

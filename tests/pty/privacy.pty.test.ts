@@ -6,7 +6,8 @@ import { translator } from '../../src/i18n/index.ts';
 import { Store } from '../../src/store.ts';
 import { displayWidth } from '../../src/ui.ts';
 import { filesWith } from '../helpers/command-env.ts';
-import { offlineProgram, openTerminal, pythonPty, type Terminal } from '../helpers/pty.ts';
+import { homeEnv } from '../helpers/home-env.ts';
+import { offlineProgram, openTerminal, systemPty, type Terminal } from '../helpers/pty.ts';
 
 const vi = translator('vi');
 const DIGITS = '901234567';
@@ -34,13 +35,13 @@ afterEach(async () => {
 const start = (columns: number, rows: number, extra: Record<string, string> = {}): Terminal =>
   (terminal = openTerminal({
     ...offlineProgram('privacy-child.ts', ['vi']),
-    env: { HOME: dir, PATH: process.env.PATH ?? '', TERM: 'xterm-256color', PHONE_APP_CHECKER_HOME: join(dir, 'app'), NETWORK_LOG: join(dir, 'network.log'), ...extra },
+    env: { ...homeEnv(dir), PATH: process.env.PATH ?? '', TERM: 'xterm-256color', PHONE_APP_CHECKER_HOME: join(dir, 'app'), NETWORK_LOG: join(dir, 'network.log'), ...extra },
     cwd: dir,
     columns,
     rows,
   }));
 
-describe.skipIf(!pythonPty.available())('personal data in a real terminal, Vietnamese', () => {
+describe.skipIf(!systemPty.available())('personal data in a real terminal, Vietnamese', () => {
   it('80x24: erases one person and shows how it ended', async () => {
     const { play, screen, exited } = start(80, 24);
     await play([

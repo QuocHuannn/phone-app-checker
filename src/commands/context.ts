@@ -11,6 +11,13 @@ import type { Adapter, App } from '../types.ts';
 import type { DrawStream, Ui } from '../ui.ts';
 import type { RunServices } from '../cli.ts';
 
+/** The lines of one run in a private file of the data directory. */
+export interface RunLog {
+  path: string;
+  write(message: string): void;
+  close(): void;
+}
+
 /** What `createProgram` shares with the commands that live in files of their own. */
 export interface CommandContext extends Pick<SchedulerOptions, 'sleep' | 'random'> {
   /** Wraps an action so that it cannot overlap an install or uninstall. */
@@ -39,6 +46,8 @@ export interface CommandContext extends Pick<SchedulerOptions, 'sleep' | 'random
   openStore: (dataDir: string) => Store;
   /** The same under the run lock, which is taken first. */
   openLockedStore: (dataDir: string) => { store: Store; lock: RunLock };
+  /** Starts the run log of `command`; only the newest few are kept. The caller holds the run lock. */
+  openRunLog: (command: 'check' | 'trial', dataDir: string, list: string, count: number) => RunLog;
   /** How a run ended, for its notification. */
   endState: (stopped: boolean, summaries: readonly AppRunSummary[]) => CheckOutcome['state'];
   /** Lets a run outlive the terminal window it was started in. */

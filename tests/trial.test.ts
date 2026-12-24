@@ -8,6 +8,7 @@ import type { StoredResult } from '../src/store.ts';
 import { parseTrial, readTrialFile, scoreTrial, writeTrialTemplate, type TrialInput } from '../src/trial.ts';
 import type { App, CheckStatus } from '../src/types.ts';
 import { commandEnv, everybody, NOW, type CommandEnv, type FakeCheck } from './helpers/command-env.ts';
+import { writeTestWorkbook } from './helpers/workbook.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 const tr = translator('en');
@@ -169,6 +170,41 @@ describe('trial', () => {
   });
 });
 
+describe('a trial with a consent column', () => {
+  const asked = async (rows: string[], ...options: string[]): Promise<string[]> => {
+    env.sent.length = 0;
+    await env.run(['trial', file(['phone,zalo,Đồng ý', ...rows].join('\n')), '--consent-column', 'đồng ý', ...options]);
+    return env.sent.map((line) => line.replace('zalo +849012345', ''));
+  };
+
+  it('asks only about people with a clear yes, and one clear no blocks the number on every row', async () => {
+    const rows = ['0901234501,yes,có', '0901234502,yes,không', '0901234503,no,', '0901234504,yes,có', '+84901234504,yes,không', '0901234505,no,để hỏi lại'];
+    expect(await asked(rows)).toEqual(['01']);
+    const said = env.logs.join('\n');
+    expect(said).toContain('Consent column "Đồng ý": 2 yes, 2 no, 1 empty, 1 unclear.');
+    expect(said).toContain('--consent-yes');
+    expect(env.printed.at(-1)).toMatch(/zalo\s+1\s+1\s+1\s+0\s+0\s+0/);
+  });
+
+  it('--consent-yes names more answers that mean yes, never a no', async () => {
+    expect(await asked(['0901234501,yes,ký rồi', '0901234502,yes,không'], '--consent-yes', 'ký rồi')).toEqual(['01']);
+    await expect(asked(['0901234501,yes,không'], '--consent-yes', 'không')).rejects.toThrow();
+  });
+
+  it('asks nobody when nobody agreed or the column is not there, and says so', async () => {
+    await expect(asked(['0901234501,yes,không'])).rejects.toThrow('Nobody with a valid number has a clear yes');
+    await expect(env.run(['trial', file('phone,zalo\n0901234501,yes\n'), '--consent-column', 'agreed'])).rejects.toThrow(/agreed/);
+    expect(env.sent).toEqual([]);
+  });
+
+  it('reads the column of a workbook too', async () => {
+    const path = join(env.dir, 'trial.xlsx');
+    writeTestWorkbook(path, [{ name: 'Trial', rows: [['Phone', 'zalo', 'Consent'], ['0901234501', 'yes', 'yes'], ['0901234502', 'yes', 'no']] }]);
+    await env.run(['trial', path, '--consent-column', '3']);
+    expect(env.sent).toEqual(['zalo +84901234501']);
+  });
+});
+
 describe('stopping a trial', () => {
   it('keeps the answers of the batch that was out, says what is missing and exits 130', async () => {
     const listeners = process.listenerCount('SIGINT');
@@ -179,11 +215,15 @@ describe('stopping a trial', () => {
     };
     // On a terminal with colours, where the dashboard is on the screen meanwhile.
     const screen = Object.assign(new PassThrough(), { isTTY: true, columns: 100, rows: 40 });
-    screen.resume();
+    let drawn = '';
+    screen.on('data', (chunk) => (drawn += String(chunk)));
     const code = await env.run(['trial', path], { check: interrupted, deps: { display: screen, env: { TERM: 'xterm-256color' } } });
     expect(code).toBe(130);
     expect(env.sent).toHaveLength(5);
     expect(env.logs.join('\n')).toContain('Stopping: waiting for the lookups');
+    // A trial has no report to save.
+    expect(drawn).toContain('Ctrl+C stops; the answers you have so far are kept');
+    expect(drawn).not.toContain('saves the report');
     expect(env.printed.join('\n')).toMatch(/telegram\s+10\s+5\s+5\s+0\s+0\s+5/);
     expect(env.printed.join('\n')).toContain('no answer: rows 7, 8, 9, 10, 11');
     expect(process.listenerCount('SIGINT')).toBe(listeners);

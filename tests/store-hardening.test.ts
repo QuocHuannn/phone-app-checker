@@ -347,10 +347,11 @@ describe('upgrade from schema 3 (0.2.0 and 0.3.0)', () => {
   });
 
   it.each([
-    ['accounts', ['accounts'], []],
-    ['doctor', ['doctor'], []],
-    ['the menu', [], ['0']],
-  ])('%s says once where the previous database was kept', async (_name, args, answers) => {
+    ['accounts', ['accounts'], [], 'Results database upgraded. The previous database was kept at '],
+    ['doctor', ['doctor'], [], 'Results database upgraded. The previous database was kept at '],
+    ['the menu', [], ['0'], 'The saved answers were updated for this version. A copy from before was kept: '],
+    ['the menu in Vietnamese', ['--lang', 'vi'], ['0'], 'Đã chuyển kết quả đã lưu sang phiên bản này. Bản trước đó được giữ lại ở: '],
+  ])('%s says once where the previous database was kept', async (_name, args, answers, text) => {
     const home = tempDir();
     const { path } = v3Dir();
     mkdirSync(join(home, 'data'), { mode: 0o700 });
@@ -368,9 +369,7 @@ describe('upgrade from schema 3 (0.2.0 and 0.3.0)', () => {
     await open();
     await open();
     process.exitCode = undefined;
-    expect(logged.filter((line) => line.includes('The previous database was kept at'))).toEqual([
-      `Results database upgraded. The previous database was kept at ${join(home, 'data', 'checker.db.v3.bak')}`,
-    ]);
+    expect(logged.filter((line) => line.includes('.bak'))).toEqual([`${text}${join(home, 'data', 'checker.db.v3.bak')}`]);
   });
 
   it('two processes that open the old database together upgrade it once', async () => {

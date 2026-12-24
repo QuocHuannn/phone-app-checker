@@ -249,6 +249,23 @@ describe('embedded (run from the menu) and the report command', () => {
     expect(reports).toEqual([{ path: out, inconclusive: 0 }]);
   });
 
+  it.each([
+    ['with the dashboard', RICH_ENV],
+    ['without colours', { TERM: 'dumb' }],
+  ])('embedded, %s: the lines about accounts and batches go to the run log, not on the screen', async (_name, env) => {
+    const shown = async (embedded: boolean): Promise<string> => {
+      logs.length = 0;
+      await run(['check', csv, '--out', out, '--no-wait', '--max-age', '0'], { display: display(110), env, embedded }, true);
+      return logs.join('\n');
+    };
+    const inMenu = await shown(true);
+    expect(inMenu).not.toMatch(/account disabled|no usable account|--no-wait|login zalo/);
+    const [log = ''] = readdirSync(join(dir, 'data')).filter((name) => name.endsWith('.log')).sort();
+    expect(readFileSync(join(dir, 'data', log), 'utf8')).toMatch(/zalo: WARNING z: account disabled \(logged out\)[\s\S]*zalo: no usable account left/);
+    // The account stays shut out, so the command line only has the second of the two lines to say.
+    expect(await shown(false)).toContain('zalo: no usable account left');
+  });
+
   it('report: a report with unanswered lookups is not announced as a plain success', async () => {
     await run(['check', csv, '--out', out, '--apps', 'telegram']);
     logs.length = 0;

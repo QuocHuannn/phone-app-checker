@@ -59,7 +59,9 @@ export function registerCheckNumber(program: Command, context: CommandContext): 
           sleep,
           random,
           exit,
-          log,
+          // The menu says why an app gave no answer; nothing about a single number is written to a file.
+          log: context.embedded ? () => {} : log,
+          say: log,
           store,
           config: cfg,
           numbers: [phone],

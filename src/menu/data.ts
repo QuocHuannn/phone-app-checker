@@ -164,7 +164,7 @@ export interface HostData {
   appSettings: () => AppSettingView[];
   saveAppSettings: (app: App, settings: AppSettings) => void;
   /** Read a trial file (CSV or workbook) before it is run. */
-  readTrial: (choice: Pick<InputChoice, 'path' | 'sheet' | 'column'>) => Promise<TrialFile>;
+  readTrial: (choice: InputChoice) => Promise<TrialFile>;
   /** Write an empty trial file (`.xlsx` or `.csv`); never replaces a file. */
   writeTrialTemplate: (path: string, apps: readonly App[]) => void;
 }
@@ -376,9 +376,9 @@ export function hostData(source: DataSource, lang: () => Lang): HostData {
       if (source.writeConfig === undefined) write(source.configFile());
       else source.writeConfig(write);
     },
-    readTrial: async ({ path, sheet, column }) => {
+    readTrial: async ({ path, ...choice }) => {
       const cfg = source.loadConfig();
-      const trial = parseTrial(await readTrialTable(path, { column, sheet, defaultRegion: cfg.defaultRegion }), cfg.defaultRegion, translator(lang()));
+      const trial = parseTrial(await readTrialTable(path, { ...choice, defaultRegion: cfg.defaultRegion }), cfg.defaultRegion, translator(lang()));
       const inScope = trialScope(trial);
       const apps = APPS.filter((app) => trial.people.some(({ expected }) => expected[app] !== undefined)).map((app) => ({
         app,

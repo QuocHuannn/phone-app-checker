@@ -478,17 +478,17 @@ export const vi = {
   runAppLine: ({ app, inconclusive, attempted, conclusive }) =>
     `${app}: ${inconclusive} chưa kết luận (${attempted} đã thử, ${conclusive} kết luận)`,
   runReasonNoAccounts: ({ app }) =>
-    `no_accounts: không có tài khoản ${app} nào dùng được (đăng nhập, hoặc sửa một tài khoản disabled: login ${app} --account <name>)`,
-  runReasonAdapterError: ({ app }) => `adapter_error: không tải được adapter ${app}`,
-  runReasonAborted: 'aborted: lần chạy đã bị ngắt',
-  runReasonCooldown: 'cooldown: mọi tài khoản đang nghỉ sau khi bị giới hạn tần suất hoặc gặp lỗi',
-  runReasonDailyCap: 'daily cap: mọi tài khoản dùng được đã đạt giới hạn ngày',
-  runReasonErrors: ({ count }) => `errors: ${count} ${count === 1 ? 'đợt' : 'đợt'} thất bại`,
+    `không có tài khoản ${app} nào dùng được (hãy đăng nhập, hoặc đăng nhập lại tài khoản bị chặn: login ${app} --account <tên>)`,
+  runReasonAdapterError: ({ app }) => `không khởi động được phần dành cho ${app}`,
+  runReasonAborted: 'lần chạy đã bị dừng giữa chừng',
+  runReasonCooldown: 'mọi tài khoản đang nghỉ sau khi bị app giới hạn hoặc gặp lỗi',
+  runReasonDailyCap: 'mọi tài khoản dùng được đã đạt giới hạn ngày',
+  runReasonErrors: ({ count }) => `số đợt bị lỗi: ${count}`,
   runReasonParked: ({ batches, numbers }) =>
-    `parked batches: ${batches} ${batches === 1 ? 'đợt' : 'đợt'}, ${numbers} ${numbers === 1 ? 'số' : 'số'}, đã bỏ qua cho lần chạy này`,
+    `bị lỗi nhiều lần: ${batches} ${batches === 1 ? 'đợt' : 'đợt'}, ${numbers} ${numbers === 1 ? 'số' : 'số'}, đã bỏ qua cho lần chạy này`,
   runReasonUnknown: ({ count }) =>
-    `unknown answers: ${count} ${count === 1 ? 'số' : 'số'} trả về unknown`,
-  runReasonNotReached: 'not_reached: một số số chưa được kiểm tra',
+    `app không trả lời rõ: ${count} ${count === 1 ? 'số' : 'số'}`,
+  runReasonNotReached: 'một số số chưa được kiểm tra',
   runResumeHint: 'Chạy lại đúng lệnh đó để tiếp tục (các số đã xong sẽ không bị lặp lại).',
   runResumeAt: ({ time }) =>
     `Lần tiếp tục tiếp theo: ${time}. Chạy lại đúng lệnh đó vào lúc đó (các số đã xong sẽ không bị lặp lại).`,
@@ -842,6 +842,7 @@ export const vi = {
   trialContinue: 'Chạy tiếp phần còn thiếu',
   trialFromBefore: ({ count }) => `Câu trả lời đã lưu từ lần tra trước, lần này không hỏi lại: ${count}.`,
   trialAskAgain: 'Hỏi lại tất cả ngay bây giờ (tính vào hạn mức)',
+  trialHintStop: 'Ctrl+C dừng, các câu trả lời đã có được giữ lại',
   // #endregion trial
 
   // #region single check
@@ -900,8 +901,86 @@ export const vi = {
   // #endregion single check
 
   // #region errors
-  lockBusy: ({ pid, path }) =>
-    `Một cửa sổ khác đang kiểm tra hoặc đăng nhập. Hãy chờ xong hoặc dừng ở cửa sổ đó rồi thử lại. Nếu chắc chắn không còn cửa sổ nào đang chạy, ví dụ sau khi mất điện, hãy xóa file ${path} (tiến trình ${pid}).`,
+  lockBusy: ({ path }) =>
+    `Một cửa sổ khác đang kiểm tra hoặc đăng nhập. Hãy chờ xong hoặc dừng ở cửa sổ đó rồi thử lại. Nếu chắc chắn không còn cửa sổ nào đang chạy, ví dụ sau khi mất điện, hãy xóa file ${path}.`,
+  errLockStuck: ({ path }) => `Chương trình không biết có cửa sổ nào khác còn đang chạy hay không. Hãy đóng mọi cửa sổ của chương trình, xóa file ${path} rồi thử lại.`,
+  errLockContended: ({ path }) =>
+    `Một cửa sổ khác cũng vừa bắt đầu chạy. Hãy chờ một chút rồi thử lại. Nếu vẫn bị và không còn cửa sổ nào khác đang mở, hãy xóa file ${path}.`,
+  errInstalling: ({ path }) =>
+    `Chương trình đang được cài đặt hoặc gỡ bỏ. Hãy chờ xong rồi thử lại. Nếu chắc chắn không phải vậy, hãy xóa file ${path}.`,
+  errInstallBroken: ({ path }) =>
+    `Lần cài đặt hoặc gỡ bỏ trước đã bị ngắt giữa chừng. Hãy đóng mọi cửa sổ của chương trình, xóa file ${path} rồi thử lại. Nếu vẫn thiếu gì đó, hãy cài lại chương trình.`,
 
+  errCfgGroup: ({ setting }) => `"${setting}" phải là một nhóm cài đặt nằm trong dấu ngoặc nhọn { }.`,
+  errCfgUnknown: ({ setting }) => `Chương trình không có cài đặt nào tên "${setting}". Hãy xem lại chính tả hoặc xóa mục đó.`,
+  errCfgSwitch: ({ setting }) => `"${setting}" chỉ nhận true (bật) hoặc false (tắt), không có dấu ngoặc kép.`,
+  errCfgNumber: ({ setting }) => `"${setting}" phải là một số từ 0 trở lên, không có dấu ngoặc kép.`,
+  errCfgCount: ({ setting }) => `"${setting}" phải là số nguyên từ 1 trở lên, không có dấu ngoặc kép.`,
+  errCfgTooLong: ({ setting, max }) => `"${setting}" dài quá. Nhiều nhất là ${max}, tức một năm tính bằng mili giây.`,
+  errCfgViberOne: '"apps.viber.maxParallelAccounts" phải là 1, vì mọi tài khoản Viber dùng chung một điện thoại Android.',
+  errCfgRegion: '"defaultRegion" phải là mã quốc gia gồm hai chữ in hoa, ví dụ VN, SG, US hoặc GB.',
+  errCfgDataDir: '"dataDir" phải là tên một thư mục.',
+  errCfgTheme: ({ choices }) => `"theme" phải là một trong các giá trị: ${choices}.`,
+  errCfgRead: 'Không mở được file cấu hình. Hãy kiểm tra xem bạn có quyền mở file này không rồi thử lại.',
+  errCfgQuotes: ({ line, column }) => `Trong file cấu hình có dấu ngoặc kép cong ở dòng ${line}, cột ${column}. Hãy thay bằng dấu ngoặc kép thẳng: ".`,
+  errCfgSyntaxAt: ({ line, column }) => `File cấu hình có lỗi gõ gần dòng ${line}, cột ${column}, ví dụ thiếu dấu ngoặc hoặc dấu phẩy.`,
+  errCfgSyntax: 'File cấu hình có lỗi gõ. Hãy xem lại các dấu ngoặc và dấu phẩy ở chỗ vừa sửa.',
+  errCfgShape: 'File cấu hình phải bắt đầu bằng { và kết thúc bằng }.',
+  errCfgNewer: 'File cấu hình này do phiên bản mới hơn của chương trình ghi. Hãy cài phiên bản mới nhất, đừng sửa file.',
+  errCfgNotUpgraded: 'Chưa chuyển được file cấu hình sang phiên bản này. Hãy kiểm tra xem ổ đĩa có đầy không và bạn có quyền sửa file trong thư mục đó không.',
+  errNoAppsOn: 'Chưa bật app nào. Hãy bật một app trong mục Cài đặt rồi thử lại.',
+  cfgUpgraded: ({ path }) => `Đã chuyển file cấu hình sang phiên bản này. File cũ được giữ lại ở: ${path}`,
+
+  errFolderLink: ({ path }) => `${path} chỉ là lối tắt đến chỗ khác. Chương trình cần một thư mục thật; hãy ghi thư mục thật vào mục "dataDir" trong file cấu hình.`,
+  errFolderForeign: ({ path }) => `${path} thuộc về người dùng khác của máy này. Hãy đăng nhập máy bằng người dùng đó, hoặc chọn thư mục khác.`,
+  errFolderUnusable: ({ path }) => `Không dùng được thư mục ${path}. Hãy kiểm tra xem đó có phải là thư mục không và bạn có quyền mở không.`,
+  errFolderHome: ({ path, example }) => `Chương trình không thể để dữ liệu thẳng trong ${path}. Hãy chọn một thư mục riêng, ví dụ ${example}.`,
+  errFolderSynced: ({ path, example }) =>
+    `${path} được sao chép lên mạng (iCloud, Dropbox, Google Drive, OneDrive hoặc Box). Số điện thoại và thông tin đăng nhập chỉ được nằm trên máy này: hãy chọn thư mục khác, ví dụ ${example}.`,
+  errFolderShared: ({ path, example }) => `${path} đang chứa file của bạn. Hãy chọn một thư mục chỉ dành cho chương trình, ví dụ ${example}.`,
+  errFolderInstall: ({ path, example }) => `${path} là chỗ cài chương trình, mỗi lần cập nhật đều bị xóa đi. Hãy chọn thư mục khác, ví dụ ${example}.`,
+  errFolderGone: ({ path }) => `Thư mục ${path} không còn nữa. Hãy tạo lại, hoặc chọn chỗ khác để lưu kết quả.`,
+  errFileTaken: ({ path }) => `Đã có một file khác ở ${path}. Hãy đặt tên khác cho file kết quả.`,
+  errFileWrite: ({ path }) => `Không ghi được file ${path}. Hãy kiểm tra xem ổ đĩa có đầy không và bạn có quyền sửa file trong thư mục đó không.`,
+
+  errDbSpace: ({ path }) => `Ổ đĩa đã đầy nên không mở được kết quả đã lưu trong ${path}. Không mất gì cả: hãy dọn bớt ổ đĩa rồi thử lại.`,
+  errDbAccess: ({ path }) =>
+    `Không mở được kết quả đã lưu trong ${path}. Không mất gì cả: hãy kiểm tra xem ổ đĩa còn kết nối không và bạn có quyền sửa file trong thư mục đó không, rồi thử lại.`,
+  errDbBusy: ({ path }) => `Một chương trình khác đang dùng kết quả đã lưu trong ${path}. Không mất gì cả: hãy đóng các cửa sổ khác của chương trình rồi thử lại.`,
+  errDbDamaged: ({ path }) =>
+    `File chứa kết quả đã lưu có thể bị hỏng: ${path}. Chương trình chưa sửa gì trong đó. Hãy chép bản sao lưu vào thay, hoặc chuyển file này sang thư mục khác để bắt đầu lại từ đầu.`,
+  errDbNewer: 'Kết quả đã lưu do phiên bản mới hơn của chương trình ghi. Hãy cài phiên bản mới nhất rồi thử lại.',
+  errDbBackups: ({ path }) => `Có quá nhiều bản sao cũ bên cạnh ${path}. Hãy xóa những bản không cần nữa (tên kết thúc bằng .bak) rồi thử lại.`,
+  dbUpgraded: ({ path }) => `Đã chuyển kết quả đã lưu sang phiên bản này. Bản trước đó được giữ lại ở: ${path}`,
+  errReasonBusy: 'một cửa sổ khác đang dùng file này',
+  errReasonSpace: 'ổ đĩa đã đầy',
+  errReasonAccess: 'không có quyền sửa file, hoặc ổ đĩa không còn kết nối',
+  errReasonUnknown: 'không rõ lý do',
+
+  errListEmpty: 'File này trống. Hãy chọn file khác.',
+  errListUnreadable: ({ path }) => `Không đọc được file ${path}. Hãy kiểm tra xem bạn có quyền mở file này không rồi thử lại.`,
+  errListFormat: 'Không đọc được các dòng trong file này. Hãy mở bằng Excel, lưu lại thành "Excel Workbook (.xlsx)" rồi dùng file mới.',
+  errColumnMissing: ({ list }) => `File không có cột đã chọn. Các cột trong file: ${list}.`,
+  errColumnNone: ({ list }) => `Không tìm thấy cột số điện thoại. Hãy ghi "Số điện thoại" làm tiêu đề của cột đó. Các cột trong file: ${list}.`,
+
+  errDiskFull: 'Ổ đĩa đã đầy. Hãy dọn bớt rồi thử lại.',
+  errNoAccess: ({ path }) => `Máy không cho chương trình dùng ${path}. Hãy kiểm tra xem bạn có quyền mở và sửa không rồi thử lại.`,
+  errNetwork: 'Không kết nối được với app. Hãy kiểm tra mạng rồi thử lại.',
+  errSystem: ({ code }) => `Máy từ chối một việc mà chương trình cần làm (${code}). Hãy thử lại; nếu vẫn bị, hãy nhờ người phụ trách máy tính xem giúp.`,
+  errAppLoad: ({ app }) => `Không khởi động được phần dành cho ${app}. Hãy cài lại chương trình rồi thử lại.`,
+  errAppOption: ({ setting }) => `Giá trị của "${setting}" trong file cấu hình không dùng được. Hãy sửa lại, hoặc xóa mục đó để dùng giá trị mặc định.`,
+  errLoginNotSaved: 'Không lưu được thông tin đăng nhập trên máy này. Hãy kiểm tra xem ổ đĩa có đầy không rồi đăng nhập lại.',
+  errLoginUnfinished: ({ app }) => `Chưa đăng nhập xong ${app}. Hãy đăng nhập lại.`,
+  loginInterrupted: 'Đã dừng đăng nhập, chưa lưu gì trên máy này.',
+  loginCheckDevices: ({ app }) =>
+    `Có thể ${app} đã kịp liên kết máy này. Hãy xem danh sách thiết bị đã liên kết trong app trên điện thoại, và gỡ máy này ra nếu bạn không muốn dùng.`,
+  errPhoneTool: 'Máy này chưa cài công cụ kết nối điện thoại Android (adb). Hãy nhờ người đã cài Viber ở đây xem docs/viber-setup.md.',
+  errPhoneMissing: 'Chưa thấy điện thoại Android nào. Hãy cắm cáp USB, mở khóa điện thoại, cho phép gỡ lỗi USB trên màn hình rồi thử lại.',
+  errPhoneSeveral: 'Có hơn một điện thoại Android đang cắm vào máy. Hãy chỉ để lại chiếc có Viber rồi thử lại.',
+  errViberSetup: 'Viber chưa được cài đặt đúng trên máy này hoặc trên điện thoại. Hãy nhờ người đã cài xem docs/viber-setup.md.',
+  errViberInactive: 'Viber trên điện thoại chưa đăng nhập. Hãy mở Viber trên đó, xác nhận số điện thoại rồi thử lại.',
+  viberErrLoggedOut: 'Có vẻ Viber trên điện thoại đã đăng xuất. Hãy mở Viber trên đó, xác nhận lại số điện thoại rồi đăng nhập lại ở đây.',
+  viberErrReset: ({ path }) =>
+    `Không còn dữ liệu của Viber trên điện thoại (${path}): có thể Viber đã bị đăng xuất hoặc cài lại. Hãy xác nhận lại số điện thoại trong Viber rồi đăng nhập lại ở đây.`,
   // #endregion errors
 } satisfies Catalog;

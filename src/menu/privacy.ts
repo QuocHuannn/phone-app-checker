@@ -10,6 +10,11 @@ import { back, go, type Nav } from './nav.ts';
 import { askText, confirm } from './prompts.ts';
 import { panelLines, showPanel, type Panel, type Text } from './widgets.ts';
 
+/** Why the data file could not be cleaned, in words: SQLite only says it in English. */
+function databaseReason({ databaseTrouble: trouble }: Pick<PurgeOutcome, 'databaseTrouble'>, tr: Translator): string {
+  return tr(trouble === undefined ? 'errReasonUnknown' : ({ busy: 'errReasonBusy', space: 'errReasonSpace', access: 'errReasonAccess' } as const)[trouble]);
+}
+
 /** Ages offered for the clean-up, in days. */
 const AGES = [90, 180, 365] as const;
 
@@ -67,7 +72,7 @@ export function erasedPanel(outcome: PersonErased, ui: Ui, tr: Translator): Pane
   const strong = (text: string): Text => ({ text, paint: ui.bold });
   const body: Text[] = [];
   if (isErased) body.push(tr('privErasedProof'));
-  if (databaseProblem !== undefined) body.push(tr('privDatabaseLeft', { reason: shown(databaseProblem) }));
+  if (databaseProblem !== undefined) body.push(tr('privDatabaseLeft', { reason: databaseReason(outcome, tr) }));
   if (left.accounts.length + left.files.length > 0) {
     body.push(strong(tr('privStillIn')));
     for (const { app, name } of left.accounts) body.push(`  ${tr('privLeftInLogin', { app, account: mask(shown(name)) })}`);
@@ -115,13 +120,14 @@ export function olderPanel(days: number, found: readonly string[], tr: Translato
 }
 
 /** How a clean-up ended. */
-export function tidiedPanel({ removed, databaseProblem, notDeleted, userFiles }: PurgeOutcome, ui: Ui, tr: Translator): Panel<'done' | 'again'> {
+export function tidiedPanel(outcome: PurgeOutcome, ui: Ui, tr: Translator): Panel<'done' | 'again'> {
+  const { removed, databaseProblem, notDeleted, userFiles } = outcome;
   const isDone = databaseProblem === undefined && notDeleted.length === 0;
   return {
     title: tr(isDone ? 'privTidiedTitle' : 'privNotTidiedTitle'),
     tone: isDone ? 'ok' : 'warn',
     body: [
-      ...(databaseProblem === undefined ? [] : [tr('privDatabaseLeft', { reason: shown(databaseProblem) })]),
+      ...(databaseProblem === undefined ? [] : [tr('privDatabaseLeft', { reason: databaseReason(outcome, tr) })]),
       ...notDeleted.map((path) => tr('privNotDeleted', { path: shown(path) })),
       { text: tr('privRemoved'), paint: ui.bold },
       ...describeTraces(removed, tr, { people: true }),

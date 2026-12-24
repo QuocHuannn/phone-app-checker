@@ -7,6 +7,7 @@ import { refreshDay, usageResetAt, type AccountState, type Store, type StoredRes
 import { formatDuration, formatLocalTime } from './ui.ts';
 import {
   AccountBanned,
+  FailedPartway,
   RateLimited,
   redactPhones,
   terminalSafe,
@@ -211,6 +212,8 @@ interface Slot {
   throttleRestMs: number;
   /** End of the rest the platform asked for (0: none). Any other cooldown is our own rest after an error. */
   limitedUntil: number;
+  /** When a run that goes on waiting may try again after a wait no longer than a normal pause; the stored rest is longer. */
+  shortRestUntil: number | undefined;
   /** Last account state as stored; the dispatcher keeps it current. */
   state: AccountState;
   /** True from handing a batch to this account until its outcome is dealt with. */
@@ -404,6 +407,7 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
         throttleRestMs: 0,
         // The store does not say why an account rests, but no error rest is longer than `errorCooldownMs`.
         limitedUntil: state.cooldownUntil - t > pacing.errorCooldownMs ? state.cooldownUntil : 0,
+        shortRestUntil: undefined,
         state,
         busy: false,
         lastBatchMs: undefined,
@@ -587,6 +591,17 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
     return cut;
   };
 
+  /** The stored state as this run acts on it: with the short rest instead of the full one. */
+  const asRested = (slot: Slot, state: AccountState): AccountState =>
+    slot.shortRestUntil === undefined ? state : { ...state, cooldownUntil: slot.shortRestUntil };
+
+  /** When an account that is not disabled can be asked next, as the next run will see it. */
+  const nextRunAt = ({ dropped }: Slot, state: AccountState, t: number): number => {
+    if (dropped || state.disabledReason !== null) return Infinity;
+    const wake = Math.max(state.cooldownUntil, state.nextAllowedAt);
+    return state.usedToday >= pacing.dailyCap ? Math.max(wake, usageResetAt(state, t)) : wake;
+  };
+
   // Dispatcher: at most one batch in flight per account and `maxParallel` per app. A worker writes
   // only its own account's charge, right before it sends its batch; otherwise it fills its own job and
   // pushes it to `completions`. The queues and every outcome are handled by this coroutine alone, so
@@ -685,6 +700,11 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
 
   /** Take the next batch, at most `room` numbers, off the queues and start it on the account. */
   const dispatch = (name: string, slot: Slot, room: number): void => {
+    if (slot.shortRestUntil !== undefined) {
+      // The short rest is over. From here on whatever becomes of this batch decides how long the account rests.
+      store.saveAccount({ ...store.getAccount(app, name), cooldownUntil: slot.shortRestUntil });
+      slot.shortRestUntil = undefined;
+    }
     const retry = pending.length === 0 ? retries.shift() : undefined;
     const size = Math.min(pacing.batchSize, room);
     const batch = retry === undefined ? pending.splice(0, size) : retry.numbers.slice(0, size);
@@ -763,16 +783,21 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
         if (wanted.has(e164) && isCheckStatus(status)) answers.set(e164, status);
       }
       if (failure instanceof RateLimited) {
-        const asked =
-          failure.retryAfterMs !== undefined && Number.isFinite(failure.retryAfterMs) && failure.retryAfterMs > 0
-            ? failure.retryAfterMs
-            : pacing.rateLimitCooldownMs;
+        const { retryAfterMs } = failure;
+        const named = retryAfterMs !== undefined && Number.isFinite(retryAfterMs) && retryAfterMs > 0 ? retryAfterMs : pacing.rateLimitCooldownMs;
         // Never sooner than the normal pause, and at least twice as long as after the last throttle of this run,
         // up to the configured cooldown: being throttled again means the last rest was too short.
-        slot.throttleRestMs = Math.max(asked, rest, Math.min(2 * slot.throttleRestMs, pacing.rateLimitCooldownMs));
-        next.cooldownUntil = finished + slot.throttleRestMs;
-        slot.limitedUntil = next.cooldownUntil;
-        log(tr('schRateLimited', { account: name, time: formatLocalTime(next.cooldownUntil, tr, finished) }));
+        const short = Math.max(named, rest, Math.min(2 * slot.throttleRestMs, pacing.rateLimitCooldownMs));
+        // The configured cooldown is the shortest rest after a throttle. A wait no longer than the normal pause belongs to the
+        // platform's pacing, so a run that goes on may try again after it: it remembers the throttle and rests longer after
+        // the next one. The store always has the full rest, because the next run knows nothing of this one.
+        const full = failure instanceof FailedPartway ? short : Math.max(short, pacing.rateLimitCooldownMs);
+        const isPacing = options.wait && named <= rest;
+        slot.throttleRestMs = isPacing ? short : full;
+        next.cooldownUntil = finished + full;
+        if (slot.throttleRestMs < full) slot.shortRestUntil = finished + slot.throttleRestMs;
+        slot.limitedUntil = finished + slot.throttleRestMs;
+        log(tr('schRateLimited', { account: name, time: formatLocalTime(slot.limitedUntil, tr, finished) }));
       } else if (failure instanceof AccountBanned) {
         next.disabledReason = describeError(failure);
         log(tr('schBanned', { account: name, reason: next.disabledReason ?? '', app }));
@@ -828,7 +853,7 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
       store.saveAccount(next);
       for (const state of lifted) store.saveAccount(state);
     });
-    slot.state = next;
+    slot.state = asRested(slot, next);
     // Mirror the store's upsert rule (an unknown never replaces a yes/not_found) so the report can reuse this map.
     for (const [e164, status] of answers) {
       const current = summary.results.get(e164);
@@ -934,7 +959,7 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
       let cooling = false;
       for (const [name, slot] of slots) {
         if (slot.dropped) continue;
-        const state = currentState(name, t);
+        const state = asRested(slot, currentState(name, t));
         slot.state = state;
         if (state.disabledReason !== null) continue;
         usable += 1;
@@ -1008,6 +1033,11 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
     for (const [name, slot] of slots) await closeSession(name, slot.session);
   }
 
+  // Stopped during a short rest: the time to go on is that of the next run, which takes the full rest.
+  if (summary.resumeAt !== undefined && [...slots.values()].some((slot) => slot.shortRestUntil !== undefined)) {
+    const t = now();
+    summary.resumeAt = Math.min(...[...slots].map(([name, slot]) => nextRunAt(slot, refreshDay(store.getAccount(app, name), t), t)));
+  }
   summary.remaining = queued() + quarantined;
   summary.attempted = attempted.size;
   summary.conclusive = refreshed.size;

@@ -7,7 +7,7 @@ import type { PromptIo } from '../prompt.ts';
 import { openRecentFiles, type RecentFiles } from '../recent.ts';
 import { redactPhones, terminalSafe } from '../types.ts';
 import type { ThemeMode, Ui } from '../ui.ts';
-import { userMessage } from '../user-error.ts';
+import { UserError, userMessage } from '../user-error.ts';
 import type { DataSource, HostData } from './data.ts';
 import type { Nav, ScreenId, ScreenParams } from './nav.ts';
 
@@ -117,6 +117,11 @@ export function configOrReport(menu: MenuContext): Config | undefined {
   try {
     return menu.host.loadConfig();
   } catch (error) {
+    // The folder of the program or an installation that is running can be in the way too: changing the config file would not help.
+    if (error instanceof UserError && !error.key.startsWith('errCfg')) {
+      menu.say(t(menu, 'commandError', { error: errorText(menu, error) }));
+      return undefined;
+    }
     menu.say(t(menu, 'configUnreadable', { reason: errorText(menu, error) }));
     menu.say(t(menu, 'configFixHint', { file: shown(menu.host.configFile()) }));
     return undefined;

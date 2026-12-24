@@ -827,6 +827,7 @@ export const ko = {
   trialContinue: '빠진 답을 지금 이어서 묻기',
   trialFromBefore: ({ count }) => `이전 확인에서 저장되어 다시 묻지 않은 답: ${count}.`,
   trialAskAgain: '지금 전부 다시 묻기 (오늘 한도에 포함)',
+  trialHintStop: 'Ctrl+C: 중지 (지금까지 받은 답변은 그대로 남습니다)',
   // #endregion trial
 
   // #region single check
@@ -885,8 +886,84 @@ export const ko = {
   // #endregion single check
 
   // #region errors
-  lockBusy: ({ pid, path }) =>
-    `다른 창에서 확인 또는 로그인이 진행 중입니다. 끝날 때까지 기다리거나 그 창에서 중지한 뒤 다시 시도하세요. 정전 등으로 실행 중인 창이 없는 것이 확실하면 ${path} 파일을 삭제하세요 (프로세스 ${pid}).`,
+  lockBusy: ({ path }) =>
+    `다른 창에서 확인 또는 로그인이 진행 중입니다. 끝날 때까지 기다리거나 그 창에서 중지한 뒤 다시 시도하세요. 정전 등으로 실행 중인 창이 없는 것이 확실하면 ${path} 파일을 삭제하세요.`,
+  errLockStuck: ({ path }) => `다른 창이 아직 작업 중인지 알 수 없습니다. 이 프로그램의 모든 창을 닫고 ${path} 파일을 삭제한 뒤 다시 시도하세요.`,
+  errLockContended: ({ path }) => `다른 창이 방금 시작되었습니다. 잠시 후 다시 시도하세요. 계속 이러는데 열린 창이 없으면 ${path} 파일을 삭제하세요.`,
+  errInstalling: ({ path }) => `프로그램을 설치하거나 제거하는 중입니다. 끝난 뒤 다시 시도하세요. 그렇지 않은 것이 확실하면 ${path} 파일을 삭제하세요.`,
+  errInstallBroken: ({ path }) =>
+    `이전의 설치 또는 제거가 도중에 중단되었습니다. 이 프로그램의 모든 창을 닫고 ${path} 파일을 삭제한 뒤 다시 시도하세요. 그래도 빠진 것이 있으면 프로그램을 다시 설치하세요.`,
 
+  errCfgGroup: ({ setting }) => `"${setting}"은(는) 중괄호 { } 안에 든 설정 묶음이어야 합니다.`,
+  errCfgUnknown: ({ setting }) => `"${setting}"(이)라는 설정은 없습니다. 철자를 확인하거나 삭제하세요.`,
+  errCfgSwitch: ({ setting }) => `"${setting}"은(는) 따옴표 없이 true(켜기) 또는 false(끄기)여야 합니다.`,
+  errCfgNumber: ({ setting }) => `"${setting}"은(는) 따옴표 없이 0 이상의 숫자여야 합니다.`,
+  errCfgCount: ({ setting }) => `"${setting}"은(는) 따옴표 없이 1 이상의 정수여야 합니다.`,
+  errCfgTooLong: ({ setting, max }) => `"${setting}"의 시간이 너무 깁니다. 최대 ${max}이며, 이는 밀리초로 나타낸 1년입니다.`,
+  errCfgViberOne: '모든 Viber 계정이 Android 휴대전화 한 대를 함께 쓰므로 "apps.viber.maxParallelAccounts"는 1이어야 합니다.',
+  errCfgRegion: '"defaultRegion"은 VN, SG, US, GB처럼 대문자 두 글자로 된 국가 코드여야 합니다.',
+  errCfgDataDir: '"dataDir"에는 폴더를 적어야 합니다.',
+  errCfgTheme: ({ choices }) => `"theme"은 다음 중 하나여야 합니다: ${choices}.`,
+  errCfgRead: '설정 파일을 열 수 없습니다. 파일을 열 권한이 있는지 확인한 뒤 다시 시도하세요.',
+  errCfgQuotes: ({ line, column }) => `설정 파일의 ${line}행 ${column}열에 둥근 따옴표가 있습니다. 곧은 따옴표(")로 바꾸세요.`,
+  errCfgSyntaxAt: ({ line, column }) => `설정 파일의 ${line}행 ${column}열 근처에 잘못 입력된 곳이 있습니다. 따옴표, 쉼표, 괄호가 빠지지 않았는지 확인하세요.`,
+  errCfgSyntax: '설정 파일에 잘못 입력된 곳이 있습니다. 마지막으로 고친 곳 근처의 따옴표, 쉼표, 괄호를 확인하세요.',
+  errCfgShape: '설정 파일은 {로 시작해 }로 끝나야 합니다.',
+  errCfgNewer: '이 설정 파일은 더 새로운 버전의 프로그램이 저장한 것입니다. 파일을 고치지 말고 최신 버전을 설치하세요.',
+  errCfgNotUpgraded: '설정 파일을 이 버전에 맞게 바꾸지 못했습니다. 디스크가 가득 찼는지, 그 폴더의 파일을 바꿀 권한이 있는지 확인하세요.',
+  errNoAppsOn: '켜진 앱이 없습니다. 설정에서 앱을 하나 켠 뒤 다시 시도하세요.',
+  cfgUpgraded: ({ path }) => `설정을 이 버전에 맞게 바꾸었습니다. 이전 파일은 다음 위치에 남겨 두었습니다: ${path}`,
+
+  errFolderLink: ({ path }) => `${path}은(는) 다른 위치를 가리킬 뿐입니다. 실제 폴더가 필요하니 설정 파일의 "dataDir"에 실제 폴더를 적으세요.`,
+  errFolderForeign: ({ path }) => `${path}은(는) 이 컴퓨터의 다른 사용자 것입니다. 그 사용자로 컴퓨터에 로그인하거나 다른 폴더를 선택하세요.`,
+  errFolderUnusable: ({ path }) => `${path} 폴더를 사용할 수 없습니다. 폴더가 맞는지, 열 권한이 있는지 확인하세요.`,
+  errFolderHome: ({ path, example }) => `${path} 바로 아래에는 데이터를 둘 수 없습니다. ${example}처럼 따로 쓸 폴더를 선택하세요.`,
+  errFolderSynced: ({ path, example }) =>
+    `${path}은(는) 클라우드(iCloud, Dropbox, Google Drive, OneDrive, Box)로 복사됩니다. 전화번호와 로그인 정보는 이 컴퓨터에만 있어야 하니 ${example} 같은 다른 폴더를 선택하세요.`,
+  errFolderShared: ({ path, example }) => `${path}에는 사용자의 파일이 들어 있습니다. ${example}처럼 이 프로그램만 쓸 폴더를 선택하세요.`,
+  errFolderInstall: ({ path, example }) => `${path}은(는) 프로그램이 설치된 곳이라 업데이트할 때마다 비워집니다. ${example} 같은 다른 폴더를 선택하세요.`,
+  errFolderGone: ({ path }) => `${path} 폴더가 더 이상 없습니다. 다시 만들거나 결과를 저장할 다른 위치를 선택하세요.`,
+  errFileTaken: ({ path }) => `${path}에 이미 다른 파일이 있습니다. 결과 파일의 이름을 다르게 지정하세요.`,
+  errFileWrite: ({ path }) => `${path} 파일을 저장하지 못했습니다. 디스크가 가득 찼는지, 그 폴더의 파일을 바꿀 권한이 있는지 확인하세요.`,
+
+  errDbSpace: ({ path }) => `디스크가 가득 차서 ${path}에 저장된 답변을 열 수 없습니다. 사라진 것은 없습니다. 공간을 비운 뒤 다시 시도하세요.`,
+  errDbAccess: ({ path }) =>
+    `${path}에 저장된 답변을 열 수 없습니다. 사라진 것은 없습니다. 디스크가 연결되어 있는지, 그 폴더의 파일을 바꿀 권한이 있는지 확인한 뒤 다시 시도하세요.`,
+  errDbBusy: ({ path }) => `다른 프로그램이 ${path}에 저장된 답변을 사용하고 있습니다. 사라진 것은 없습니다. 이 프로그램의 다른 창을 닫고 다시 시도하세요.`,
+  errDbDamaged: ({ path }) =>
+    `저장된 답변 파일이 손상되었을 수 있습니다: ${path}. 파일은 바꾸지 않았습니다. 백업 사본으로 되돌리거나, 다른 폴더로 옮겨 새로 시작하세요.`,
+  errDbNewer: '저장된 답변은 더 새로운 버전의 프로그램이 저장한 것입니다. 최신 버전을 설치한 뒤 다시 시도하세요.',
+  errDbBackups: ({ path }) => `${path} 옆에 오래된 사본이 너무 많습니다. 필요 없는 사본(이름이 .bak으로 끝남)을 삭제한 뒤 다시 시도하세요.`,
+  dbUpgraded: ({ path }) => `저장된 답변을 이 버전에 맞게 바꾸었습니다. 이전 사본은 다음 위치에 남겨 두었습니다: ${path}`,
+  errReasonBusy: '다른 창이 사용 중임',
+  errReasonSpace: '디스크가 가득 참',
+  errReasonAccess: '파일을 바꿀 권한이 없거나 디스크가 연결되지 않음',
+  errReasonUnknown: '이유를 알 수 없음',
+
+  errListEmpty: '파일이 비어 있습니다. 다른 파일을 선택하세요.',
+  errListUnreadable: ({ path }) => `${path} 파일을 읽을 수 없습니다. 파일을 열 권한이 있는지 확인한 뒤 다시 시도하세요.`,
+  errListFormat: '이 파일의 행을 읽을 수 없습니다. Excel에서 열어 "Excel 통합 문서(.xlsx)"로 저장한 뒤 새 파일을 사용하세요.',
+  errColumnMissing: ({ list }) => `파일에 선택한 열이 없습니다. 파일의 열: ${list}.`,
+  errColumnNone: ({ list }) => `전화번호 열을 찾지 못했습니다. 맞는 열의 제목을 "phone"으로 적으세요. 파일의 열: ${list}.`,
+
+  errDiskFull: '디스크가 가득 찼습니다. 공간을 비운 뒤 다시 시도하세요.',
+  errNoAccess: ({ path }) => `이 컴퓨터가 ${path} 사용을 허용하지 않습니다. 열고 바꿀 권한이 있는지 확인한 뒤 다시 시도하세요.`,
+  errNetwork: '앱에 연결할 수 없습니다. 인터넷 연결을 확인한 뒤 다시 시도하세요.',
+  errSystem: ({ code }) => `프로그램에 필요한 작업을 이 컴퓨터가 거부했습니다 (${code}). 다시 시도하고, 계속되면 이 컴퓨터를 관리하는 사람에게 도움을 요청하세요.`,
+  errAppLoad: ({ app }) => `${app}용 부분을 시작하지 못했습니다. 프로그램을 다시 설치한 뒤 다시 시도하세요.`,
+  errAppOption: ({ setting }) => `설정 파일의 "${setting}" 값을 사용할 수 없습니다. 고치거나, 삭제해서 기본값을 사용하세요.`,
+  errLoginNotSaved: '로그인 정보를 이 컴퓨터에 저장하지 못했습니다. 디스크가 가득 찼는지 확인한 뒤 다시 로그인하세요.',
+  errLoginUnfinished: ({ app }) => `${app} 로그인이 끝나지 않았습니다. 다시 로그인하세요.`,
+  loginInterrupted: '로그인을 중지했습니다. 저장된 것은 없습니다.',
+  loginCheckDevices: ({ app }) =>
+    `${app}이(가) 이미 이 컴퓨터를 연결했을 수 있습니다. 휴대전화 앱의 연결된 기기 목록을 확인하고, 원하지 않으면 이 컴퓨터를 제거하세요.`,
+  errPhoneTool: 'Android 휴대전화 연결 도구(adb)가 설치되어 있지 않습니다. 여기에 Viber를 설정한 사람에게 docs/viber-setup.md를 봐 달라고 하세요.',
+  errPhoneMissing: '연결된 Android 휴대전화가 없습니다. USB 케이블로 연결하고 잠금을 푼 뒤 화면에서 USB 디버깅을 허용하고 다시 시도하세요.',
+  errPhoneSeveral: 'Android 휴대전화가 두 대 이상 연결되어 있습니다. Viber가 있는 휴대전화만 남기고 다시 시도하세요.',
+  errViberSetup: '이 컴퓨터나 휴대전화에 Viber가 제대로 설정되어 있지 않습니다. 설정한 사람에게 docs/viber-setup.md를 봐 달라고 하세요.',
+  errViberInactive: '휴대전화의 Viber에 로그인되어 있지 않습니다. 휴대전화에서 Viber를 열어 전화번호를 확인한 뒤 다시 시도하세요.',
+  viberErrLoggedOut: '휴대전화의 Viber가 로그아웃된 것 같습니다. 휴대전화에서 Viber를 열어 전화번호를 다시 확인한 뒤 여기에서 다시 로그인하세요.',
+  viberErrReset: ({ path }) =>
+    `휴대전화에 Viber 데이터가 없습니다 (${path}). Viber가 로그아웃되었거나 다시 설치된 것 같습니다. Viber에서 전화번호를 다시 확인한 뒤 여기에서 다시 로그인하세요.`,
   // #endregion errors
 } satisfies Catalog;

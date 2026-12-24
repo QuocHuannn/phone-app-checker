@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { UserError } from '../user-error.ts';
 
 /**
  * Thin, shell-free wrapper around the `adb` binary. Every call goes through
@@ -22,10 +23,20 @@ export type AdbErrorKind =
   /** Neither `adb root` nor `su` gives access to app-private data. */
   | 'root-unavailable';
 
-export class AdbError extends Error {
+const ADB_TEXT = {
+  'adb-missing': 'errPhoneTool',
+  'no-device': 'errPhoneMissing',
+  'ambiguous-device': 'errPhoneSeveral',
+  disconnected: 'errPhoneMissing',
+  timeout: 'errPhoneMissing',
+  'command-failed': 'errViberSetup',
+  'root-unavailable': 'errViberSetup',
+} as const satisfies Record<AdbErrorKind, string>;
+
+export class AdbError extends UserError<(typeof ADB_TEXT)[AdbErrorKind]> {
   readonly kind: AdbErrorKind;
   constructor(kind: AdbErrorKind, message: string) {
-    super(message);
+    super(ADB_TEXT[kind], [], { message });
     this.name = 'AdbError';
     this.kind = kind;
   }

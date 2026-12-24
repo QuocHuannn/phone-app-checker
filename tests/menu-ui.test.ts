@@ -288,7 +288,7 @@ describe('a configuration that cannot be read', () => {
     const done = runMenu(host);
     await until(tty, 'q quit');
     const screen = view(tty).replaceAll('│ ', '');
-    expect(screen).toContain('The configuration file cannot be used, so checks and logins will not work: Config error: maxAgeDays must be a non-negative number');
+    expect(screen).toContain('The configuration file cannot be used, so checks and logins will not work: "maxAgeDays" must be a number, 0 or more, without quotes.');
     expect(screen.replaceAll(' ', '')).toContain(configFile);
     expect(screen).not.toContain('Accounts ready');
     await tty.send('0');

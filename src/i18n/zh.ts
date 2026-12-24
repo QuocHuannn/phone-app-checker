@@ -812,6 +812,7 @@ export const zh = {
   trialContinue: '现在继续询问缺少的答案',
   trialFromBefore: ({ count }) => `以前检查时保存、这次没有再询问的答案: ${count}。`,
   trialAskAgain: '现在全部重新询问 (计入今天的上限)',
+  trialHintStop: 'Ctrl+C 停止，已得到的答案会保留',
   // #endregion trial
 
   // #region single check
@@ -870,8 +871,79 @@ export const zh = {
   // #endregion single check
 
   // #region errors
-  lockBusy: ({ pid, path }) =>
-    `另一个窗口正在检查或登录。请等它结束或在那里停止，然后重试。如果确定没有任何窗口在运行 (例如断电之后)，请删除文件 ${path} (进程 ${pid})。`,
+  lockBusy: ({ path }) =>
+    `另一个窗口正在检查或登录。请等它结束或在那里停止，然后重试。如果确定没有任何窗口在运行 (例如断电之后)，请删除文件 ${path}。`,
+  errLockStuck: ({ path }) => `程序无法判断是否还有其他窗口在工作。请关闭本程序的所有窗口，删除文件 ${path}，然后重试。`,
+  errLockContended: ({ path }) => `另一个窗口刚刚开始运行。请稍后重试。如果一直这样，而且没有其他窗口打开，请删除文件 ${path}。`,
+  errInstalling: ({ path }) => `程序正在安装或卸载。请等它完成，然后重试。如果确定不是这样，请删除文件 ${path}。`,
+  errInstallBroken: ({ path }) => `之前的安装或卸载中途中断了。请关闭本程序的所有窗口，删除文件 ${path}，然后重试。如果仍然缺少内容，请重新安装本程序。`,
 
+  errCfgGroup: ({ setting }) => `“${setting}”必须是放在花括号 { } 中的一组设置。`,
+  errCfgUnknown: ({ setting }) => `程序没有名为“${setting}”的设置。请检查拼写，或将其删除。`,
+  errCfgSwitch: ({ setting }) => `“${setting}”必须是 true (开) 或 false (关)，不加引号。`,
+  errCfgNumber: ({ setting }) => `“${setting}”必须是 0 或更大的数字，不加引号。`,
+  errCfgCount: ({ setting }) => `“${setting}”必须是 1 或更大的整数，不加引号。`,
+  errCfgTooLong: ({ setting, max }) => `“${setting}”的时间太长。最大为 ${max}，即以毫秒表示的一年。`,
+  errCfgViberOne: '“apps.viber.maxParallelAccounts”必须是 1，因为所有 Viber 账号共用一部 Android 手机。',
+  errCfgRegion: '“defaultRegion”必须是两个大写字母的国家代码，例如 VN、SG、US 或 GB。',
+  errCfgDataDir: '“dataDir”必须写一个文件夹。',
+  errCfgTheme: ({ choices }) => `“theme”必须是以下之一: ${choices}。`,
+  errCfgRead: '无法打开配置文件。请检查你是否有权打开它，然后重试。',
+  errCfgQuotes: ({ line, column }) => `配置文件第 ${line} 行第 ${column} 列有弯引号。请改成直引号: "。`,
+  errCfgSyntaxAt: ({ line, column }) => `配置文件第 ${line} 行第 ${column} 列附近有输入错误，例如缺少引号、逗号或括号。`,
+  errCfgSyntax: '配置文件中有输入错误。请检查上次修改处附近的引号、逗号和括号。',
+  errCfgShape: '配置文件必须以 { 开头，以 } 结尾。',
+  errCfgNewer: '此配置文件由更新版本的程序写入。请安装最新版本，不要修改文件。',
+  errCfgNotUpgraded: '无法将配置文件更新到此版本。请检查磁盘是否已满，以及你是否有权修改该文件夹中的文件。',
+  errNoAppsOn: '没有开启任何应用。请在设置中开启一个，然后重试。',
+  cfgUpgraded: ({ path }) => `设置已更新到此版本。之前的文件保留在: ${path}`,
+
+  errFolderLink: ({ path }) => `${path} 只是指向另一个位置。程序需要真正的文件夹，请在配置文件的“dataDir”中写上真正的文件夹。`,
+  errFolderForeign: ({ path }) => `${path} 属于这台电脑的另一个用户。请以该用户登录电脑，或选择其他文件夹。`,
+  errFolderUnusable: ({ path }) => `无法使用文件夹 ${path}。请检查它是否是文件夹，以及你是否有权打开它。`,
+  errFolderHome: ({ path, example }) => `程序不能把数据直接放在 ${path} 中。请选择一个单独的文件夹，例如 ${example}。`,
+  errFolderSynced: ({ path, example }) =>
+    `${path} 会被复制到云端 (iCloud、Dropbox、Google Drive、OneDrive 或 Box)。电话号码和登录信息只能留在这台电脑上，请选择其他文件夹，例如 ${example}。`,
+  errFolderShared: ({ path, example }) => `${path} 中有你自己的文件。请选择一个只供本程序使用的文件夹，例如 ${example}。`,
+  errFolderInstall: ({ path, example }) => `${path} 是本程序的安装位置，每次更新都会被清空。请选择其他文件夹，例如 ${example}。`,
+  errFolderGone: ({ path }) => `文件夹 ${path} 已不存在。请重新创建，或为结果选择其他位置。`,
+  errFileTaken: ({ path }) => `${path} 处已有另一个文件。请为结果选择其他名称。`,
+  errFileWrite: ({ path }) => `无法写入文件 ${path}。请检查磁盘是否已满，以及你是否有权修改该文件夹中的文件。`,
+
+  errDbSpace: ({ path }) => `磁盘已满，无法打开 ${path} 中保存的答案。没有丢失任何内容: 请清理一些空间，然后重试。`,
+  errDbAccess: ({ path }) => `无法打开 ${path} 中保存的答案。没有丢失任何内容: 请检查磁盘是否已连接，以及你是否有权修改该文件夹中的文件，然后重试。`,
+  errDbBusy: ({ path }) => `另一个程序正在使用 ${path} 中保存的答案。没有丢失任何内容: 请关闭本程序的其他窗口，然后重试。`,
+  errDbDamaged: ({ path }) => `保存答案的文件可能已损坏: ${path}。程序没有改动它。请用备份副本替换它，或把它移到其他文件夹以重新开始。`,
+  errDbNewer: '保存的答案由更新版本的程序写入。请安装最新版本，然后重试。',
+  errDbBackups: ({ path }) => `${path} 旁边的旧副本太多。请删除不再需要的副本 (名称以 .bak 结尾)，然后重试。`,
+  dbUpgraded: ({ path }) => `保存的答案已更新到此版本。之前的副本保留在: ${path}`,
+  errReasonBusy: '另一个窗口正在使用它',
+  errReasonSpace: '磁盘已满',
+  errReasonAccess: '无权修改该文件，或磁盘未连接',
+  errReasonUnknown: '原因不明',
+
+  errListEmpty: '文件是空的。请选择其他文件。',
+  errListUnreadable: ({ path }) => `无法读取文件 ${path}。请检查你是否有权打开它，然后重试。`,
+  errListFormat: '无法读取此文件中的行。请用 Excel 打开，另存为“Excel 工作簿 (.xlsx)”，然后使用新文件。',
+  errColumnMissing: ({ list }) => `文件中没有所选的列。文件中的列: ${list}。`,
+  errColumnNone: ({ list }) => `没有找到电话号码列。请把正确的列的标题写成“phone”。文件中的列: ${list}。`,
+
+  errDiskFull: '磁盘已满。请清理一些空间，然后重试。',
+  errNoAccess: ({ path }) => `这台电脑不允许程序使用 ${path}。请检查你是否有权打开和修改它，然后重试。`,
+  errNetwork: '无法连接到应用。请检查网络连接，然后重试。',
+  errSystem: ({ code }) => `这台电脑拒绝了程序需要的一项操作 (${code})。请重试; 如果一直这样，请让负责这台电脑的人帮忙。`,
+  errAppLoad: ({ app }) => `无法启动程序中用于 ${app} 的部分。请重新安装本程序，然后重试。`,
+  errAppOption: ({ setting }) => `配置文件中“${setting}”的值无法使用。请更正，或将其删除以使用默认值。`,
+  errLoginNotSaved: '无法在这台电脑上保存登录信息。请检查磁盘是否已满，然后重新登录。',
+  errLoginUnfinished: ({ app }) => `${app} 登录没有完成。请重新登录。`,
+  loginInterrupted: '登录已中断，没有保存任何内容。',
+  loginCheckDevices: ({ app }) => `${app} 可能已经关联了这台电脑。请在手机应用中查看已关联设备列表，如果不需要，请移除这台电脑。`,
+  errPhoneTool: '尚未安装连接 Android 手机的工具 (adb)。请让在这里设置 Viber 的人查看 docs/viber-setup.md。',
+  errPhoneMissing: '没有连接 Android 手机。请用 USB 线连接手机并解锁，在屏幕上允许 USB 调试，然后重试。',
+  errPhoneSeveral: '连接了不止一部 Android 手机。请只保留装有 Viber 的那一部，然后重试。',
+  errViberSetup: '这台电脑或手机上的 Viber 没有正确设置。请让设置它的人查看 docs/viber-setup.md。',
+  errViberInactive: '手机上的 Viber 尚未登录。请在手机上打开 Viber，确认电话号码，然后重试。',
+  viberErrLoggedOut: '手机上的 Viber 似乎已退出登录。请在手机上打开 Viber，重新确认电话号码，然后在这里重新登录。',
+  viberErrReset: ({ path }) => `手机上的 Viber 数据已不存在 (${path})，Viber 可能已退出登录或重新安装。请在 Viber 中重新确认电话号码，然后在这里重新登录。`,
   // #endregion errors
 } satisfies Catalog;

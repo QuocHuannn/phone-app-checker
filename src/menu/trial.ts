@@ -17,8 +17,6 @@ import { askText } from './prompts.ts';
 import { runTrial } from './run.ts';
 import { pickMany, showPanel, type Panel, type PanelAction, type PanelRow, type Text } from './widgets.ts';
 
-type TrialChoice = Pick<InputChoice, 'path' | 'sheet' | 'column'>;
-
 /** Row numbers named in one line; the user can sort the rest out from the file. */
 const SHOWN_ROWS = 12;
 
@@ -228,12 +226,12 @@ async function makeTemplate(menu: MenuContext, cfg: Config): Promise<Nav | undef
 async function pickFile(menu: MenuContext, cfg: Config): Promise<Nav | undefined> {
   const chosen = await pickCsvAndPreview(menu, cfg);
   if (chosen === undefined) return undefined;
-  const { path, sheet, column } = chosen;
-  return tryFile(menu, cfg, { path, sheet, column });
+  const { path, sheet, column, consentColumn, consentYes } = chosen;
+  return tryFile(menu, cfg, { path, sheet, column, consentColumn, consentYes });
 }
 
 /** Read the file as a trial, or say why it cannot be one, to a person who fills it in a spreadsheet. */
-async function readFile(menu: MenuContext, choice: TrialChoice): Promise<TrialFile | { reason: string; invalidRows: number[] }> {
+async function readFile(menu: MenuContext, choice: InputChoice): Promise<TrialFile | { reason: string; invalidRows: number[] }> {
   const tr = translator(menu.lang);
   try {
     const trial = await menu.data.readTrial(choice);
@@ -263,7 +261,7 @@ async function showNoneToAsk(menu: MenuContext, cfg: Config, panel: Panel<App>, 
 }
 
 /** From a file to its result. `undefined`: back to the start of the trial. */
-async function tryFile(menu: MenuContext, cfg: Config, choice: TrialChoice): Promise<Nav | undefined> {
+async function tryFile(menu: MenuContext, cfg: Config, choice: InputChoice): Promise<Nav | undefined> {
   const { ui, data } = menu;
   const tr = translator(menu.lang);
   let trial = await readFile(menu, choice);

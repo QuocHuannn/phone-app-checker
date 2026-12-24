@@ -1,6 +1,7 @@
 import { chmodSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { CATALOGS, DEFAULT_LANG, LANG_ENV, LANGS, LANGUAGE_NAMES, parseLang, resolveLang, translate, type Lang } from '../src/i18n/index.ts';
 import { LANG_FILE, readLanguageFile, writeLanguageFile } from '../src/i18n/store.ts';
@@ -185,6 +186,19 @@ describe('catalogs', () => {
         expect(render(message), `${lang}.${key}`).not.toBe(render(english[key as keyof typeof english] as Message));
       }
     }
+  });
+
+  it('has no message that nothing uses', () => {
+    // Keys of screens that are being rebuilt in another branch: remove the entry together with the key, or with its new use.
+    const pending = ['tgBackHint'];
+    const src = fileURLToPath(new URL('../src/', import.meta.url));
+    const code = readdirSync(src, { recursive: true, encoding: 'utf8' })
+      .filter((name) => name.endsWith('.ts') && !LANGS.some((lang) => name === join('i18n', `${lang}.ts`)))
+      .map((name) => readFileSync(join(src, name), 'utf8'))
+      .join('\n');
+    // A key is always written out in the code, so its name in quotes is a use.
+    const unused = EN_KEYS.filter((key) => !code.includes(`'${key}'`) && !pending.includes(key));
+    expect(unused).toEqual([]);
   });
 
   it('translate fills in the parameters', () => {

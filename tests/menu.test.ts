@@ -484,7 +484,7 @@ describe('1 - the phone column', () => {
     const csv = file('a,b\nx,12\ny,13\n');
     const f = fixture(['1', csv, '2', 'b', 'b', '0'], { accounts: { telegram: ['a'] } });
     await runMenu(f.host);
-    expect(f.flat()).toContain('Cannot find a phone column');
+    expect(f.flat()).toContain('No column with phone numbers was found.');
     expect(f.flat()).toContain('Columns: 1 a · 2 b');
     expect(f.flat()).toContain('phone column "b"');
     expect(f.runs).toEqual([]);
@@ -1149,7 +1149,7 @@ describe('menu through main()', () => {
     const terminal = scriptedTerminal(['1', CSV_PATH(), '', '', '0'], true);
     const d = deps(terminal, [], []);
     expect(await main(['node', 'phone-app-checker'], d)).toBe(0);
-    expect(terminal.screen().replace(/\s+/g, ' ')).toContain('Error: Another check or login is already running');
+    expect(terminal.screen().replace(/\s+/g, ' ')).toContain('Error: Another window is checking or logging in. Wait for it to finish');
     expect(terminal.screen()).toContain('Goodbye.');
   });
 

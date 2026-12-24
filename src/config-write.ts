@@ -3,7 +3,7 @@ import { loadConfig, migrateConfigObject, readConfigObject } from './config.ts';
 import { writePrivateFileAtomic } from './private-file.ts';
 import type { App } from './types.ts';
 import { THEME_MODES, type ThemeMode } from './ui.ts';
-import { UserError } from './user-error.ts';
+import { reworded, UserError } from './user-error.ts';
 
 /** Telegram `api_id`: digits only, a positive number that is still exact as a JSON number. */
 export function parseTelegramApiId(text: string): number | undefined {
@@ -30,6 +30,9 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+const notAGroup = (setting: string): UserError =>
+  new UserError('errCfgGroup', [{ setting }], { message: `"${setting}" in the config file must be an object` });
+
 /**
  * Read the config file at `file` into a plain object (an empty one when the file is missing),
  * upgraded to the current format version. Throws when the file exists but is not valid JSON,
@@ -42,7 +45,7 @@ function readConfigRoot(file: string): { root: Record<string, unknown>; outdated
     text = readFileSync(file, 'utf8');
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-      throw new Error(`cannot read the config file (${(error as NodeJS.ErrnoException).code ?? 'read error'})`);
+      throw new UserError('errCfgRead', [], { message: `cannot read the config file (${(error as NodeJS.ErrnoException).code ?? 'read error'})` });
     }
   }
   if (text === undefined) return { root: migrateConfigObject({}), outdated: false };
@@ -50,15 +53,15 @@ function readConfigRoot(file: string): { root: Record<string, unknown>; outdated
   try {
     parsed = JSON.parse(text.replace(/^\uFEFF/, ''));
   } catch {
-    throw new Error('the config file is not valid JSON; fix it first');
+    throw new UserError('errCfgSyntax', [], { message: 'the config file is not valid JSON; fix it first' });
   }
-  if (!isObject(parsed)) throw new Error('the config file must contain a JSON object');
+  if (!isObject(parsed)) throw new UserError('errCfgShape', [], { message: 'the config file must contain a JSON object' });
   try {
     const root = migrateConfigObject(parsed);
     // The same object back means there was nothing to upgrade.
     return { root, outdated: root !== parsed };
   } catch (error) {
-    throw new Error(`${(error as Error).message}; not writing`);
+    throw reworded(error, `${(error as Error).message}; not writing`);
   }
 }
 
@@ -79,11 +82,11 @@ function writeConfigRoot(file: string, root: Record<string, unknown>, outdated: 
 export function saveTelegramCredentials(file: string, apiId: number, apiHash: string): void {
   const { root, outdated } = readConfigRoot(file);
   const apps = root.apps ?? {};
-  if (!isObject(apps)) throw new Error('"apps" in the config file must be an object');
+  if (!isObject(apps)) throw notAGroup('apps');
   const telegram = apps.telegram ?? {};
-  if (!isObject(telegram)) throw new Error('"apps.telegram" in the config file must be an object');
+  if (!isObject(telegram)) throw notAGroup('apps.telegram');
   const options = telegram.options ?? {};
-  if (!isObject(options)) throw new Error('"apps.telegram.options" in the config file must be an object');
+  if (!isObject(options)) throw notAGroup('apps.telegram.options');
 
   root.apps = { ...apps, telegram: { ...telegram, options: { ...options, apiId, apiHash } } };
   writeConfigRoot(file, root, outdated);
@@ -103,9 +106,9 @@ export function saveAppSettings(file: string, app: App, { enabled, dailyCap }: A
   if (dailyCap !== undefined && !(Number.isSafeInteger(dailyCap) && dailyCap >= 1)) throw new UserError('settingsCapInvalid', []);
   const { root, outdated } = readConfigRoot(file);
   const apps = root.apps ?? {};
-  if (!isObject(apps)) throw new Error('"apps" in the config file must be an object');
+  if (!isObject(apps)) throw notAGroup('apps');
   const current = apps[app] ?? {};
-  if (!isObject(current)) throw new Error(`"apps.${app}" in the config file must be an object`);
+  if (!isObject(current)) throw notAGroup(`apps.${app}`);
   const changed = { ...current, ...(enabled === undefined ? {} : { enabled }), ...(dailyCap === undefined ? {} : { dailyCap }) };
   root.apps = { ...apps, [app]: changed };
   readConfigObject(root);

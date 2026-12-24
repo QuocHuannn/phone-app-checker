@@ -844,6 +844,7 @@ export const id = {
   trialContinue: 'Tanyakan yang belum terjawab sekarang',
   trialFromBefore: ({ count }) => `Jawaban dari pemeriksaan sebelumnya yang tidak ditanyakan lagi: ${count}.`,
   trialAskAgain: 'Tanyakan semuanya lagi sekarang (dihitung dalam batas hari ini)',
+  trialHintStop: 'Ctrl+C berhenti; jawaban yang sudah ada tetap disimpan',
   // #endregion trial
 
   // #region single check
@@ -903,8 +904,86 @@ export const id = {
   // #endregion single check
 
   // #region errors
-  lockBusy: ({ pid, path }) =>
-    `Jendela lain sedang memeriksa atau masuk ke akun. Tunggu sampai selesai atau hentikan di sana, lalu coba lagi. Jika yakin tidak ada yang berjalan, misalnya setelah listrik padam, hapus file ${path} (proses ${pid}).`,
+  lockBusy: ({ path }) =>
+    `Jendela lain sedang memeriksa atau masuk ke akun. Tunggu sampai selesai atau hentikan di sana, lalu coba lagi. Jika yakin tidak ada yang berjalan, misalnya setelah listrik padam, hapus file ${path}.`,
+  errLockStuck: ({ path }) => `Program tidak tahu apakah jendela lain masih bekerja. Tutup semua jendela program ini, hapus file ${path}, lalu coba lagi.`,
+  errLockContended: ({ path }) =>
+    `Jendela lain baru saja mulai. Coba lagi sebentar lagi. Jika terus terjadi dan tidak ada jendela lain yang terbuka, hapus file ${path}.`,
+  errInstalling: ({ path }) =>
+    `Program sedang dipasang atau dihapus. Tunggu sampai selesai, lalu coba lagi. Jika yakin tidak demikian, hapus file ${path}.`,
+  errInstallBroken: ({ path }) =>
+    `Pemasangan atau penghapusan sebelumnya terputus. Tutup semua jendela program ini, hapus file ${path}, lalu coba lagi. Jika masih ada yang kurang, pasang ulang program ini.`,
 
+  errCfgGroup: ({ setting }) => `"${setting}" harus berupa kelompok pengaturan di dalam kurung kurawal { }.`,
+  errCfgUnknown: ({ setting }) => `Program tidak mengenal pengaturan "${setting}". Periksa ejaannya, atau hapus.`,
+  errCfgSwitch: ({ setting }) => `"${setting}" harus true (aktif) atau false (nonaktif), tanpa tanda kutip.`,
+  errCfgNumber: ({ setting }) => `"${setting}" harus berupa angka 0 atau lebih, tanpa tanda kutip.`,
+  errCfgCount: ({ setting }) => `"${setting}" harus berupa bilangan bulat 1 atau lebih, tanpa tanda kutip.`,
+  errCfgTooLong: ({ setting, max }) => `"${setting}" terlalu lama. Paling banyak ${max}, yaitu satu tahun dalam milidetik.`,
+  errCfgViberOne: '"apps.viber.maxParallelAccounts" harus 1, karena semua akun Viber memakai satu ponsel Android yang sama.',
+  errCfgRegion: '"defaultRegion" harus berupa kode negara dua huruf besar, misalnya VN, SG, US atau GB.',
+  errCfgDataDir: '"dataDir" harus menyebut sebuah folder.',
+  errCfgTheme: ({ choices }) => `"theme" harus salah satu dari: ${choices}.`,
+  errCfgRead: 'File konfigurasi tidak dapat dibuka. Periksa apakah Anda boleh membukanya, lalu coba lagi.',
+  errCfgQuotes: ({ line, column }) => `Ada tanda kutip melengkung di file konfigurasi, baris ${line}, kolom ${column}. Ganti dengan tanda kutip lurus: ".`,
+  errCfgSyntaxAt: ({ line, column }) => `Ada salah ketik di file konfigurasi di dekat baris ${line}, kolom ${column}, misalnya tanda kutip, koma, atau kurung yang hilang.`,
+  errCfgSyntax: 'Ada salah ketik di file konfigurasi. Periksa tanda kutip, koma, dan kurung di dekat perubahan terakhir Anda.',
+  errCfgShape: 'File konfigurasi harus diawali { dan diakhiri }.',
+  errCfgNewer: 'File konfigurasi ini ditulis oleh versi program yang lebih baru. Pasang versi terbaru, jangan mengubah filenya.',
+  errCfgNotUpgraded: 'File konfigurasi belum bisa disesuaikan dengan versi ini. Periksa apakah disk penuh dan apakah Anda boleh mengubah file di folder itu.',
+  errNoAppsOn: 'Belum ada aplikasi yang aktif. Aktifkan satu di Pengaturan, lalu coba lagi.',
+  cfgUpgraded: ({ path }) => `Pengaturan sudah disesuaikan dengan versi ini. File sebelumnya disimpan di: ${path}`,
+
+  errFolderLink: ({ path }) => `${path} hanya menunjuk ke tempat lain. Program ini memerlukan folder yang sebenarnya; tulis folder itu di file konfigurasi ("dataDir").`,
+  errFolderForeign: ({ path }) => `${path} milik pengguna lain di komputer ini. Masuk ke komputer sebagai pengguna itu, atau pilih folder lain.`,
+  errFolderUnusable: ({ path }) => `Folder ${path} tidak dapat dipakai. Periksa apakah itu memang folder dan apakah Anda boleh membukanya.`,
+  errFolderHome: ({ path, example }) => `Program tidak dapat menyimpan datanya langsung di ${path}. Pilih folder tersendiri, misalnya ${example}.`,
+  errFolderSynced: ({ path, example }) =>
+    `${path} disalin ke cloud (iCloud, Dropbox, Google Drive, OneDrive atau Box). Nomor telepon dan data masuk harus tetap di komputer ini: pilih folder lain, misalnya ${example}.`,
+  errFolderShared: ({ path, example }) => `${path} berisi file Anda sendiri. Pilih folder khusus untuk program ini, misalnya ${example}.`,
+  errFolderInstall: ({ path, example }) => `${path} adalah tempat program ini dipasang dan dikosongkan setiap kali diperbarui. Pilih folder lain, misalnya ${example}.`,
+  errFolderGone: ({ path }) => `Folder ${path} sudah tidak ada. Buat lagi, atau pilih tempat lain untuk hasilnya.`,
+  errFileTaken: ({ path }) => `Sudah ada file lain di ${path}. Pilih nama lain untuk hasilnya.`,
+  errFileWrite: ({ path }) => `File ${path} tidak dapat ditulis. Periksa apakah disk penuh dan apakah Anda boleh mengubah file di folder itu.`,
+
+  errDbSpace: ({ path }) => `Disk penuh, jadi jawaban tersimpan di ${path} tidak dapat dibuka. Tidak ada yang hilang: kosongkan sebagian ruang, lalu coba lagi.`,
+  errDbAccess: ({ path }) =>
+    `Jawaban tersimpan di ${path} tidak dapat dibuka. Tidak ada yang hilang: periksa apakah disk masih terhubung dan apakah Anda boleh mengubah file di folder itu, lalu coba lagi.`,
+  errDbBusy: ({ path }) => `Program lain sedang memakai jawaban tersimpan di ${path}. Tidak ada yang hilang: tutup jendela lain program ini, lalu coba lagi.`,
+  errDbDamaged: ({ path }) =>
+    `File jawaban tersimpan mungkin rusak: ${path}. File itu tidak diubah. Kembalikan salinannya, atau pindahkan ke folder lain untuk mulai dari kosong.`,
+  errDbNewer: 'Jawaban tersimpan ditulis oleh versi program yang lebih baru. Pasang versi terbaru, lalu coba lagi.',
+  errDbBackups: ({ path }) => `Terlalu banyak salinan lama di samping ${path}. Hapus yang tidak diperlukan lagi (namanya berakhiran .bak), lalu coba lagi.`,
+  dbUpgraded: ({ path }) => `Jawaban tersimpan sudah disesuaikan dengan versi ini. Salinan sebelumnya disimpan di: ${path}`,
+  errReasonBusy: 'jendela lain sedang memakainya',
+  errReasonSpace: 'disk penuh',
+  errReasonAccess: 'file tidak boleh diubah, atau disk tidak terhubung',
+  errReasonUnknown: 'alasannya tidak diketahui',
+
+  errListEmpty: 'File ini kosong. Pilih file lain.',
+  errListUnreadable: ({ path }) => `File ${path} tidak dapat dibaca. Periksa apakah Anda boleh membukanya, lalu coba lagi.`,
+  errListFormat: 'Baris di file ini tidak dapat dibaca. Buka di Excel, simpan sebagai "Excel Workbook (.xlsx)", lalu gunakan file yang baru.',
+  errColumnMissing: ({ list }) => `File ini tidak memiliki kolom yang dipilih. Kolomnya: ${list}.`,
+  errColumnNone: ({ list }) => `Kolom nomor telepon tidak ditemukan. Tulis "phone" sebagai judul kolom yang benar. Kolomnya: ${list}.`,
+
+  errDiskFull: 'Disk penuh. Kosongkan sebagian ruang, lalu coba lagi.',
+  errNoAccess: ({ path }) => `Komputer ini tidak mengizinkan program memakai ${path}. Periksa apakah Anda boleh membuka dan mengubahnya, lalu coba lagi.`,
+  errNetwork: 'Tidak ada sambungan ke aplikasi. Periksa koneksi internet, lalu coba lagi.',
+  errSystem: ({ code }) => `Komputer ini menolak sesuatu yang diperlukan program (${code}). Coba lagi; jika terus terjadi, mintalah bantuan orang yang mengurus komputer ini.`,
+  errAppLoad: ({ app }) => `Bagian program untuk ${app} tidak dapat dijalankan. Pasang ulang program ini, lalu coba lagi.`,
+  errAppOption: ({ setting }) => `Nilai "${setting}" di file konfigurasi tidak dapat dipakai. Perbaiki, atau hapus untuk memakai nilai standar.`,
+  errLoginNotSaved: 'Data masuk tidak dapat disimpan di komputer ini. Periksa apakah disk penuh, lalu masuk lagi.',
+  errLoginUnfinished: ({ app }) => `Proses masuk ke ${app} belum selesai. Masuk lagi.`,
+  loginInterrupted: 'Proses masuk dihentikan; tidak ada yang disimpan.',
+  loginCheckDevices: ({ app }) =>
+    `${app} mungkin sudah menautkan komputer ini. Lihat daftar perangkat tertaut di aplikasi pada ponsel Anda, dan hapus komputer ini jika tidak diinginkan.`,
+  errPhoneTool: 'Alat penghubung ponsel Android (adb) belum terpasang. Minta orang yang menyiapkan Viber di sini untuk membaca docs/viber-setup.md.',
+  errPhoneMissing: 'Tidak ada ponsel Android yang terhubung. Hubungkan dengan kabel USB, buka kuncinya, izinkan debugging USB di layarnya, lalu coba lagi.',
+  errPhoneSeveral: 'Ada lebih dari satu ponsel Android yang terhubung. Sisakan hanya yang berisi Viber, lalu coba lagi.',
+  errViberSetup: 'Viber belum disiapkan dengan benar di komputer ini atau di ponsel. Minta orang yang menyiapkannya untuk membaca docs/viber-setup.md.',
+  errViberInactive: 'Viber di ponsel belum masuk. Buka Viber di sana, konfirmasi nomor telepon, lalu coba lagi.',
+  viberErrLoggedOut: 'Viber di ponsel tampaknya sudah keluar. Buka Viber di sana, konfirmasi lagi nomor telepon, lalu masuk lagi di sini.',
+  viberErrReset: ({ path }) =>
+    `Data Viber di ponsel sudah tidak ada (${path}): Viber mungkin keluar atau dipasang ulang. Konfirmasi lagi nomor telepon di Viber, lalu masuk lagi di sini.`,
   // #endregion errors
 } satisfies Catalog;

@@ -22,7 +22,7 @@ export type { CommandResult, MenuHost } from './menu/context.ts';
 export { normalizeDroppedPath } from './menu/input.ts';
 export { isInteractive, parseYesNo } from './menu/prompts.ts';
 
-const SCREENS: { [K in ScreenId]: Screen<K> } = {
+export const SCREENS: { [K in ScreenId]: Screen<K> } = {
   home: homeScreen,
   check: checkScreen,
   login: loginScreen,

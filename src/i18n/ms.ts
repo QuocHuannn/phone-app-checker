@@ -553,9 +553,73 @@ export const ms = {
 
   // #region excel
 
+  excelLegacy:
+    'Ini fail Excel lama (.xls), atau fail Excel yang dilindungi kata laluan. Buka dalam Excel, buang kata laluannya jika ada, simpan sebagai "Excel Workbook (.xlsx)", kemudian gunakan fail itu.',
+  excelNotWorkbook: 'Fail ini bukan buku kerja Excel yang boleh dibaca. Buka dalam Excel, simpan sebagai "Excel Workbook (.xlsx)", kemudian gunakan fail itu.',
+  excelDamaged: 'Fail Excel ini rosak atau tidak lengkap. Buka dalam Excel, simpan dengan nama baharu sebagai "Excel Workbook (.xlsx)", kemudian gunakan fail baharu itu.',
+  excelTooBig: ({ size, limit }) =>
+    `Fail Excel ini terlalu besar: ${size} MB selepas dinyahmampat, hadnya ${limit} MB. Salin hanya helaian yang ada nombor telefon ke fail baharu, atau simpan sebagai "CSV UTF-8".`,
+  excelTooSpread: 'Helaian ini mempunyai isi dalam sel yang jauh di kanan atau di bawah senarai, jadi terlalu besar untuk dibaca. Salin hanya senarainya ke fail baharu.',
+  excelSheetEmpty: ({ sheet }) => `Helaian "${sheet}" kosong.`,
+  excelSheetMissing: ({ sheet, list }) => `Tiada helaian "${sheet}" dalam fail ini. Helaian yang ada: ${list}`,
+  excelSeveralSheets: ({ list }) => `Beberapa helaian dalam fail ini mempunyai nombor telefon: ${list}. Pilih satu dengan --sheet <nama atau nombor>.`,
+  excelHiddenSheets: ({ list }) =>
+    `Hanya helaian tersembunyi dalam fail ini mempunyai nombor telefon: ${list}. Jika itulah senarainya, pilih dengan --sheet <nama atau nombor>.`,
+  excelTooManyRows: ({ rows, columns, maxRows, maxColumns }) =>
+    `Keputusan akan mempunyai ${rows} baris dan ${columns} lajur, sedangkan satu helaian Excel memuatkan paling banyak ${maxRows} baris dan ${maxColumns} lajur. Simpan keputusan sebagai .csv.`,
+  excelFileSheet: ({ file, sheet }) => `${file}, helaian "${sheet}"`,
+  excelCutCells: ({ count }) => `${count} sel mempunyai teks melebihi had Excel (32,767 aksara) dan dipendekkan dalam fail keputusan; fail anda sendiri tidak berubah.`,
+  excelOpenBefore: ({ path }) => `${path} sedang dibuka dalam program lain. Tutupnya sebelum semakan tamat; jika tidak, keputusan disimpan di sebelahnya dengan nama lain.`,
+  excelOpenMoved: ({ path, moved }) => `${path} sedang dibuka dalam program lain, jadi ia dibiarkan. Keputusan berada di ${moved}`,
+  excelCompanionFailed: ({ path, reason }) => `Fail CSV tambahan ${path} tidak dapat ditulis (${reason}). Keputusan Excel sudah lengkap.`,
+  jobGone: 'Semakan ini tiada lagi dalam sejarah, jadi tidak boleh disambung. Mulakan semakan baharu dengan fail yang sama: jawapan yang disimpan digunakan semula.',
+  jobContinued: ({ time }) => `Menyambung semakan yang bermula pada ${time}: jawapannya disimpan sehingga seluruh senarai selesai.`,
+  jobColumnMoved: ({ title }) =>
+    `Lajur "${title}" tidak lagi berada di tempat yang sama seperti semasa semakan ini bermula. Mulakan semakan baharu dan pilih lajurnya semula; jawapan yang disimpan digunakan semula.`,
+
+  xlsxNumber: 'Nombor piawai',
+  xlsxConsent: 'Persetujuan',
+  xlsxCheckedAt: 'Disemak pada',
+  xlsxYes: 'Ada',
+  xlsxNotFound: 'Tidak dijumpai',
+  xlsxUnknown: 'Belum jelas',
+  xlsxNotApplicable: 'Tidak berkenaan',
+  xlsxInvalid: 'Nombor salah',
+  xlsxPhone: 'No. telefon',
+  xlsxColumn: ({ n }) => `Lajur ${n}`,
+  xlsxSheetAll: 'Semua',
+  xlsxSheetApp: ({ app }) => `Ada ${app}`,
+  xlsxSheetSummary: 'Ringkasan',
+  xlsxFile: 'Nama fail',
+  xlsxSourceSheet: 'Nama helaian',
+  xlsxWrittenAt: 'Keputusan ditulis pada',
+  xlsxRowsTotal: 'Baris dalam senarai',
+  xlsxRowsCheck: 'Nombor berbeza yang disemak',
+  xlsxRowsDuplicate: 'Baris dengan nombor berulang',
+  xlsxRowsInvalid: 'Baris dengan nombor salah',
+  xlsxRowsNoConsent: 'Baris tanpa persetujuan (tidak disemak)',
+  xlsxApp: 'Aplikasi',
+  xlsxOldAnswers: 'Antaranya jawapan lama',
+  xlsxNoteNotFound: '"Tidak dijumpai" bukan bukti bahawa orang itu tiada akaun: nombornya mungkin disembunyikan daripada carian.',
+  xlsxNoteUnknown: '"Belum jelas" bermaksud belum ada jawapan: semak senarai yang sama sekali lagi untuk bertanya.',
+  xlsxNoteOld: 'Jawapan lama datang daripada semakan terdahulu dan mungkin sudah berubah.',
+
   // #endregion excel
 
   // #region consent
+
+  consentSameColumn: 'Lajur telefon dan lajur persetujuan ialah lajur yang sama. Pilih lajur yang menyatakan siapa yang bersetuju.',
+  consentColumnMissing: ({ name, list }) => `Lajur persetujuan "${name}" tidak dijumpai. Lajur yang ada: ${list}`,
+  consentYesIsNo: ({ value }) => `"${value}" bermaksud tidak, jadi tidak boleh dikira sebagai ya.`,
+  consentRead: ({ column, yes, no, empty, unclear }) =>
+    `Lajur persetujuan "${column}": ${yes} ya, ${no} tidak, ${empty} kosong, ${unclear} tidak jelas. Hanya nombor dengan ya yang jelas dicari.`,
+  consentUnclear: ({ list }) => `Jawapan tidak jelas, tidak dicari: ${list}. Jika maksudnya ya, namakan dengan --consent-yes <nilai>.`,
+  consentConflicts: ({ count }) => `${count} nombor mempunyai ya pada satu baris dan tidak pada baris lain, jadi tidak dicari.`,
+  consentStored: ({ count }) => `${count} orang tanpa persetujuan masih mempunyai jawapan tersimpan daripada semakan terdahulu. Jawapan itu tidak ditunjukkan dalam keputusan ini, dan tidak dipadam.`,
+  consentNobody: 'Tiada nombor sah dengan ya yang jelas dalam lajur persetujuan, jadi tiada apa yang dicari.',
+  consentGiven: 'Bersetuju',
+  consentNotGiven: 'Belum bersetuju',
+  consentConflict: 'Jawapan bercanggah',
 
   // #endregion consent
 

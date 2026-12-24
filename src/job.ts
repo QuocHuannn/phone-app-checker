@@ -1,0 +1,156 @@
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { APP_SCOPE } from './adapters/index.ts';
+import { safeLabel, type ParsedInput } from './csv.ts';
+import { openRunHistory, type AppProgress, type RunEntry, type RunInput } from './history.ts';
+import { LOCK_FILE } from './lock.ts';
+import { safeStat } from './safe-stat.ts';
+import { selectPending } from './scheduler.ts';
+import type { Store } from './store.ts';
+import type { App, PhoneNumber } from './types.ts';
+
+/*
+ * A job is one phone list checked to the end, however many runs that takes: a list longer than the daily limit is checked
+ * a part a day, and every run that continues it has the same id and start time in `runs.json`.
+ */
+
+/**
+ * How old an answer may be for a run of a job that began at `startedAt`. Answers this job fetched stay good until it is
+ * done; otherwise a list that needs longer than the max age never ends, because its first answers expire before the last.
+ */
+export function jobMaxAge(maxAgeMs: number, startedAt: number, now: number): number {
+  // One more than the age of the job: an answer is good while it is younger than this.
+  return startedAt < now ? Math.max(maxAgeMs, now - startedAt + 1) : maxAgeMs;
+}
+
+export interface JobClock {
+  startedAt: number;
+  /** The max age the user chose; `jobMaxAge` widens it. */
+  maxAgeMs: number;
+  now: number;
+}
+
+/** How far the job is, per app. A number that was asked about and stayed unknown was tried. */
+export function jobProgress(
+  store: Store,
+  apps: readonly App[],
+  numbers: readonly PhoneNumber[],
+  { startedAt, maxAgeMs, now }: JobClock,
+): Partial<Record<App, AppProgress>> {
+  const progress: Partial<Record<App, AppProgress>> = {};
+  for (const app of apps) {
+    const asked = numbers.filter((number) => APP_SCOPE[app](number));
+    const stored = store.allResults(app);
+    const unanswered = store.unansweredSince(app);
+    const counts = { yes: 0, not_found: 0, unknown: 0 };
+    for (const { e164 } of asked) {
+      const status = stored.get(e164)?.status;
+      if (status !== undefined) counts[status] += 1;
+    }
+    const pending = selectPending({ store, numbers: asked, maxAgeMs: jobMaxAge(maxAgeMs, startedAt, now), stored }, app, now);
+    const untried = pending.filter(({ e164 }) => Math.max(stored.get(e164)?.checkedAt ?? 0, unanswered.get(e164) ?? 0) < startedAt);
+    progress[app] = { needed: asked.length, tried: asked.length - untried.length, yes: counts.yes, notFound: counts.not_found, unknown: counts.unknown };
+  }
+  return progress;
+}
+
+/**
+ * A job is finished when every number was tried once on the apps in `usable`, those with an account: on the others there is
+ * nothing to go on with. Numbers that stayed unknown do not keep it open: some never get an answer, and checking the list
+ * again asks them anyway.
+ */
+export function isFinished(progress: Partial<Record<App, AppProgress>>, usable: readonly App[]): boolean {
+  return usable.length > 0 && usable.every((app) => (progress[app]?.tried ?? 0) >= (progress[app]?.needed ?? 0));
+}
+
+/** A title from the file is only remembered when it cannot be a phone number or other customer data. */
+function safeTitle(title: string | undefined): string | undefined {
+  const text = title?.trim() ?? '';
+  return text !== '' && safeLabel(text) === text ? text : undefined;
+}
+
+/** How to read the phone list again: where things are in it, never what it says. Undefined when the file is gone. */
+export function describeInput(path: string, input: ParsedInput): RunInput | undefined {
+  const stat = safeStat(path);
+  if (stat === undefined) return undefined;
+  const columnTitle = input.hasHeader ? safeTitle(input.column) : undefined;
+  const consentTitle = safeTitle(input.consent?.title);
+  return {
+    format: input.sheet === undefined ? 'csv' : 'xlsx',
+    size: stat.size,
+    mtimeMs: stat.mtimeMs,
+    width: input.titles.length,
+    column: input.columnNumber,
+    ...(columnTitle === undefined ? {} : { columnTitle }),
+    ...(input.sheet === undefined ? {} : { sheet: safeTitle(input.sheet.name) ?? String(input.sheet.index) }),
+    ...(input.consent === undefined ? {} : { consentColumn: input.consent.column }),
+    ...(consentTitle === undefined ? {} : { consentTitle }),
+  };
+}
+
+/** What became of the phone list of a run. Its size and time are enough to tell; the content is not remembered in any form. */
+export function inputState(run: Pick<RunEntry, 'csv' | 'input'>): 'same' | 'changed' | 'missing' {
+  const stat = safeStat(run.csv);
+  if (stat === undefined || !stat.isFile()) return 'missing';
+  return stat.size === run.input?.size && stat.mtimeMs === run.input.mtimeMs ? 'same' : 'changed';
+}
+
+/** The column of a remembered run that now has another title in `input`: the user has to choose again, nothing is guessed. */
+export function movedColumn(was: RunInput, input: ParsedInput): 'phone' | 'consent' | undefined {
+  const titleOf = (column: number): string | undefined => safeTitle(input.titles[column - 1]);
+  if (was.columnTitle !== undefined && titleOf(was.column) !== was.columnTitle) return 'phone';
+  if (was.consentColumn !== undefined && was.consentTitle !== undefined && titleOf(was.consentColumn) !== was.consentTitle) return 'consent';
+  return undefined;
+}
+
+/** Whether the process that recorded `run` is still working on it: it holds the run lock from before the record until the end. */
+export function isRunning(run: Pick<RunEntry, 'state' | 'pid'>, dataDir: string): boolean {
+  if (run.state !== 'running' || run.pid === undefined) return false;
+  try {
+    if ((JSON.parse(readFileSync(join(dataDir, LOCK_FILE), 'utf8')) as { pid?: unknown } | null)?.pid !== run.pid) return false;
+    process.kill(run.pid, 0);
+    return true;
+  } catch (error) {
+    // EPERM: the process exists but belongs to someone else. Anything else: no lock, or nobody behind it.
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+const sameApps = (a: readonly App[], b: readonly App[]): boolean => a.length === b.length && a.every((app) => b.includes(app));
+const sameChoices = (a: RunInput | undefined, b: RunInput | undefined): boolean =>
+  a?.sheet === b?.sheet && a?.column === b?.column && a?.consentColumn === b?.consentColumn;
+
+/**
+ * The newest job that is not finished, for "continue". `interrupted` means that its last run ended without a word: the
+ * window was closed, the program crashed or the power went. A list that was started again later counts by its newest job.
+ */
+export function unfinishedRun(dataDir: string): { run: RunEntry; interrupted: boolean } | undefined {
+  const runs = openRunHistory(dataDir)?.list() ?? [];
+  const run = runs.find(
+    (candidate, n) =>
+      candidate.id !== undefined &&
+      candidate.state !== 'finished' &&
+      !isRunning(candidate, dataDir) &&
+      !runs.slice(0, n).some((newer) => newer.csv === candidate.csv && sameChoices(newer.input, candidate.input)),
+  );
+  return run === undefined ? undefined : { run, interrupted: run.state === 'running' };
+}
+
+/** What a check that is about to start asks for. */
+export interface JobRequest {
+  csv: string;
+  input: RunInput | undefined;
+  apps: readonly App[];
+  maxAgeMs: number;
+  now: number;
+}
+
+/**
+ * The job that running the same command again continues: the same unchanged file, the same choices, not finished and last
+ * worked on within the max age. After a longer pause the user expects fresh answers, so that is a new job.
+ */
+export function jobToContinue(runs: readonly RunEntry[], { csv, input, apps, maxAgeMs, now }: JobRequest): RunEntry | undefined {
+  const latest = runs.find((run) => run.csv === resolve(csv) && sameChoices(run.input, input) && sameApps(run.apps, apps));
+  if (latest?.id === undefined || latest.state === 'finished' || now - latest.at > maxAgeMs) return undefined;
+  return latest.input?.size === input?.size && latest.input?.mtimeMs === input?.mtimeMs ? latest : undefined;
+}

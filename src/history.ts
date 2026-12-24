@@ -23,15 +23,43 @@ export interface ReportStamp {
   mtimeMs: number;
 }
 
+/** How to read the phone list of a run again. Positions and titles only; a title is absent when it could be customer data. */
+export interface RunInput {
+  format: 'csv' | 'xlsx';
+  size: number;
+  mtimeMs: number;
+  /** Number of columns. */
+  width: number;
+  /** Name of the sheet, or its 1-based position when the name could be customer data. */
+  sheet?: string;
+  /** 1-based, like `consentColumn`. */
+  column: number;
+  columnTitle?: string;
+  consentColumn?: number;
+  consentTitle?: string;
+}
+
+/** How far a job is on one app: `needed` numbers to ask about, `tried` of them asked at least once (or answered before). */
+export interface AppProgress {
+  needed: number;
+  tried: number;
+  yes: number;
+  notFound: number;
+  unknown: number;
+}
+
+/** `running` is written when a run starts and stays when it ends without a word (see `isRunning` in job.ts). */
+export type RunState = 'running' | 'stopped' | 'finished';
+
 /** One remembered check run: where its inputs, report and log are, and its counts; never numbers, names or answers. */
 export interface RunEntry {
-  /** Epoch milliseconds when the check finished writing its report. */
+  /** Epoch milliseconds when the check finished writing its report; while it runs, when it started. */
   at: number;
-  /** Absolute path of the input CSV that was checked. */
+  /** Absolute path of the phone list that was checked: a CSV or a workbook. */
   csv: string;
   /** Apps the run covered (a report column still exists per unchecked app, as `skipped`). */
   apps: App[];
-  /** Rows in the input CSV (invalid numbers included). */
+  /** Rows in the phone list (invalid numbers included). */
   rows: number;
   /** Absolute path of the report the run wrote; may not exist any more. */
   report: string;
@@ -43,6 +71,15 @@ export interface RunEntry {
   counts?: RunCounts;
   /** Absent for runs recorded before 0.4.0, or when the file could not be looked at. */
   reportStamp?: ReportStamp;
+  /** The same for every run that continues one job, and so is `startedAt`. The fields from here on are absent for runs recorded before 0.4.0. */
+  id?: string;
+  /** Epoch milliseconds when the first run of the job started. */
+  startedAt?: number;
+  state?: RunState;
+  /** Process that works on it, while `state` is `running`. */
+  pid?: number;
+  input?: RunInput;
+  progress?: Partial<Record<App, AppProgress>>;
 }
 
 interface RunFile {
@@ -77,6 +114,50 @@ function parseStamp(value: unknown): ReportStamp | undefined {
   return { size: raw.size, mtimeMs: raw.mtimeMs };
 }
 
+const RUN_STATES: readonly unknown[] = ['running', 'stopped', 'finished'] satisfies RunState[];
+const isText = (value: unknown): value is string => typeof value === 'string';
+
+function parseInput(value: unknown): RunInput | undefined {
+  const raw = value as Partial<RunInput> | null | undefined;
+  if (raw === null || typeof raw !== 'object' || (raw.format !== 'csv' && raw.format !== 'xlsx')) return undefined;
+  const { format, size, mtimeMs, width, column, sheet, columnTitle, consentColumn, consentTitle } = raw;
+  if (!isCount(size) || !isCount(mtimeMs) || !isCount(width) || !isCount(column)) return undefined;
+  return {
+    format,
+    size,
+    mtimeMs,
+    width,
+    column,
+    ...(isText(sheet) ? { sheet } : {}),
+    ...(isText(columnTitle) ? { columnTitle } : {}),
+    ...(isCount(consentColumn) ? { consentColumn } : {}),
+    ...(isText(consentTitle) ? { consentTitle } : {}),
+  };
+}
+
+function parseProgress(value: unknown, apps: readonly App[]): Partial<Record<App, AppProgress>> | undefined {
+  if (value === null || typeof value !== 'object') return undefined;
+  const progress: Partial<Record<App, AppProgress>> = {};
+  for (const app of apps) {
+    const raw = (value as Partial<Record<App, Partial<AppProgress> | null>>)[app];
+    if (raw === undefined || raw === null) return undefined;
+    const { needed, tried, yes, notFound, unknown } = raw;
+    if (!isCount(needed) || !isCount(tried) || !isCount(yes) || !isCount(notFound) || !isCount(unknown)) return undefined;
+    progress[app] = { needed, tried, yes, notFound, unknown };
+  }
+  return progress;
+}
+
+/**
+ * What a job needs to be continued. All or nothing: a run without one of these (written by 0.3.0, or damaged) stays in the
+ * list and cannot be continued.
+ */
+function parseJob(run: Partial<RunEntry>): Pick<RunEntry, 'id' | 'startedAt' | 'state' | 'pid' | 'input'> {
+  const input = parseInput(run.input);
+  if (!isText(run.id) || !isCount(run.startedAt) || !RUN_STATES.includes(run.state) || input === undefined) return {};
+  return { id: run.id, startedAt: run.startedAt, state: run.state as RunState, input, ...(isCount(run.pid) ? { pid: run.pid } : {}) };
+}
+
 /** A stored run is kept only when every field has the right shape; unknown app names are dropped, not the run. */
 function parseRun(entry: unknown): RunEntry | undefined {
   if (entry === null || typeof entry !== 'object') return undefined;
@@ -86,6 +167,7 @@ function parseRun(entry: unknown): RunEntry | undefined {
   const apps = run.apps.filter((app): app is App => typeof app === 'string' && (APPS as readonly string[]).includes(app));
   const counts = parseCounts(run.counts, apps);
   const reportStamp = parseStamp(run.reportStamp);
+  const progress = parseProgress(run.progress, apps);
   return {
     at: run.at,
     csv: run.csv,
@@ -96,6 +178,8 @@ function parseRun(entry: unknown): RunEntry | undefined {
     ...(isCount(run.column) ? { column: run.column } : {}),
     ...(counts === undefined ? {} : { counts }),
     ...(reportStamp === undefined ? {} : { reportStamp }),
+    ...parseJob(run),
+    ...(progress === undefined ? {} : { progress }),
   };
 }
 
@@ -196,7 +280,10 @@ export class RunHistory {
     return this.read().runs;
   }
 
-  /** Remember a run (newest first, capped at twenty); a no-op when the file cannot be written. */
+  /**
+   * Remember a run (newest first, capped at twenty); a no-op when the file cannot be written. A run with the `id` of an
+   * earlier one takes its place: it says how the job stands now.
+   */
   add(run: RunEntry): void {
     const entry: RunEntry = {
       ...run,
@@ -204,7 +291,8 @@ export class RunHistory {
       report: resolve(run.report),
       log: run.log === '' ? '' : resolve(run.log),
     };
-    this.write({ runs: [entry, ...this.read().runs].slice(0, RUN_LIMIT) });
+    const others = this.read().runs.filter((other) => other.id === undefined || other.id !== entry.id);
+    this.write({ runs: [entry, ...others].slice(0, RUN_LIMIT) });
   }
 }
 

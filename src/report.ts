@@ -1,31 +1,17 @@
-import { randomBytes } from 'node:crypto';
-import {
-  accessSync,
-  closeSync,
-  constants,
-  existsSync,
-  fsyncSync,
-  lstatSync,
-  openSync,
-  readdirSync,
-  readSync,
-  realpathSync,
-  renameSync,
-  statSync,
-  unlinkSync,
-  writeSync,
-} from 'node:fs';
+import { accessSync, closeSync, constants, existsSync, lstatSync, openSync, readdirSync, readSync, realpathSync, statSync, unlinkSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { stringify } from 'csv-stringify/sync';
 import { stringify as createCsvStringifier } from 'csv-stringify';
 import { APP_SCOPE } from './adapters/index.ts';
 import type { InputEntry } from './csv.ts';
+import { replaceFile, writeAll } from './replace-file.ts';
 import { safeStat } from './safe-stat.ts';
 import { isFresh } from './scheduler.ts';
 import type { Store, StoredResult } from './store.ts';
 import { APPS, type App, type PhoneNumber, type Status } from './types.ts';
 import { displayWidth, PLAIN_UI, formatDuration, type Paint, type Ui } from './ui.ts';
 import { translator, type Translator } from './i18n/index.ts';
+import { isUntouchedWorkbook } from './xlsx-read.ts';
 
 export const STATUSES: readonly Status[] = ['yes', 'not_found', 'unknown', 'skipped', 'invalid'];
 
@@ -98,6 +84,7 @@ function isCurrent(result: StoredResult, { now, maxAgeMs, runStartedAt }: Report
  * any stored result of the row (an `unknown` attempt included) and says nothing about each app;
  * `<app>_checked_at` / `<app>_stale` give the time of the yes/not_found itself and whether it is
  * older than the max age (or dated in the future), i.e. a retained result a refresh did not replace.
+ * A number in `withheld` (nobody agreed to have it looked up) is `skipped` for every app: a stored answer is not shown.
  */
 export function buildReport(
   store: Store,
@@ -106,6 +93,7 @@ export function buildReport(
   freshness: ReportFreshness,
   /** Results already loaded per app; maps missing an app fall back to one `allResults` call. */
   stored?: Partial<Record<App, Map<string, StoredResult>>>,
+  withheld?: ReadonlySet<string>,
 ): ReportRow[] {
   const selected = new Set<App>(apps);
   const results = {} as Record<App, Map<string, StoredResult>>;
@@ -120,8 +108,9 @@ export function buildReport(
       return { input: entry.input, e164: '', country: '', statuses, observations, lastCheckedAt: undefined };
     }
     let lastCheckedAt: number | undefined;
+    const hidden = withheld?.has(phone.e164) === true;
     for (const app of APPS) {
-      if (!selected.has(app) || !APP_SCOPE[app](phone)) {
+      if (hidden || !selected.has(app) || !APP_SCOPE[app](phone)) {
         statuses[app] = 'skipped';
         continue;
       }
@@ -300,11 +289,20 @@ function looksLikePriorReport(path: string): boolean {
   }
 }
 
-/** True for a regular file (no link) with something in it that this tool wrote as a report; false when it cannot be read. */
+/** The report is a workbook when its name says so, and a CSV under any other name. */
+export function isWorkbookPath(path: string): boolean {
+  return extname(path).toLowerCase() === '.xlsx';
+}
+
+/**
+ * True for a regular file (no link) with something in it that this tool wrote as a report; false when it cannot be read.
+ * A workbook that another program saved since does not count: it may hold somebody's notes.
+ */
 export function isPriorReport(path: string): boolean {
   try {
     const stat = lstatSync(path, { throwIfNoEntry: false });
-    return stat !== undefined && stat.isFile() && stat.size > 0 && looksLikePriorReport(path);
+    if (stat === undefined || !stat.isFile() || stat.size === 0) return false;
+    return isWorkbookPath(path) ? isUntouchedWorkbook(path) : looksLikePriorReport(path);
   } catch {
     return false;
   }
@@ -383,8 +381,9 @@ export function checkReportTarget(path: string, target: ReportTarget = {}): stri
     return dest;
   }
   if (!existing.isFile()) throw new ReportTargetError('not_a_file', `--out ${path} exists and is not a regular file`);
-  if (target.force !== true && !looksLikePriorReport(dest)) {
-    throw new ReportTargetError('foreign', `--out ${path} already exists and is not a report written by this tool; pass --force to overwrite it`);
+  if (target.force !== true && !(isWorkbookPath(dest) ? existing.size === 0 || isUntouchedWorkbook(dest) : looksLikePriorReport(dest))) {
+    const what = isWorkbookPath(dest) ? 'is not a workbook written by this tool, or was saved by another program since' : 'is not a report written by this tool';
+    throw new ReportTargetError('foreign', `--out ${path} already exists and ${what}; pass --force to overwrite it`);
   }
   return dest;
 }
@@ -421,64 +420,55 @@ function removeStaleTemps(dest: string): void {
 const WRITE_FLUSH_SIZE = 256 * 1024;
 
 /**
- * Write the report atomically: an exclusive, unpredictable mode-0600 temp file in the destination
- * directory, fsynced, then renamed over the destination. Never follows a symlink and never touches
- * a pre-existing temp path. Rows are serialized one at a time through csv-stringify's incremental
- * engine and flushed to the file, so the whole CSV string is never held in memory; the bytes are
- * identical to `formatReportCsv(rows)`.
+ * Write the CSV report to an open file. Rows are serialized one at a time through csv-stringify's incremental engine, so
+ * the whole CSV string is never held in memory; the bytes are identical to `formatReportCsv(rows)`.
  */
-export function writeReport(path: string, rows: ReportRow[], target: ReportTarget = {}): void {
+function writeReportCsv(fd: number, rows: readonly ReportRow[]): void {
+  // The Stringifier's transform api is what its stream wrapper calls for every record; driving
+  // it directly keeps this writer synchronous like the rest of the store/report layer while a
+  // serialized row is written as soon as it exists, never buffered into one report string.
+  const stringifier = createCsvStringifier({ header: true, columns: [...REPORT_COLUMNS] }) as unknown as {
+    api: {
+      __transform: (record: string[], push: (chunk: string) => void) => Error | undefined;
+      bom: (push: (chunk: string) => void) => unknown;
+      headers: (push: (chunk: string) => void) => Error | undefined;
+    };
+  };
+  let pending = '';
+  const flush = () => {
+    writeAll(fd, Buffer.from(pending, 'utf8'));
+    pending = '';
+  };
+  const push = (chunk: string) => {
+    pending += chunk;
+    if (pending.length >= WRITE_FLUSH_SIZE) flush();
+  };
+  for (const row of rows) {
+    const error = stringifier.api.__transform(reportCells(row), push);
+    if (error !== undefined) throw error;
+  }
+  if (rows.length === 0) {
+    // An empty report is still the header line, which the engine emits from its flush step.
+    stringifier.api.bom(push);
+    const error = stringifier.api.headers(push);
+    if (error !== undefined) throw error;
+  }
+  flush();
+}
+
+/**
+ * Put a finished report at `path`, atomically (see `replaceFile`), and return where it went: beside it under the first
+ * free name when a spreadsheet program has the old one open. `write` gets the empty file.
+ */
+export function writeReportFile(path: string, write: (fd: number) => void, target: ReportTarget = {}): string {
   const dest = checkReportTarget(path, target);
   removeStaleTemps(dest);
-  const tmp = join(dirname(dest), `.${basename(dest)}.${randomBytes(8).toString('hex')}.tmp`);
-  const fd = openSync(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600);
-  try {
-    try {
-      // The Stringifier's transform api is what its stream wrapper calls for every record; driving
-      // it directly keeps this writer synchronous like the rest of the store/report layer while a
-      // serialized row is written as soon as it exists, never buffered into one report string.
-      const stringifier = createCsvStringifier({ header: true, columns: [...REPORT_COLUMNS] }) as unknown as {
-        api: {
-          __transform: (record: string[], push: (chunk: string) => void) => Error | undefined;
-          bom: (push: (chunk: string) => void) => unknown;
-          headers: (push: (chunk: string) => void) => Error | undefined;
-        };
-      };
-      let pending = '';
-      const flush = () => {
-        const data = Buffer.from(pending, 'utf8');
-        pending = '';
-        // A full disk or a file-size limit can take only part of a write without failing it; the next write then says why.
-        for (let written = 0; written < data.length; ) written += writeSync(fd, data, written, data.length - written);
-      };
-      const push = (chunk: string) => {
-        pending += chunk;
-        if (pending.length >= WRITE_FLUSH_SIZE) flush();
-      };
-      for (const row of rows) {
-        const error = stringifier.api.__transform(reportCells(row), push);
-        if (error !== undefined) throw error;
-      }
-      if (rows.length === 0) {
-        // An empty report is still the header line, which the engine emits from its flush step.
-        stringifier.api.bom(push);
-        const error = stringifier.api.headers(push);
-        if (error !== undefined) throw error;
-      }
-      flush();
-      fsyncSync(fd);
-    } finally {
-      closeSync(fd);
-    }
-    renameSync(tmp, dest);
-  } catch (error) {
-    try {
-      unlinkSync(tmp);
-    } catch {
-      // The temp file may already be gone (renamed); nothing else to clean.
-    }
-    throw error;
-  }
+  return replaceFile(dest, write, () => freeSibling(dest));
+}
+
+/** Write the CSV report; returns where it went, like `writeReportFile`. */
+export function writeReport(path: string, rows: ReportRow[], target: ReportTarget = {}): string {
+  return writeReportFile(path, (fd) => writeReportCsv(fd, rows), target);
 }
 
 export function summarize(rows: ReportRow[]): ReportSummary {

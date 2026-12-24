@@ -551,9 +551,70 @@ export const ko = {
 
   // #region excel
 
+  excelLegacy: '이 파일은 이전 형식의 Excel 파일(.xls)이거나 암호로 보호된 Excel 파일입니다. Excel에서 열어 암호가 있으면 해제하고 "Excel 통합 문서(.xlsx)"로 저장한 뒤 그 파일을 사용하세요.',
+  excelNotWorkbook: '이 프로그램이 읽을 수 있는 Excel 통합 문서가 아닙니다. Excel에서 열어 "Excel 통합 문서(.xlsx)"로 저장한 뒤 그 파일을 사용하세요.',
+  excelDamaged: '이 Excel 파일은 손상되었거나 불완전합니다. Excel에서 열어 새 이름의 "Excel 통합 문서(.xlsx)"로 저장한 뒤 새 파일을 사용하세요.',
+  excelTooBig: ({ size, limit }) =>
+    `이 Excel 파일은 너무 커서 읽을 수 없습니다. 압축을 풀면 ${size}MB이고 한도는 ${limit}MB입니다. 전화번호가 있는 시트만 새 파일로 복사하거나 "CSV UTF-8"로 저장하세요.`,
+  excelTooSpread: '이 시트에는 목록에서 오른쪽이나 아래로 아주 멀리 떨어진 셀에 내용이 있어 너무 커서 읽을 수 없습니다. 목록만 새 파일로 복사해 사용하세요.',
+  excelSheetEmpty: ({ sheet }) => `"${sheet}" 시트가 비어 있습니다.`,
+  excelSheetMissing: ({ sheet, list }) => `이 파일에 "${sheet}" 시트가 없습니다. 있는 시트: ${list}`,
+  excelSeveralSheets: ({ list }) => `이 파일에는 전화번호가 있는 시트가 여러 개입니다: ${list}. --sheet <이름 또는 번호>로 하나를 선택하세요.`,
+  excelHiddenSheets: ({ list }) => `이 파일에서는 숨겨진 시트에만 전화번호가 있습니다: ${list}. 이 목록이 맞다면 --sheet <이름 또는 번호>로 선택하세요.`,
+  excelTooManyRows: ({ rows, columns, maxRows, maxColumns }) =>
+    `결과가 ${rows}행 ${columns}열이 되는데 Excel 시트는 최대 ${maxRows}행 ${maxColumns}열까지만 담을 수 있습니다. 결과를 .csv로 저장하세요.`,
+  excelFileSheet: ({ file, sheet }) => `${file}, "${sheet}" 시트`,
+  excelCutCells: ({ count }) => `셀 ${count}개의 글이 Excel 한도(32,767자)보다 길어 결과 파일에서 줄였습니다. 원본 파일은 그대로입니다.`,
+  excelOpenBefore: ({ path }) => `${path} 파일이 다른 프로그램에서 열려 있습니다. 확인이 끝나기 전에 닫으세요. 닫지 않으면 결과를 그 옆에 다른 이름으로 저장합니다.`,
+  excelOpenMoved: ({ path, moved }) => `${path} 파일이 다른 프로그램에서 열려 있어 그대로 두었습니다. 결과 위치: ${moved}`,
+  excelCompanionFailed: ({ path, reason }) => `추가 CSV 파일 ${path}을(를) 쓸 수 없습니다(${reason}). Excel 결과는 완전합니다.`,
+  jobGone: '이 확인 작업은 기록에 더 이상 없어 이어서 할 수 없습니다. 같은 파일로 새로 시작하세요. 저장된 답변은 다시 사용됩니다.',
+  jobContinued: ({ time }) => `${time}에 시작한 확인을 이어서 합니다. 목록 전체가 끝날 때까지 답변을 유지합니다.`,
+  jobColumnMoved: ({ title }) => `"${title}" 열이 이 확인을 시작했을 때의 위치에 없습니다. 새로 시작해 열을 다시 선택하세요. 저장된 답변은 다시 사용됩니다.`,
+
+  xlsxNumber: '표준 번호',
+  xlsxConsent: '동의',
+  xlsxCheckedAt: '확인 시각',
+  xlsxYes: '있음',
+  xlsxNotFound: '찾을 수 없음',
+  xlsxUnknown: '불명확',
+  xlsxNotApplicable: '해당 없음',
+  xlsxInvalid: '잘못된 번호',
+  xlsxPhone: '전화번호',
+  xlsxColumn: ({ n }) => `${n}열`,
+  xlsxSheetAll: '전체',
+  xlsxSheetApp: ({ app }) => `${app} 있음`,
+  xlsxSheetSummary: '요약',
+  xlsxFile: '파일',
+  xlsxSourceSheet: '시트',
+  xlsxWrittenAt: '결과 작성 시각',
+  xlsxRowsTotal: '목록의 행 수',
+  xlsxRowsCheck: '확인한 서로 다른 번호',
+  xlsxRowsDuplicate: '번호가 중복된 행',
+  xlsxRowsInvalid: '번호가 잘못된 행',
+  xlsxRowsNoConsent: '동의하지 않은 행(확인 안 함)',
+  xlsxApp: '앱',
+  xlsxOldAnswers: '그중 오래된 답변',
+  xlsxNoteNotFound: '"찾을 수 없음"이 계정이 없다는 증거는 아닙니다. 상대방이 검색에서 번호를 숨겼을 수 있습니다.',
+  xlsxNoteUnknown: '"불명확"은 아직 답변이 없다는 뜻입니다. 같은 목록을 다시 확인하면 다시 물어봅니다.',
+  xlsxNoteOld: '오래된 답변은 이전 확인에서 나온 것이며 그 뒤 바뀌었을 수 있습니다.',
+
   // #endregion excel
 
   // #region consent
+
+  consentSameColumn: '전화번호 열과 동의 열이 같습니다. 누가 동의했는지 적힌 열을 선택하세요.',
+  consentColumnMissing: ({ name, list }) => `동의 열 "${name}"을(를) 찾을 수 없습니다. 있는 열: ${list}`,
+  consentYesIsNo: ({ value }) => `"${value}"은(는) 동의하지 않는다는 뜻이므로 동의로 셀 수 없습니다.`,
+  consentRead: ({ column, yes, no, empty, unclear }) =>
+    `동의 열 "${column}": 동의 ${yes}, 거부 ${no}, 빈칸 ${empty}, 불명확 ${unclear}. 분명히 동의한 번호만 조회합니다.`,
+  consentUnclear: ({ list }) => `불명확한 답변이라 조회하지 않음: ${list}. 동의한다는 뜻이면 --consent-yes <값>으로 지정하세요.`,
+  consentConflicts: ({ count }) => `번호 ${count}개는 한 행에는 동의, 다른 행에는 거부로 적혀 있어 조회하지 않습니다.`,
+  consentStored: ({ count }) => `동의하지 않은 ${count}명의 답변이 이전 확인에서 아직 저장되어 있습니다. 이 결과에는 표시하지 않으며 삭제하지도 않습니다.`,
+  consentNobody: '동의 열에 분명히 동의한다고 적힌 유효한 번호가 없어 조회할 것이 없습니다.',
+  consentGiven: '동의함',
+  consentNotGiven: '동의 안 함',
+  consentConflict: '동의 여부가 엇갈림',
 
   // #endregion consent
 

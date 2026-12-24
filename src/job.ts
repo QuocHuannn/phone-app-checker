@@ -81,8 +81,11 @@ function safeTitle(title: string | undefined): string | undefined {
   return text !== '' && safeLabel(text) === text ? text : undefined;
 }
 
-/** A text with this many digits could be a phone number, and there are few enough of those to try them all against a hash. */
-const NUMBER_DIGITS = 7;
+/**
+ * A text with this many digits could be a phone number: the shortest in use have five. There are few enough of them to try
+ * them all against a hash, because its salt stands beside it.
+ */
+const NUMBER_DIGITS = 5;
 const digest = (salt: string, text: string): string => createHash('sha256').update(`${salt}:${text}`).digest('base64url').slice(0, 22);
 
 /**

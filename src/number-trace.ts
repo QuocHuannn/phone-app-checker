@@ -1,6 +1,7 @@
 import { closeSync, openSync, readSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import type { parseDigits, parsePhoneNumberFromString } from 'libphonenumber-js/max';
+import { normalizePhone } from './phone.ts';
 import { maskPhone, type PhoneNumber } from './types.ts';
 
 /** Loaded on first use, like in src/phone.ts: `--help` and friends must not pay for it. */
@@ -8,15 +9,27 @@ type Lib = { parseDigits: typeof parseDigits; parsePhoneNumberFromString: typeof
 let lib: Lib | undefined;
 const lp = (): Lib => (lib ??= createRequire(import.meta.url)('libphonenumber-js/max') as Lib);
 
-/** What people and exports put between the digits of a number: `0901 234 567`, `+84 (0)90-123.4567`. */
-const GAP = String.raw`[\s()._-]{0,3}`;
+/**
+ * What can stand between the digits of a number, any number of times: `0901 234 567`, `+84 (0)90-123.4567`. A pattern stays
+ * fast with it as long as a digit comes before and after each one.
+ */
+const GAP = String.raw`[\s()._-]*`;
+/** `normalizePhone` skips nearly everything between the digits of a number with its country code: `84,901,234,567`. */
+const WIDE_GAP = String.raw`[^\d\p{L}#;*]*`;
+/** It does so for numbers with at least this many digits. */
+const WIDE_DIGITS = 8;
+/** A longer row of separators is made short, so that a number cut in two by a chunk is seen whole in the next. */
+const LONG_GAP = /[^\d\p{L}#;*+]{8,}/gu;
+const shortGaps = (text: string): string => text.replace(LONG_GAP, (gap) => (/[^\s()._-]/.test(gap) ? ',' : ' '));
 
 /** A national number this short is everywhere (years, prices, ids): it only counts together with its country code. */
 const SHORT_NATIONAL = 7;
 
 const CHUNK_BYTES = 1024 * 1024;
-/** Longer than any spelling of a number, so that one cut in two by a chunk is seen whole in the next. */
-const OVERLAP = 128;
+/** Longer than any spelling of a number with short gaps, and as far as the start of one is looked for. */
+const OVERLAP = 256;
+/** The last digits of a number: the same in every national way to write it. */
+const LAST_DIGITS = 6;
 
 /**
  * `text` with everything that `normalizePhone` takes for a digit or for a separator in its plain form: digits of other
@@ -74,28 +87,53 @@ function* decoded(chunks: Iterable<Buffer>): Generator<string> {
 export class NumberTrace {
   readonly masked: string;
   private readonly spelled: RegExp;
+  private readonly ending: RegExp | undefined;
+  private readonly phone: PhoneNumber;
   private readonly masks: readonly string[];
 
   constructor(phone: PhoneNumber) {
+    this.phone = phone;
     this.masked = maskPhone(phone.e164);
     const parsed = lp().parsePhoneNumberFromString(phone.e164);
     const national = parsed?.nationalNumber ?? phone.e164.slice(1);
     const code = parsed?.countryCallingCode ?? '';
     // The digits before the national number must be a prefix it is really written with. Any other digit there makes
     // it somebody else's number: +1 990 123 4567 ends in the digits of +84 90 123 4567.
-    const withCode = String.raw`(?:\+|00|011)?${GAP}${code}${GAP}0?`;
-    const prefix = national.length < SHORT_NATIONAL ? withCode : `(?:${withCode}|0|8)?`;
-    this.spelled = new RegExp(String.raw`(?<!\d)${prefix}${GAP}${[...national].join(GAP)}(?!\d)`, 'g');
+    const digits = [...code].join(GAP);
+    const withCode = String.raw`(?:(?:\+|0${GAP}0|0${GAP}1${GAP}1)${GAP})?${digits}${GAP}(?:0${GAP})?`;
+    const isShort = national.length < SHORT_NATIONAL;
+    const prefix = isShort ? withCode : `(?:${withCode}|[08]${GAP})?`;
+    const wide = code.length + national.length < WIDE_DIGITS ? '' : `|${[...code, ...national].join(WIDE_GAP)}`;
+    this.spelled = new RegExp(String.raw`(?<!\d)(?:${prefix}${[...national].join(GAP)}${wide})(?!\d)`, 'gu');
+    this.ending = isShort || phone.country === '' ? undefined : new RegExp(String.raw`${[...national.slice(-LAST_DIGITS)].join(GAP)}(?!\d)`, 'gu');
     this.masks = [`+${code}${national}`, `00${code}${national}`, `${code}${national}`, `0${national}`, national].map((spelling) => maskPhone(spelling));
   }
 
   /** Whether `text`, a piece of something longer unless told otherwise, holds the number. */
   private found(text: string, atStart = true, atEnd = true): boolean {
-    for (const match of text.matchAll(this.spelled)) {
+    for (const [start, end] of this.places(text)) {
       // A digit beyond the edge of the piece would make it another number; the next piece shows this place whole.
-      if ((match.index > 0 || atStart) && (match.index + match[0].length < text.length || atEnd)) return true;
+      if ((start > 0 || atStart) && (end < text.length || atEnd)) return true;
     }
     return false;
+  }
+
+  /** Where the number is in `text`, from and to. */
+  private *places(text: string): Generator<[start: number, end: number]> {
+    for (const { index, 0: spelling } of text.matchAll(this.spelled)) yield [index, index + spelling.length];
+    // Prefixes that only one country has, like 06 in Hungary, or a digit in the middle as in Argentina: the parser knows them.
+    if (this.ending === undefined) return;
+    for (const { index, 0: ending } of text.matchAll(this.ending)) {
+      const end = index + ending.length;
+      const from = Math.max(0, index - OVERLAP);
+      const before = /[+\d\s()._-]*$/.exec(text.slice(from, index))?.[0].length ?? 0;
+      for (let start = index - before; start < index; start += 1) {
+        if (!/[+\d]/.test(text[start] as string) || (start > 0 && /[+\d]/.test(text[start - 1] as string))) continue;
+        if (normalizePhone(text.slice(start, end), this.phone.country)?.e164 !== this.phone.e164) continue;
+        yield [start, end];
+        break;
+      }
+    }
   }
 
   inText(text: string): boolean {
@@ -112,7 +150,7 @@ export class NumberTrace {
     let text = '';
     let atStart = true;
     for (const piece of pieces) {
-      text += plainNumbers(piece);
+      text = shortGaps(text + plainNumbers(piece));
       if (this.found(text, atStart, false)) return true;
       if (text.length <= OVERLAP) continue;
       text = text.slice(-OVERLAP);
@@ -145,7 +183,16 @@ export class NumberTrace {
   mask(text: string): string {
     // Only a text that spells the number in an unusual way is changed as a whole: a path keeps its slashes.
     const plain = plainNumbers(text);
-    const count = (where: string): number => [...where.matchAll(this.spelled)].length;
-    return (count(plain) > count(text) ? plain : text).replace(this.spelled, (spelling) => maskPhone(spelling.replace(/[^\d+]/g, '')));
+    const found = [...this.places(text)];
+    const foundPlain = [...this.places(plain)];
+    const [source, places] = foundPlain.length > found.length ? [plain, foundPlain] : [text, found];
+    let masked = '';
+    let at = 0;
+    for (const [start, end] of places.sort(([a], [b]) => a - b)) {
+      if (end <= at) continue; // The same place, found in two ways.
+      masked += source.slice(at, Math.max(at, start)) + maskPhone(source.slice(Math.max(at, start), end).replace(/[^\d+]/g, ''));
+      at = end;
+    }
+    return masked + source.slice(at);
   }
 }

@@ -98,7 +98,7 @@ describe('erase', () => {
     expect(readFileSync(report, 'utf8')).toContain(DIGITS);
   });
 
-  it('cleans what older versions left in the free space of the file, although no row has the number any more', () => {
+  it('cleans what older versions left in the free space of the file, although no row has the number any more', async () => {
     withStore((store) => store.saveResults('telegram', new Map([[OTHER.e164, 'yes']]), NOW));
     const old = new DatabaseSync(inData('checker.db'));
     old.exec(`PRAGMA secure_delete = OFF;
@@ -108,7 +108,7 @@ describe('erase', () => {
     expect(filesWith(env.dataDir, DIGITS)).toEqual(['checker.db']);
     expect(findPerson(env.dataDir, PERSON)).toMatchObject({ people: 0, answers: 0, attempts: 0 });
 
-    expect(isErased(erasePerson(env.dataDir, PERSON))).toBe(true);
+    expect(isErased(await erasePerson(env.dataDir, PERSON))).toBe(true);
     expect(filesWith(env.dataDir, DIGITS)).toEqual([]);
   });
 
@@ -119,7 +119,7 @@ describe('erase', () => {
     // The answers of everybody else are whole in between, too.
     expect(withStore((store) => store.getResult(OTHER.e164, 'telegram')?.status)).toBe('yes');
 
-    const outcome = erasePerson(env.dataDir, PERSON);
+    const outcome = await erasePerson(env.dataDir, PERSON);
     expect(isErased(outcome)).toBe(true);
     expect(filesWith(env.dataDir, DIGITS)).toEqual([]);
     expect(existsSync(inData('check.lock'))).toBe(false);
@@ -136,14 +136,14 @@ describe('erase', () => {
       store.db.exec('PRAGMA busy_timeout = 0');
       return store;
     };
-    const outcome = erasePerson(env.dataDir, PERSON, { openStore: impatient });
+    const outcome = await erasePerson(env.dataDir, PERSON, { openStore: impatient });
     reader.close();
     expect(outcome.databaseProblem).toMatch(/locked/);
     expect(isErased(outcome)).toBe(false);
     expect(outcome.left.files.length).toBeGreaterThan(0);
     expect(outcome.left.files.every((name) => name.startsWith('checker.db'))).toBe(true);
 
-    expect(isErased(erasePerson(env.dataDir, PERSON))).toBe(true);
+    expect(isErased(await erasePerson(env.dataDir, PERSON))).toBe(true);
     expect(filesWith(env.dataDir, DIGITS)).toEqual([]);
   });
 
@@ -175,12 +175,12 @@ describe('erase', () => {
     expect(readdirSync(login)).toHaveLength(2);
   });
 
-  it('deletes the copies of Viber\'s database that a killed run left in the login folder', () => {
+  it('deletes the copies of Viber\'s database that a killed run left in the login folder', async () => {
     const copy = join(env.dataDir, 'sessions', 'viber', 'v', 'probe-x1');
     mkdirSync(copy, { recursive: true });
     writeFileSync(join(copy, 'viber.db'), PERSON.e164);
     writeFileSync(join(env.dataDir, 'sessions', 'viber', 'v', 'device.json'), '{}');
-    expect(isErased(erasePerson(env.dataDir, PERSON))).toBe(true);
+    expect(isErased(await erasePerson(env.dataDir, PERSON))).toBe(true);
     expect(readdirSync(join(env.dataDir, 'sessions', 'viber', 'v'))).toEqual(['device.json']);
   });
 

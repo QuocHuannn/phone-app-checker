@@ -128,12 +128,10 @@ export const ko = {
   telegramErrTooMany: '시도 횟수가 너무 많아 Telegram이 이 번호의 로그인 시도를 당분간 차단했습니다. 몇 시간 뒤에 다시 시도하세요.',
   telegramErrGeneric: ({ code }) => `Telegram이 요청을 거부했습니다 (${code}). 몇 분 후 다시 시도하세요. 계속 발생하면 docs/telegram-setup.md를 보세요.`,
   telegramErrTimeout: ({ seconds }) => `Telegram이 ${seconds}초 안에 응답하지 않았습니다. 인터넷 연결을 확인하고 (일부 네트워크는 Telegram을 차단합니다) 다시 시도하세요.`,
+  telegramErrDropped: '조회 중에 Telegram 연결이 끊어졌습니다. 보통 일시적인 문제이며, 이 묶음의 번호는 아직 확인되지 않은 상태로 남습니다.',
   telegramErrSession: ({ account, code }) => `Telegram이 이 로그인을 종료했습니다 (${code}). 다시 로그인하세요: login telegram --account ${account}`,
   telegramErrLimited: ({ code }) => `너무 많은 사람을 조회하여 Telegram이 이 계정을 제한했습니다 (${code}). 며칠 동안 쉬게 하거나 다른 계정을 사용하세요`,
   telegramErrThrottled: ({ reason }) => `Telegram이 현재 이 계정의 조회를 제한하고 있습니다 (${reason}).`,
-  telegramContactsRetry: ({ count, numbers, reason }) => `임시 연락처 ${count}개를 삭제하지 못했습니다 (${numbers}): ${reason}. 다시 시도합니다.`,
-  telegramContactsLeft: ({ count, numbers, reason }) =>
-    `임시 연락처 ${count}개를 삭제하지 못했습니다 (${numbers}): ${reason}. 이 계정의 Telegram을 열고 이름이 "chk"와 숫자로 된 연락처를 삭제하세요.`,
   whatsappErrLoggedOut: ({ account }) =>
     `WhatsApp이 이 연결된 기기를 로그아웃시켰습니다. 휴대폰에서 기기가 제거되었거나 계정이 차단되었습니다. 휴대폰의 WhatsApp을 확인한 다음 다시 로그인하세요: login whatsapp --account ${account}`,
   whatsappErrForbidden: 'WhatsApp이 연결을 거부했습니다 (403): 계정이 차단되었거나 제한되었습니다. 다시 사용하기 전에 휴대폰의 WhatsApp을 확인하세요',

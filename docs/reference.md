@@ -244,7 +244,7 @@ Delete `data/` (the `checker.db.v<N>.bak` copies are in it) and the CSVs when yo
 
 | App | You need | Reliability and limits |
 | --- | --- | --- |
-| Telegram | >= 2 SIMs recommended, `api_id`/`api_hash`, aged account | `yes` = Telegram resolved the number at that time (an observation, not an identity or activity check); `not_found` can be a privacy setting. Throttling shows up as `retry_contacts` / `FLOOD_WAIT`; `PEER_FLOOD` disables the account. [guide](telegram-setup.md) |
+| Telegram | >= 2 SIMs recommended, `api_id`/`api_hash`, aged account | `yes` = Telegram resolved the number at that time (an observation, not an identity or activity check); `not_found` can be a privacy setting. Throttling shows up as `FLOOD_WAIT`; `PEER_FLOOD` disables the account. [guide](telegram-setup.md) |
 | WhatsApp | >= 1-2 SIMs, the phone at hand for the QR / pairing code | `not_found` fairly reliable; only explicit answers are stored, and an empty reply rests the account. No passkey accounts. Aggressive lookups get numbers banned; Baileys v7 is a release candidate. [guide](whatsapp-setup.md) |
 | Zalo | A Zalo account; the Zalo app to scan the QR | **Vietnam (`+84`) only**; other countries are `skipped`. `not_found` also covers numbers hidden from phone search. Default cap 30 a day (an estimate); a throttle rests the account for 24 hours. [guide](zalo-setup.md) |
 | Viber | Android emulator (Google **APIs** image) or rooted phone, `adb`, `sqlite3`, a SIM for activation, the pinned Viber APK, **schema discovery and your three SQL queries** | No lookup API: contacts are injected and Viber's own sync is read from its database. Slow (batches every ~30 min by default). **Needs a manual spike per Viber version.** [guide](viber-setup.md) |

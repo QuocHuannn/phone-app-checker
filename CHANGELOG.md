@@ -43,6 +43,8 @@ Install over 0.3.0 with the new `install.sh`; config, sessions and results are k
 
 ### Fixed
 
+- **Telegram could rename and delete your own contacts.** Up to 0.3.0 each number was added as a temporary contact and deleted afterwards. If a number in your list was already in that account's Telegram contacts, your contact could be renamed to `chk…` and then deleted. Lookups no longer touch contacts at all. They now go one number at a time, at least 3 seconds apart, so a batch of 10 takes about 30 seconds. Saved Telegram answers stay valid. The program cannot bring lost contacts back: [what to look for in your account](docs/telegram-setup.md#contacts-left-or-changed-by-version-030-and-earlier).
+- **A Telegram batch that ends with an error keeps its answers.** Numbers that were not asked yet no longer count as failed, and a dropped connection or a server error no longer sends the same lookup again.
 - **Hung connections.** Opening an account and checking a batch have time limits, so an app that stops answering can no longer hold up a run for ever.
 - **A second window next to a running check.** Opening the menu, `accounts` or `report` while a check runs in another window can no longer damage the results database.
 - **The summary stays on screen.** The live dashboard no longer draws over the final summary when a late message arrives.
@@ -55,7 +57,7 @@ Install over 0.3.0 with the new `install.sh`; config, sessions and results are k
 - A full disk or a folder that cannot be written is no longer reported as a damaged database: the message names the problem and says that the saved results are intact. This also holds during the upgrade.
 - Long waits follow the clock after sleep or a clock change, and flying west no longer resets the daily usage.
 - `--max-age 0` no longer marks the answers it has just fetched as stale.
-- Telegram: temporary contacts that could not be deleted are tried again, and the log says so if any are left. Viber waits its minimum time before it reports `not_found`.
+- Viber waits its minimum time before it reports `not_found`.
 - WhatsApp: an account that WhatsApp asks for a passkey is told so at once instead of waiting for the timeout, and a server error is no longer called a broken login.
 - Saving a theme or the Telegram keys into a config file of an older format keeps the backup of the old file.
 

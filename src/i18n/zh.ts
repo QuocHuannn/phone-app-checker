@@ -127,12 +127,10 @@ export const zh = {
   telegramErrTooMany: '由于尝试次数过多，Telegram 暂时阻止了此号码继续尝试登录。请等待几个小时后再试。',
   telegramErrGeneric: ({ code }) => `Telegram 拒绝了此请求 (${code})。请几分钟后再试; 如果仍然出现，请参阅 docs/telegram-setup.md。`,
   telegramErrTimeout: ({ seconds }) => `Telegram 在 ${seconds} 秒内没有响应。请检查网络连接 (有些网络会屏蔽 Telegram)，然后重试。`,
+  telegramErrDropped: '查询过程中与 Telegram 的连接中断。这通常是暂时的; 本批号码暂时仍未检查。',
   telegramErrSession: ({ account, code }) => `Telegram 已结束此次登录 (${code})。请重新登录: login telegram --account ${account}`,
   telegramErrLimited: ({ code }) => `由于查询的人数过多，Telegram 已限制此账号 (${code})。请让账号休息几天，或改用其他账号`,
   telegramErrThrottled: ({ reason }) => `Telegram 目前正在限制此账号的查询 (${reason})。`,
-  telegramContactsRetry: ({ count, numbers, reason }) => `无法删除 ${count} 个临时联系人 (${numbers}): ${reason}。稍后会再次尝试。`,
-  telegramContactsLeft: ({ count, numbers, reason }) =>
-    `无法删除 ${count} 个临时联系人 (${numbers}): ${reason}。请打开此账号的 Telegram，删除名称为 "chk" 加数字的联系人。`,
   whatsappErrLoggedOut: ({ account }) =>
     `WhatsApp 已让此关联设备退出登录: 设备在手机上被移除，或账号被封禁。请在手机上检查 WhatsApp，然后重新登录: login whatsapp --account ${account}`,
   whatsappErrForbidden: 'WhatsApp 拒绝了连接 (403): 账号被封禁或受限。再次使用前请先在手机上检查 WhatsApp',

@@ -28,11 +28,10 @@ const CUSTOMER = {
   username: 'customer_handle',
 } as const;
 
-const IMPORT_RESPONSE = {
-  _: 'contacts.importedContacts',
-  imported: [{ _: 'importedContact', userId: CUSTOMER.id, clientId: Long.fromNumber(1) }],
-  popularInvites: [],
-  retryContacts: [],
+const LOOKUP_RESPONSE = {
+  _: 'contacts.resolvedPeer',
+  peer: { _: 'peerUser', userId: CUSTOMER.id },
+  chats: [],
   users: [CUSTOMER],
 };
 
@@ -45,9 +44,9 @@ async function lookupThrough(storage: SqliteStorage): Promise<void> {
   await client.prepare();
   const internals = client as unknown as Internals;
   internals._client._connected = true;
-  internals._client.mt.call = async () => IMPORT_RESPONSE;
-  const result = await client.call({ _: 'contacts.importContacts', contacts: [] });
-  expect(result).toMatchObject({ imported: [{ userId: CUSTOMER.id }] });
+  internals._client.mt.call = async () => LOOKUP_RESPONSE;
+  const result = await client.call({ _: 'contacts.resolvePhone', phone: CUSTOMER.phone });
+  expect(result).toMatchObject({ users: [{ id: CUSTOMER.id }] });
   await client.destroy();
 }
 

@@ -128,12 +128,10 @@ export const vi = {
   telegramErrTooMany: 'Telegram tạm chặn các lần đăng nhập tiếp theo cho số này (quá nhiều lần thử). Hãy đợi vài giờ rồi thử lại.',
   telegramErrGeneric: ({ code }) => `Telegram từ chối yêu cầu (${code}). Hãy thử lại sau vài phút; nếu vẫn lặp lại, xem docs/telegram-setup.md.`,
   telegramErrTimeout: ({ seconds }) => `Telegram không trả lời trong ${seconds} giây. Hãy kiểm tra kết nối mạng (một số mạng chặn Telegram) rồi thử lại.`,
+  telegramErrDropped: 'Mất kết nối tới Telegram khi đang tra cứu. Lỗi này thường chỉ tạm thời; các số trong lô này tạm thời chưa được kiểm tra.',
   telegramErrSession: ({ account, code }) => `Telegram đã kết thúc phiên đăng nhập này (${code}). Hãy đăng nhập lại: login telegram --account ${account}`,
   telegramErrLimited: ({ code }) => `Telegram đã hạn chế tài khoản này vì tra cứu quá nhiều người (${code}). Hãy để tài khoản nghỉ vài ngày hoặc dùng tài khoản khác`,
   telegramErrThrottled: ({ reason }) => `Telegram đang tạm giới hạn việc tra cứu của tài khoản này (${reason}).`,
-  telegramContactsRetry: ({ count, numbers, reason }) => `chưa xóa được ${count} liên hệ tạm (${numbers}): ${reason}. Sẽ thử xóa lại.`,
-  telegramContactsLeft: ({ count, numbers, reason }) =>
-    `không xóa được ${count} liên hệ tạm (${numbers}): ${reason}. Hãy mở Telegram của tài khoản này và xóa các liên hệ có tên "chk" kèm một con số.`,
   whatsappErrLoggedOut: ({ account }) =>
     `WhatsApp đã đăng xuất thiết bị liên kết này: thiết bị bị gỡ trên điện thoại, hoặc tài khoản bị cấm. Hãy kiểm tra WhatsApp trên điện thoại rồi đăng nhập lại: login whatsapp --account ${account}`,
   whatsappErrForbidden: 'WhatsApp từ chối kết nối (403): tài khoản bị cấm hoặc bị hạn chế. Hãy kiểm tra WhatsApp trên điện thoại trước khi dùng lại',

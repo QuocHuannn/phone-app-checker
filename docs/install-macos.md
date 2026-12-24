@@ -438,7 +438,7 @@ phone-app-checker check staff.csv --apps telegram --out staff-telegram.csv --no-
 
 - `--no-wait`: if every account is resting or has used its daily limit, the run **stops** instead of sleeping for days, and says from what time more numbers can be checked (Mac's local time).
 - **Keep the Mac plugged in** and do not close the lid. **When the Mac sleeps, the process is frozen** (it checks nothing, but the clock keeps running); it resumes when the Mac wakes.
-- To stop: press **Ctrl-C exactly once, then wait**. The program finishes the current batch, writes the report and exits (code 130). This can take from a few tens of seconds to a few minutes. Closing the window also stops the run gently, but you will not see the result. Do not press Ctrl-C a second time or force-quit (Force Quit / `kill -9`): saved results are not lost, but the running batch may be asked again, and temporary contacts on a Telegram or Viber account may be left behind (section 12, step C). Run the same command again to continue.
+- To stop: press **Ctrl-C exactly once, then wait**. The program finishes the current batch, writes the report and exits (code 130). This can take from a few tens of seconds to a few minutes. Closing the window also stops the run gently, but you will not see the result. Do not press Ctrl-C a second time or force-quit (Force Quit / `kill -9`): saved results are not lost, but the running batch may be asked again, and temporary contacts on the Viber device may be left behind (section 12, step C). Run the same command again to continue.
 
 After a successful small trial (section 12), run the real list:
 
@@ -582,7 +582,7 @@ Replace `telegram` with `whatsapp`, `zalo`, `viber`, `line`, `threema` or `matri
 - Does a person who definitely **has** an account get `yes`? Does a person who definitely **does not** get `not_found`? Is `<app>_stale` `no`? (A person hidden from search may get `not_found` even with an account; record them separately. Do not compute one overall "accuracy" figure. Split results into: findable / hidden from search / `unknown`.)
 - Are there `DISABLED`, `cooling down`, `rate limit` lines, or many `unknown` numbers? (`phone-app-checker accounts`.)
 - Press **Ctrl-C once** partway through, **wait** until it has written the report, then run again: are numbers that already have results not asked again? (Do not test forced exits on important data.)
-- Telegram: is the checking account's contact list empty after the run? Viber: is there still a contact named `phone-app-checker` on the Android device?
+- Telegram: is the checking account's contact list the same as before the run? Viber: is there still a contact named `phone-app-checker` on the Android device?
 - How long did the batch take, and was the pause between batches reasonable?
 
 **Step D: update, roll back, uninstall** (section 13) on that same Mac: is anything left behind after uninstalling? (Try `--purge-data` only after copying off anything you need.)

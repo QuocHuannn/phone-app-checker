@@ -316,7 +316,7 @@ describe('time limits on adapter calls', () => {
     const r = rig({ check: (batch, call) => (call === 1 ? late.promise : yes(batch)) });
     const summary = await r.run(4);
     expect(r.lookups.map(({ at }) => at)).toEqual([NOON, NOON + checkMs + 10 * MINUTE, NOON + checkMs + 10 * MINUTE + INTERVAL]);
-    expect(r.logs.join('\n')).toContain('a: error (1/3): no answer within 5 min');
+    expect(r.logs.join('\n')).toContain('a: error (1/3): no answer within 4 min');
     expect(r.closed).toHaveLength(2);
     expect(summary).toMatchObject({ answered: 4, errors: 1, stopped: 'done' });
     expect(r.account().usedToday).toBe(6);

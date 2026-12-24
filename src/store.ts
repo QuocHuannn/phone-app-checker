@@ -511,6 +511,14 @@ export class Store {
     });
   }
 
+  /** Take the note back for numbers that turned out not to have been sent: they count as not tried yet. */
+  forgetSent(app: App, e164s: Iterable<string>): void {
+    const stmt = this.stmt('DELETE FROM unanswered_checks WHERE e164 = ? AND app = ?');
+    this.transaction(() => {
+      for (const e164 of e164s) stmt.run(e164, app);
+    });
+  }
+
   /** Upsert a batch of results in one transaction. An `unknown` leaves an earlier yes/not_found (and its re-check mark) alone. */
   saveResults(app: App, results: Map<string, CheckStatus>, checkedAt: number): void {
     if (results.size === 0) return;

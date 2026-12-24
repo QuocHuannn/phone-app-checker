@@ -128,12 +128,10 @@ export const id = {
   telegramErrTooMany: 'Telegram memblokir percobaan masuk lebih lanjut untuk nomor ini sementara (terlalu banyak percobaan). Tunggu beberapa jam, lalu coba lagi.',
   telegramErrGeneric: ({ code }) => `Telegram menolak permintaan (${code}). Coba lagi dalam beberapa menit; jika terus terjadi, lihat docs/telegram-setup.md.`,
   telegramErrTimeout: ({ seconds }) => `Telegram tidak menjawab dalam ${seconds} detik. Periksa koneksi internet (sebagian jaringan memblokir Telegram), lalu coba lagi.`,
+  telegramErrDropped: 'Koneksi ke Telegram terputus saat pencarian. Ini biasanya sementara; nomor dalam batch ini belum diperiksa untuk saat ini.',
   telegramErrSession: ({ account, code }) => `Telegram mengakhiri login ini (${code}). Login lagi: login telegram --account ${account}`,
   telegramErrLimited: ({ code }) => `Telegram membatasi akun ini karena mencari terlalu banyak orang (${code}). Istirahatkan akun beberapa hari, atau pakai akun lain`,
   telegramErrThrottled: ({ reason }) => `Telegram sedang membatasi pencarian pada akun ini (${reason}).`,
-  telegramContactsRetry: ({ count, numbers, reason }) => `tidak dapat menghapus ${count} kontak sementara (${numbers}): ${reason}. Akan dicoba lagi.`,
-  telegramContactsLeft: ({ count, numbers, reason }) =>
-    `tidak dapat menghapus ${count} kontak sementara (${numbers}): ${reason}. Buka Telegram akun ini dan hapus kontak bernama "chk" yang diikuti angka.`,
   whatsappErrLoggedOut: ({ account }) =>
     `WhatsApp mengeluarkan perangkat tertaut ini: perangkat dihapus di ponsel, atau akun diblokir. Periksa WhatsApp di ponsel, lalu login lagi: login whatsapp --account ${account}`,
   whatsappErrForbidden: 'WhatsApp menolak koneksi (403): akun diblokir atau dibatasi. Periksa WhatsApp di ponsel sebelum memakainya lagi',

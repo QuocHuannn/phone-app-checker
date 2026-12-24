@@ -128,12 +128,10 @@ export const ms = {
   telegramErrTooMany: 'Telegram menyekat cubaan log masuk selanjutnya untuk nombor ini buat sementara waktu (terlalu banyak cubaan). Tunggu beberapa jam, kemudian cuba lagi.',
   telegramErrGeneric: ({ code }) => `Telegram menolak permintaan (${code}). Cuba lagi dalam beberapa minit; jika masih berlaku, lihat docs/telegram-setup.md.`,
   telegramErrTimeout: ({ seconds }) => `Telegram tidak menjawab dalam masa ${seconds} saat. Semak sambungan internet (sesetengah rangkaian menyekat Telegram), kemudian cuba lagi.`,
+  telegramErrDropped: 'Sambungan ke Telegram terputus semasa carian. Ini biasanya sementara; nombor dalam kelompok ini belum disemak buat masa ini.',
   telegramErrSession: ({ account, code }) => `Telegram menamatkan log masuk ini (${code}). Log masuk semula: login telegram --account ${account}`,
   telegramErrLimited: ({ code }) => `Telegram mengehadkan akaun ini kerana mencari terlalu ramai orang (${code}). Rehatkan akaun beberapa hari, atau gunakan akaun lain`,
   telegramErrThrottled: ({ reason }) => `Telegram sedang mengehadkan carian pada akaun ini (${reason}).`,
-  telegramContactsRetry: ({ count, numbers, reason }) => `tidak dapat memadam ${count} kenalan sementara (${numbers}): ${reason}. Ini akan dicuba lagi.`,
-  telegramContactsLeft: ({ count, numbers, reason }) =>
-    `tidak dapat memadam ${count} kenalan sementara (${numbers}): ${reason}. Buka Telegram akaun ini dan padam kenalan bernama "chk" yang diikuti nombor.`,
   whatsappErrLoggedOut: ({ account }) =>
     `WhatsApp telah melog keluar peranti dipautkan ini: peranti dibuang pada telefon, atau akaun disekat. Semak WhatsApp pada telefon, kemudian log masuk semula: login whatsapp --account ${account}`,
   whatsappErrForbidden: 'WhatsApp menolak sambungan (403): akaun disekat atau dihadkan. Semak WhatsApp pada telefon sebelum menggunakannya semula',

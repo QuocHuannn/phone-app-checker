@@ -6,6 +6,7 @@ import { refreshDay, usageResetAt, type AccountState, type Store, type StoredRes
 import { formatDuration, formatLocalTime } from './ui.ts';
 import {
   AccountBanned,
+  LookupFailed,
   RateLimited,
   redactPhones,
   terminalSafe,
@@ -55,8 +56,8 @@ const duration = (value: unknown, fallback: number): number => (typeof value ===
  * answer wastes its share of the daily cap.
  */
 const CALL_LIMITS: Record<App, CallLimit> = {
-  // Two requests per batch whatever its size, and the client itself has no limit: it keeps reconnecting.
-  telegram: { open: () => 3 * MINUTE, check: () => 5 * MINUTE },
+  // One request per number, one after another and 3 s apart, each ended after 30 s by the adapter.
+  telegram: { open: () => 3 * MINUTE, check: (_options, count) => (2 + count) * MINUTE },
   // Opening waits `connectTimeoutMs` (one minute unless configured); a batch is one query, which Baileys ends after a minute.
   whatsapp: { open: (options) => duration(options.connectTimeoutMs, MINUTE) + 2 * MINUTE, check: () => 5 * MINUTE },
   // One request per number, one after another, without a limit of its own.
@@ -628,7 +629,6 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
       if (signal?.aborted) job.unsent = true;
       else {
         charge(job);
-        for (const n of batch) attempted.add(n.e164);
         const { checkMs } = callLimits(app, pacing, batch.length);
         const result = await within(session.check(batch), checkMs, `no answer within ${formatDuration(checkMs)}`);
         if (!(result instanceof Map)) throw new TypeError('the adapter returned no result map');
@@ -698,6 +698,9 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
     const next: AccountState = { ...base, nextAllowedAt: finished + rest };
     const lifted: AccountState[] = [];
     let failedNumbers: string[] = [];
+    // Numbers of a batch that ended part-way and never left. They stay as if this batch had not been tried; only the
+    // daily cap keeps counting them, which errs on the careful side.
+    let unasked = new Set<string>();
     // The failure branch already put the batch back into the retry queue (or parked it).
     let handedToRetries = false;
 
@@ -718,11 +721,12 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
       next.batchesDone = base.batchesDone + 1;
     } else {
       const failure = job.failure;
-      const partial: Map<string, CheckStatus> =
-        failure instanceof RateLimited || failure instanceof AccountBanned ? failure.partial : new Map();
       answers = new Map();
-      for (const [e164, status] of partial) {
-        if (wanted.has(e164) && isCheckStatus(status)) answers.set(e164, status);
+      if (failure instanceof RateLimited || failure instanceof AccountBanned || failure instanceof LookupFailed) {
+        for (const [e164, status] of failure.partial) {
+          if (wanted.has(e164) && isCheckStatus(status)) answers.set(e164, status);
+        }
+        unasked = new Set(failure.unasked.filter((e164) => wanted.has(e164) && !answers.has(e164)));
       }
       if (failure instanceof RateLimited) {
         const asked =
@@ -742,9 +746,13 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
         // problem alone: the batch goes back to the front of its queue, for whichever account is ready first.
         let entry: RetryBatch | undefined;
         if (job.checked) {
-          failedNumbers = batch.map((n) => n.e164);
+          failedNumbers = batch.map((n) => n.e164).filter((e164) => !answers.has(e164) && !unasked.has(e164));
           entry = retry ?? { numbers: [...batch], failures: 0, cooldowns: [] };
           entry.failures += 1;
+          // Only what failed is tried again as a failed batch; what was not asked goes back in front of the queue.
+          settle(entry.numbers, answers);
+          pending.unshift(...entry.numbers.filter((n) => unasked.has(n.e164)));
+          entry.numbers = entry.numbers.filter((n) => !unasked.has(n.e164));
           handedToRetries = true;
         }
         // The same batch failing repeatedly although this run already got answers points at the
@@ -782,9 +790,13 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
       }
     }
     if (answers.size > 0) slot.consecutiveParked = 0;
+    if (job.checked) {
+      for (const e164 of wanted) if (!unasked.has(e164)) attempted.add(e164);
+    }
 
     store.transaction(() => {
       if (failedNumbers.length > 0) store.recordFailedChecks(app, failedNumbers, finished);
+      if (unasked.size > 0) store.forgetSent(app, unasked);
       store.saveResults(app, answers, finished);
       store.saveAccount(next);
       for (const state of lifted) store.saveAccount(state);
@@ -832,6 +844,7 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
     requeue(job);
     // Still opening its session: nothing was sent.
     if (!job.checked) return;
+    for (const n of batch) attempted.add(n.e164);
     // Charged when it was sent; the platform may be working on it until now, so the pause counts from now.
     const next: AccountState = { ...store.getAccount(app, name), nextAllowedAt: now() + pause() };
     store.saveAccount(next);

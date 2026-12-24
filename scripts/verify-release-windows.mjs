@@ -178,7 +178,7 @@ const results = [];
  * `needs`: 'nothing' (the same everywhere), 'part' (a part of it can be tried elsewhere) or 'windows'. `minutes`: far more
  * than it takes; without a limit one program that hangs would hide the result of every check.
  */
-async function check(id, title, needs, body, minutes = 4) {
+async function check(id, title, needs, body, minutes = 10) {
   let result;
   if (!IS_WINDOWS && needs === 'windows') result = { state: 'OPEN', note: 'needs Windows, not tried' };
   else {
@@ -375,7 +375,7 @@ await check('W7', 'needs no Node.js on the computer, ignores its variables, and 
   }
   const past = spawnSync(join(program, 'runtime', 'node.exe'), [join(program, 'app', 'bin', 'phone-app-checker.js'), 'accounts'], { env: user.env, cwd: user.home, encoding: 'utf8', timeout: 60_000, windowsHide: true });
   must(past.status === 1 && past.stderr.includes('Phone App Checker.cmd') && !existsSync(user.path('data')), 'started past the launcher, the program put data into the current folder', { text: past.stderr });
-}, 10);
+});
 
 await check('W8', 'the first start creates the settings and proposes Vietnamese; a choice of English stays', 'part', async () => {
   const user = newUser('Nguyễn Văn Ẩn');

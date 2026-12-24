@@ -52,7 +52,7 @@ Each batch makes one contact-discovery request (the one behind Baileys' `onWhats
 | number missing from the reply, refused, or the answer cannot be attributed to a queried number | `unknown` |
 | reply without a single answer | the account is rested like after a throttle; every number stays `unknown` |
 
-The adapter reads WhatsApp's reply itself instead of using the list `onWhatsApp` returns. That list contains only registered numbers, so "not registered" and "WhatsApp did not answer" look the same in it. Versions up to 0.3.0 took both for `not_found`: a `not_found` stored by them may be wrong if the account was being throttled at the time. To check such numbers again, run the check with `--max-age 0`.
+The adapter reads WhatsApp's reply itself instead of using the list `onWhatsApp` returns. That list contains only registered numbers, so "not registered" and "WhatsApp did not answer" look the same in it. Versions up to 0.3.0 took both for `not_found`: a `not_found` stored by them may be wrong if the account was being throttled at the time. The database upgrade therefore marks every WhatsApp `not_found` from those versions: the next run asks about it again, whatever its age, and until then the report shows it as stale.
 
 WhatsApp has no setting that hides an account from contact discovery, so `not_found` is reasonably reliable, but it is still a statement about what WhatsApp returned, not proof the person has no account.
 

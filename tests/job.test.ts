@@ -266,7 +266,11 @@ describe('the record of a run', () => {
     expect(unfinishedRun(data)).toBeUndefined();
   });
 
-  it.each(['copied', 'renamed'])('is not offered either when the list was checked again under another name, %s, with a consent column', async (how) => {
+  it.each([
+    ['copied', 0],
+    ['renamed', 0],
+    ['out of a zip file, which rounds the date', 1.9],
+  ])('is not offered either when the list was checked again under another name, %s, with a consent column', async (how, rounded) => {
     writeFileSync(list, ['phone,agreed', `${phone(1)},yes`, `${phone(2)},no`, `${phone(3)},yes`].join('\n'));
     utimesSync(list, 1_700_000_000, 1_700_000_000);
     configure({ dailyCap: 1 });
@@ -274,8 +278,8 @@ describe('the record of a run', () => {
     expect(unfinishedRun(data)).toBeDefined();
     const [first, other] = [list, join(dir, 'other name.csv')];
     copyFileSync(first, other);
-    utimesSync(other, 1_700_000_000, 1_700_000_000);
-    if (how !== 'copied') rmSync(first);
+    utimesSync(other, 1_700_000_000, 1_700_000_000 - rounded);
+    if (how === 'renamed') rmSync(first);
     configure({ dailyCap: 1000 });
     list = other;
     await check('--consent-column', 'agreed');

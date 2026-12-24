@@ -192,9 +192,11 @@ export function isRunning(run: Pick<RunEntry, 'state' | 'pid'>, dataDir: string)
   }
 }
 
+/** A zip file keeps dates to 2 seconds, other ways to copy to whole seconds. */
+const COPIED_DATE_MS = 2000;
 /** Whether two runs were about one list: the same path, or a copy or a file with a new name, which keep size and date. */
-const sameList = (a: RunEntry, b: RunEntry): boolean =>
-  (a.csv === b.csv || (a.input !== undefined && a.input.size === b.input?.size && a.input.mtimeMs === b.input.mtimeMs)) && a.input?.sheet === b.input?.sheet;
+const sameList = ({ csv, input: a }: RunEntry, { csv: other, input: b }: RunEntry): boolean =>
+  a?.sheet === b?.sheet && (csv === other || (a !== undefined && a.size === b?.size && Math.abs(a.mtimeMs - b.mtimeMs) <= COPIED_DATE_MS));
 const sameApps = (a: readonly App[], b: readonly App[]): boolean => a.length === b.length && a.every((app) => b.includes(app));
 const sameChoices = (a: RunInput | undefined, b: RunInput | undefined): boolean =>
   a?.sheet === b?.sheet && a?.column === b?.column && a?.consentColumn === b?.consentColumn;

@@ -39,3 +39,11 @@ jobs:
         run: npm run release:build
       - name: Verify archive (clean room, checks V1-V21)
         run: npm run release:verify
+      # So that a reviewer can try exactly what this pull request would ship; not a release.
+      - name: Keep the archive for a week
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-arm64-preview
+          path: dist/phone-app-checker-*
+          if-no-files-found: error
+          retention-days: 7

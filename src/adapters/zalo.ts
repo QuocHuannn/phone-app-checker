@@ -4,13 +4,14 @@ import { join, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { LoginQRCallbackEventType, Zalo, ZaloApiError } from 'zca-js';
 import type { API, Credentials, LoginQRCallbackEvent } from 'zca-js';
-import { translator } from '../i18n/index.ts';
+import { translator, type Translator } from '../i18n/index.ts';
 import { qrMatrixFromPng } from '../qr-png.ts';
 import { QrScreen } from '../qr.ts';
 import {
   AccountBanned,
   RateLimited,
   maskPhone,
+  terminalSafe,
   type Adapter,
   type AdapterContext,
   type CheckStatus,
@@ -34,6 +35,23 @@ const MAX_QR_RETRIES = 3;
  */
 const ERR_USER_NOT_FOUND = 216;
 
+/**
+ * Zalo's own throttle, sent inside an ordinary HTTP 200: "Vượt quá số request cho phép" (RFS-ADRENO/zca-js#173).
+ */
+const ERR_TOO_MANY_REQUESTS = 221;
+
+/**
+ * The same thing said in words when the phone search itself is locked: "Tìm số điện thoại quá nhiều lần"
+ * (RFS-ADRENO/zca-js#351, which gives no code), and the text of code 221. Compared without accents, case or
+ * extra blanks, because Vietnamese text can arrive in two Unicode forms.
+ */
+const THROTTLE_WORDS = /tim so dien thoai qua nhieu lan|vuot qua so request/;
+
+/** Zalo answers a request in seconds; a connection that hangs must not hold the run. */
+const REQUEST_TIMEOUT_MS = 30_000;
+/** While a login waits for the scan or the confirmation, Zalo holds the request open; zca-js itself gives up on a code after 100 s. */
+const LOGIN_WAIT_TIMEOUT_MS = 180_000;
+
 /** Vietnam E.164: +84 followed by 8-10 national digits. The shared scope already filters to VN. */
 const VN_E164 = /^\+84\d{8,10}$/;
 
@@ -54,9 +72,15 @@ type StoredCredentials = Pick<Credentials, 'imei' | 'userAgent'> & {
   language?: string;
 };
 
+/** `fetch` with a time limit that also covers reading the answer. */
+const limitedFetch: typeof fetch = (input, init) => {
+  const limit = AbortSignal.timeout(String(input).includes('/authen/qr/waiting-') ? LOGIN_WAIT_TIMEOUT_MS : REQUEST_TIMEOUT_MS);
+  return fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, limit]) : limit });
+};
+
 function createClient(): Zalo {
   // checkUpdate would call the npm registry on every login; logging would print ids/cookies.
-  return new Zalo({ checkUpdate: false, logging: false });
+  return new Zalo({ checkUpdate: false, logging: false, polyfill: limitedFetch });
 }
 
 function isStoredCredentials(value: unknown): value is StoredCredentials {
@@ -114,25 +138,43 @@ function httpStatus(err: ZaloApiError): number | undefined {
   return match ? Number(match[1]) : undefined;
 }
 
-/** Throw AccountBanned when the error means the saved web session is no longer accepted. */
-function assertSessionUsable(err: unknown, partial?: Map<string, CheckStatus>): void {
-  if (!(err instanceof ZaloApiError)) return;
+function isThrottled(err: ZaloApiError): boolean {
+  if (err.code === ERR_TOO_MANY_REQUESTS || httpStatus(err) === 429) return true;
+  // "đ" is a letter of its own: it does not come apart into "d" and a mark.
+  const words = err.message.normalize('NFD').replace(/\p{M}/gu, '').replace(/[đĐ]/g, 'd').replace(/\s+/g, ' ').toLowerCase();
+  return THROTTLE_WORDS.test(words);
+}
+
+/** A Zalo failure in terms of the scheduler and in the person's language; anything not recognised is returned as it is. */
+function translateError(err: unknown, say: Translator, account: string, partial?: Map<string, CheckStatus>): unknown {
+  // What `AbortSignal.timeout` rejects with.
+  if (err instanceof Error && err.name === 'TimeoutError') {
+    return new Error(say('zaloErrTimeout', { seconds: REQUEST_TIMEOUT_MS / 1000 }), { cause: err });
+  }
+  if (!(err instanceof ZaloApiError)) return err;
+  if (isThrottled(err)) return new RateLimited(say('zaloErrThrottled', { reason: describe(err) }), undefined, partial);
   const status = httpStatus(err);
   if (status === 401 || status === 403 || Object.hasOwn(LOGIN_REJECTED_MESSAGES, err.message)) {
-    throw new AccountBanned(
-      `Zalo rejected the saved session (${err.message}); the account is logged out or blocked. Run login again.`,
-      partial,
-    );
+    return new AccountBanned(say('zaloErrSession', { account, reason: describe(err) }), partial);
   }
+  return err;
+}
+
+/** Why a QR login failed, with what to do next. */
+function loginError(err: unknown, say: Translator): Error {
+  const known = translateError(err, say, '');
+  // A rejection here is about the new login, not about a saved session, so it gets the login wording.
+  if (known !== err && !(known instanceof AccountBanned)) return known as Error;
+  return new Error(say('zaloErrLogin', { reason: describe(err) }), { cause: err });
 }
 
 class ZaloSession implements Session {
   readonly #api: API;
-  readonly #log: (message: string) => void;
+  readonly #ctx: AdapterContext;
 
-  constructor(api: API, log: (message: string) => void) {
+  constructor(api: API, ctx: AdapterContext) {
     this.#api = api;
-    this.#log = log;
+    this.#ctx = ctx;
   }
 
   async check(numbers: PhoneNumber[]): Promise<Map<string, CheckStatus>> {
@@ -143,12 +185,9 @@ class ZaloSession implements Session {
       try {
         results.set(number.e164, await this.#lookup(number.e164));
       } catch (err) {
-        assertSessionUsable(err, results);
-        if (err instanceof ZaloApiError && httpStatus(err) === 429) {
-          throw new RateLimited(`Zalo throttled the account (${err.message})`, undefined, results);
-        }
-        this.#log(`zalo lookup failed for ${maskPhone(number.e164)}: ${describe(err)}`);
-        throw err;
+        const known = translateError(err, translator(this.#ctx.lang), this.#ctx.account, results);
+        if (known === err) this.#ctx.log(`zalo lookup failed for ${maskPhone(number.e164)}: ${describe(err)}`);
+        throw known;
       }
     }
     return results;
@@ -173,11 +212,10 @@ class ZaloSession implements Session {
   }
 }
 
+/** One line for a message or log. Only the first line: zca-js appends whole server answers to some errors. */
 function describe(err: unknown): string {
-  if (err instanceof ZaloApiError) {
-    return `${err.message}${err.code === null ? '' : ` (code ${err.code})`}`;
-  }
-  return err instanceof Error ? err.message : String(err);
+  const text = terminalSafe((err instanceof Error ? err.message : String(err)).split('\n')[0] ?? '', 200);
+  return err instanceof ZaloApiError && err.code !== null ? `${text}, code ${err.code}` : text;
 }
 
 /**
@@ -279,7 +317,7 @@ export const zaloAdapter: Adapter = {
     } catch (err) {
       if (state.declined) throw new Error(say('zaloQrDeclined'));
       if (state.gaveUp) throw new Error(say('zaloQrGaveUp'));
-      throw err;
+      throw loginError(err, say);
     } finally {
       screen.clear();
       await rm(qrPath, { force: true });
@@ -295,9 +333,8 @@ export const zaloAdapter: Adapter = {
     try {
       api = await createClient().login(credentials);
     } catch (err) {
-      assertSessionUsable(err);
-      throw err;
+      throw translateError(err, translator(ctx.lang), ctx.account);
     }
-    return new ZaloSession(api, ctx.log);
+    return new ZaloSession(api, ctx);
   },
 };

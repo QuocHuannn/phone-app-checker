@@ -293,7 +293,7 @@ describe('matrix check()', () => {
       route(LOOKUP, json(status, { errcode, error: 'no' }));
       const failure = await (await session()).check([A]).catch((error: unknown) => error);
       expect(failure).toBeInstanceOf(AccountBanned);
-      expect((failure as Error).message).toMatch(/login again/i);
+      expect((failure as Error).message).toContain('Log in again: login matrix --account m1');
     });
 
     it('treats M_TERMS_NOT_SIGNED (403) as an account that must log in again to accept new terms', async () => {
@@ -498,6 +498,17 @@ describe('matrix login()', () => {
       answer();
       await expect(matrixAdapter.login(ctx())).rejects.toThrow(/throttling.*nothing was saved/i);
       expect(existsSync(credentialsFile())).toBe(false);
+    });
+
+    it.each([
+      ['a wrong password', json(403, { errcode: 'M_FORBIDDEN' }), 'Matrix từ chối tên đăng nhập hoặc mật khẩu; chưa lưu gì'],
+      ['a throttled login', json(429, { errcode: 'M_LIMIT_EXCEEDED' }), 'Hãy đợi một giờ rồi thử lại'],
+      ['a server error', json(500, { errcode: 'M_UNKNOWN' }), 'Đăng nhập vào máy chủ Matrix matrix.example bị lỗi (HTTP 500 M_UNKNOWN)'],
+      ['a network failure', new Error('getaddrinfo ENOTFOUND'), 'Không kết nối được tới máy chủ Matrix matrix.example (getaddrinfo ENOTFOUND)'],
+    ])('explains %s in the language of the login', async (_name, reply, wanted) => {
+      route(LOGIN, reply);
+      answer();
+      await expect(matrixAdapter.login(ctx(undefined, 'vi'))).rejects.toThrow(wanted);
     });
 
     it('rejects a 200 that lacks the access token or user id', async () => {

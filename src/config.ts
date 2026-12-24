@@ -61,7 +61,8 @@ export const DEFAULT_APPS: Record<App, AppConfig> = {
   zalo: {
     enabled: true,
     batchSize: 1,
-    dailyCap: 100,
+    // An estimate: one zca-js user reported a search lock at about 30 numbers a day; Zalo publishes no limit.
+    dailyCap: 30,
     minIntervalMs: 30_000,
     jitterMs: 30_000,
     rateLimitCooldownMs: 24 * HOUR,

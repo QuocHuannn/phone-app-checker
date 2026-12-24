@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { translate, translator } from '../i18n/index.ts';
+import { translate, translator, type Translator } from '../i18n/index.ts';
 import { askHidden, askVisible } from '../prompt.ts';
 import {
   AccountBanned,
@@ -142,7 +142,7 @@ function retryAfter(response: Response, body: Record<string, unknown>): number |
 }
 
 /** One request. Network failures are rebuilt without their cause chain and without the URL or any secret. */
-async function call(method: 'GET' | 'POST', server: string, path: string, options: CallOptions = {}): Promise<Reply> {
+async function call(say: Translator, method: 'GET' | 'POST', server: string, path: string, options: CallOptions = {}): Promise<Reply> {
   const headers: Record<string, string> = { accept: 'application/json' };
   if (options.token !== undefined) headers.authorization = `Bearer ${options.token}`;
   if (options.body !== undefined) headers['content-type'] = 'application/json';
@@ -159,7 +159,7 @@ async function call(method: 'GET' | 'POST', server: string, path: string, option
     for (const secret of [options.token, ...(options.secrets ?? [])]) {
       if (secret !== undefined && secret !== '') text = text.split(secret).join('[secret]');
     }
-    throw new Error(`Matrix request to ${new URL(server).host} failed: ${text}`);
+    throw new Error(say('matrixErrNetwork', { server: new URL(server).host, reason: text }));
   }
   let body: Record<string, unknown> = {};
   try {
@@ -188,15 +188,14 @@ function pepperFrom(reply: Reply): string {
 }
 
 /** Turn a failed identity-server answer into the error the scheduler understands. */
-function failure(reply: Reply, partial: Map<string, CheckStatus>): Error {
+function failure(reply: Reply, ctx: AdapterContext, partial: Map<string, CheckStatus>): Error {
+  const say = translator(ctx.lang);
   if (reply.status === 429 || reply.errcode === 'M_LIMIT_EXCEEDED') {
-    return new RateLimited(`Matrix identity server throttled the account (${describeReply(reply)})`, reply.retryAfterMs, partial);
+    return new RateLimited(say('matrixErrLimited', { reason: describeReply(reply) }), reply.retryAfterMs, partial);
   }
-  if (reply.errcode === 'M_TERMS_NOT_SIGNED') {
-    return new AccountBanned('The Matrix identity server wants new terms accepted. Run login again to read and accept them.', partial);
-  }
+  if (reply.errcode === 'M_TERMS_NOT_SIGNED') return new AccountBanned(say('matrixErrTerms', { account: ctx.account }), partial);
   if (reply.status === 401 || reply.errcode === 'M_UNAUTHORIZED') {
-    return new AccountBanned('The Matrix identity server rejected the saved token. Run login again.', partial);
+    return new AccountBanned(say('matrixErrSession', { account: ctx.account }), partial);
   }
   return new Error(`Matrix identity server answered ${describeReply(reply)}`);
 }
@@ -205,13 +204,13 @@ class MatrixSession implements Session {
   readonly #server: string;
   readonly #token: string;
   #pepper: string;
-  readonly #log: (message: string) => void;
+  readonly #ctx: AdapterContext;
 
-  constructor(credentials: StoredCredentials, log: (message: string) => void) {
+  constructor(credentials: StoredCredentials, ctx: AdapterContext) {
     this.#server = credentials.identityServer;
     this.#token = credentials.identityToken;
     this.#pepper = credentials.lookupPepper;
-    this.#log = log;
+    this.#ctx = ctx;
   }
 
   async check(numbers: PhoneNumber[]): Promise<Map<string, CheckStatus>> {
@@ -228,8 +227,8 @@ class MatrixSession implements Session {
     }
     const { reply, hashes } = attempt;
     if (reply.status !== 200) {
-      this.#log(`matrix lookup failed for ${valid.length} number(s), first ${maskPhone(valid[0] as string)}: ${describeReply(reply)}`);
-      throw failure(reply, results);
+      this.#ctx.log(`matrix lookup failed for ${valid.length} number(s), first ${maskPhone(valid[0] as string)}: ${describeReply(reply)}`);
+      throw failure(reply, this.#ctx, results);
     }
     const mappings = reply.body.mappings;
     if (typeof mappings !== 'object' || mappings === null || Array.isArray(mappings)) {
@@ -242,7 +241,7 @@ class MatrixSession implements Session {
 
   async #lookup(e164s: string[]): Promise<{ reply: Reply; hashes: Map<string, string> }> {
     const hashes = new Map(e164s.map((e164) => [e164, addressHash(e164, this.#pepper)] as const));
-    const reply = await call('POST', this.#server, '/_matrix/identity/v2/lookup', {
+    const reply = await call(translator(this.#ctx.lang), 'POST', this.#server, '/_matrix/identity/v2/lookup', {
       token: this.#token,
       body: { addresses: [...hashes.values()], algorithm: 'sha256', pepper: this.#pepper },
     });
@@ -250,8 +249,8 @@ class MatrixSession implements Session {
   }
 
   async #refreshPepper(): Promise<void> {
-    const reply = await call('GET', this.#server, '/_matrix/identity/v2/hash_details', { token: this.#token });
-    if (reply.status !== 200) throw failure(reply, new Map());
+    const reply = await call(translator(this.#ctx.lang), 'GET', this.#server, '/_matrix/identity/v2/hash_details', { token: this.#token });
+    if (reply.status !== 200) throw failure(reply, this.#ctx, new Map());
     this.#pepper = pepperFrom(reply);
   }
 
@@ -304,14 +303,19 @@ function isYes(answer: string, ctx: AdapterContext): boolean {
 /** Show the identity server's terms and send the agreement; throws when the person declines. */
 async function acceptTerms(ctx: AdapterContext, server: string, token: string): Promise<void> {
   const say = translator(ctx.lang);
-  const terms = await call('GET', server, '/_matrix/identity/v2/terms');
+  const { host } = new URL(server);
+  const terms = await call(say, 'GET', server, '/_matrix/identity/v2/terms');
   const urls = terms.status === 200 ? policyUrls(terms.body.policies) : [];
-  if (urls.length === 0) throw new Error(`The identity server wants terms accepted but did not list any (${describeReply(terms)}); nothing was saved.`);
-  ctx.log(say('matrixTermsIntro', { server: new URL(server).host }));
+  if (urls.length === 0) {
+    throw new Error(say('matrixErrIdentity', { server: host, reason: `it wants terms accepted but did not list any: ${describeReply(terms)}` }));
+  }
+  ctx.log(say('matrixTermsIntro', { server: host }));
   for (const url of urls) ctx.log(`  ${url}`);
   if (!isYes(await askVisible(say('matrixTermsPrompt')), ctx)) throw new Error(say('matrixTermsDeclined'));
-  const accepted = await call('POST', server, '/_matrix/identity/v2/terms', { token, body: { user_accepts: urls } });
-  if (accepted.status !== 200) throw new Error(`The identity server did not take the terms agreement (${describeReply(accepted)}); nothing was saved.`);
+  const accepted = await call(say, 'POST', server, '/_matrix/identity/v2/terms', { token, body: { user_accepts: urls } });
+  if (accepted.status !== 200) {
+    throw new Error(say('matrixErrIdentity', { server: host, reason: `it did not take the terms agreement: ${describeReply(accepted)}` }));
+  }
 }
 
 export const matrixAdapter: Adapter = {
@@ -324,12 +328,12 @@ export const matrixAdapter: Adapter = {
     const identityServer = configuredServer(ctx, 'identityServer', DEFAULT_IDENTITY_SERVER);
     const homeserver = await askServer(ctx, defaultHomeserver);
     const user = (await askVisible(say('matrixUserPrompt'))).trim();
-    if (user === '') throw new Error('No username entered; nothing was saved.');
+    if (user === '') throw new Error(say('matrixErrNoInput'));
     const password = await askHidden(say('matrixPasswordPrompt'));
-    if (password === '') throw new Error('No password entered; nothing was saved.');
+    if (password === '') throw new Error(say('matrixErrNoInput'));
 
     // 1. Homeserver login: only to prove who we are to the identity server. The session is dropped at the end.
-    const session = await call('POST', homeserver, '/_matrix/client/v3/login', {
+    const session = await call(say, 'POST', homeserver, '/_matrix/client/v3/login', {
       secrets: [password],
       body: {
         type: 'm.login.password',
@@ -338,42 +342,47 @@ export const matrixAdapter: Adapter = {
         initial_device_display_name: DEVICE_NAME,
       },
     });
-    if (session.status === 403) throw new Error('The Matrix homeserver rejected the username or password; nothing was saved.');
-    if (session.status === 429) throw new Error('The Matrix homeserver is throttling logins; wait a while and try again. Nothing was saved.');
+    if (session.status === 403) throw new Error(say('matrixErrCredentials'));
+    if (session.status === 429) throw new Error(say('matrixErrTooMany'));
     const accessToken = session.body.access_token;
     const userId = session.body.user_id;
     if (session.status !== 200 || typeof accessToken !== 'string' || typeof userId !== 'string') {
-      throw new Error(`The Matrix homeserver login failed (${describeReply(session)}); nothing was saved.`);
+      throw new Error(say('matrixErrLogin', { server: new URL(homeserver).host, reason: describeReply(session) }));
     }
+    const identityHost = new URL(identityServer).host;
 
     try {
       // 2. OpenID token from the homeserver, 3. registered with the identity server for an identity token.
-      const openid = await call('POST', homeserver, `/_matrix/client/v3/user/${encodeURIComponent(userId)}/openid/request_token`, {
+      const openid = await call(say, 'POST', homeserver, `/_matrix/client/v3/user/${encodeURIComponent(userId)}/openid/request_token`, {
         token: accessToken,
         body: {},
       });
-      if (openid.status !== 200) throw new Error(`The Matrix homeserver would not issue an OpenID token (${describeReply(openid)}); nothing was saved.`);
-      const registered = await call('POST', identityServer, '/_matrix/identity/v2/account/register', { body: openid.body });
+      if (openid.status !== 200) {
+        throw new Error(say('matrixErrLogin', { server: new URL(homeserver).host, reason: `it would not issue an OpenID token: ${describeReply(openid)}` }));
+      }
+      const registered = await call(say, 'POST', identityServer, '/_matrix/identity/v2/account/register', { body: openid.body });
       const identityToken = registered.body.token;
       if (registered.status !== 200 || typeof identityToken !== 'string' || identityToken === '') {
-        throw new Error(`The identity server ${new URL(identityServer).host} did not accept the OpenID token (${describeReply(registered)}); nothing was saved.`);
+        throw new Error(say('matrixErrIdentity', { server: identityHost, reason: `it did not accept the OpenID token: ${describeReply(registered)}` }));
       }
 
       // 4. The pepper. A server that wants terms says so here; show them, take the agreement, ask again.
-      let details = await call('GET', identityServer, '/_matrix/identity/v2/hash_details', { token: identityToken });
+      let details = await call(say, 'GET', identityServer, '/_matrix/identity/v2/hash_details', { token: identityToken });
       if (details.errcode === 'M_TERMS_NOT_SIGNED') {
         await acceptTerms(ctx, identityServer, identityToken);
-        details = await call('GET', identityServer, '/_matrix/identity/v2/hash_details', { token: identityToken });
+        details = await call(say, 'GET', identityServer, '/_matrix/identity/v2/hash_details', { token: identityToken });
       }
-      if (details.status !== 200) throw new Error(`The identity server refused hash_details (${describeReply(details)}); nothing was saved.`);
+      if (details.status !== 200) {
+        throw new Error(say('matrixErrIdentity', { server: identityHost, reason: `it refused hash_details: ${describeReply(details)}` }));
+      }
       await saveCredentials(ctx, { identityServer, identityToken, lookupPepper: pepperFrom(details) });
     } finally {
       // Least privilege: the homeserver session is not needed any more. Best effort; a failure here changes nothing.
-      await call('POST', homeserver, '/_matrix/client/v3/logout', { token: accessToken, body: {} }).catch(() => undefined);
+      await call(say, 'POST', homeserver, '/_matrix/client/v3/logout', { token: accessToken, body: {} }).catch(() => undefined);
     }
   },
 
   async open(ctx) {
-    return new MatrixSession(await loadCredentials(ctx), ctx.log);
+    return new MatrixSession(await loadCredentials(ctx), ctx);
   },
 };

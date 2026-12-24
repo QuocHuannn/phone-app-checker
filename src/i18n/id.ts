@@ -128,6 +128,78 @@ export const id = {
   telegramErrBanned: 'Telegram tidak mengizinkan nomor telepon ini untuk masuk (diblokir atau dibatasi oleh Telegram).',
   telegramErrTooMany: 'Telegram memblokir percobaan masuk lebih lanjut untuk nomor ini sementara (terlalu banyak percobaan). Tunggu beberapa jam, lalu coba lagi.',
   telegramErrGeneric: ({ code }) => `Telegram menolak permintaan (${code}). Coba lagi dalam beberapa menit; jika terus terjadi, lihat docs/telegram-setup.md.`,
+  telegramErrTimeout: ({ seconds }) => `Telegram tidak menjawab dalam ${seconds} detik. Periksa koneksi internet (sebagian jaringan memblokir Telegram), lalu coba lagi.`,
+  telegramErrSession: ({ account, code }) => `Telegram mengakhiri login ini (${code}). Login lagi: login telegram --account ${account}`,
+  telegramErrLimited: ({ code }) => `Telegram membatasi akun ini karena mencari terlalu banyak orang (${code}). Istirahatkan akun beberapa hari, atau pakai akun lain`,
+  telegramErrThrottled: ({ reason }) => `Telegram sedang membatasi pencarian pada akun ini (${reason}).`,
+  telegramContactsRetry: ({ count, numbers, reason }) => `tidak dapat menghapus ${count} kontak sementara (${numbers}): ${reason}. Akan dicoba lagi.`,
+  telegramContactsLeft: ({ count, numbers, reason }) =>
+    `tidak dapat menghapus ${count} kontak sementara (${numbers}): ${reason}. Buka Telegram akun ini dan hapus kontak bernama "chk" yang diikuti angka.`,
+  whatsappErrLoggedOut: ({ account }) =>
+    `WhatsApp mengeluarkan perangkat tertaut ini: perangkat dihapus di ponsel, atau akun diblokir. Periksa WhatsApp di ponsel, lalu login lagi: login whatsapp --account ${account}`,
+  whatsappErrForbidden: 'WhatsApp menolak koneksi (403): akun diblokir atau dibatasi. Periksa WhatsApp di ponsel sebelum memakainya lagi',
+  whatsappErrReplaced: ({ account }) => `Program lain mengambil alih login WhatsApp ini (440). Tutup program itu, lalu login lagi: login whatsapp --account ${account}`,
+  whatsappErrThrottled: 'WhatsApp sedang membatasi pencarian pada akun ini (rate-overlimit).',
+  whatsappErrNoAnswers: ({ count }) =>
+    `WhatsApp mengirim balasan kosong untuk semua ${count} nomor dalam kelompok ini. Biasanya itu berarti akun sedang dibatasi, jadi akun diistirahatkan; nomor-nomor itu belum diperiksa.`,
+  whatsappErrConnect: 'Koneksi WhatsApp melewati batas waktu. Biasanya ini sementara; periksa koneksi internet.',
+  whatsappErrSession: ({ account, code }) => `Login WhatsApp yang tersimpan tidak berfungsi lagi (${code}). Login lagi: login whatsapp --account ${account}`,
+  whatsappErrServer: ({ code }) => `Server WhatsApp mengalami kesalahan (${code}). Biasanya ini sementara; login yang tersimpan tidak bermasalah.`,
+  whatsappErrGeneric: ({ reason }) => `Koneksi WhatsApp gagal (${reason}). Periksa koneksi internet dan coba lagi; jika terus terjadi, lihat docs/whatsapp-setup.md.`,
+  whatsappErrNotLinked: ({ account }) => `WhatsApp belum login: perangkat ini tidak tertaut ke akun mana pun. Login: login whatsapp --account ${account}`,
+  whatsappErrPasskey:
+    'WhatsApp meminta passkey untuk akun ini sebelum menautkan perangkat, dan alat ini tidak mendukung passkey. Mencoba lagi tidak akan membantu: pakai akun WhatsApp khusus yang lain.',
+  whatsappErrLoginTimeout:
+    'Waktu login WhatsApp habis sebelum perangkat tertaut. Jalankan login lagi dan siapkan ponsel: WhatsApp > Pengaturan > Perangkat tertaut > Tautkan perangkat, lalu segera pindai kode (atau ketik kode pemasangan).',
+  whatsappErrLoginRejected:
+    'WhatsApp menolak login (401). Jika memakai kode pemasangan, pastikan nomor telepon (--phone, atau "pairingPhone" di file konfigurasi) adalah nomor ponsel yang ditautkan, lalu jalankan login lagi.',
+  whatsappErrPhoneFormat: 'Nomor telepon untuk kode pemasangan WhatsApp harus dalam format internasional: "+", kode negara, lalu nomornya.',
+  whatsappErrPhoneMissing: 'Kode pemasangan WhatsApp memerlukan nomor telepon akun yang ditautkan: tambahkan --phone <nomor>.',
+  whatsappSavedCheck: 'Akun ini sudah memiliki login tersimpan; memeriksa apakah masih berfungsi.',
+  whatsappSavedRejected: 'WhatsApp menolak login yang tersimpan (401): perangkat tertaut sudah dihapus. Login lama dihapus; memulai pemasangan baru.',
+  whatsappSavedReplaced: ({ dir }) =>
+    `Program lain sedang memakai login WhatsApp ini (440). Login yang tersimpan dipertahankan. Tutup program lain itu (atau pemeriksaan yang sedang berjalan) dan jalankan login lagi; untuk memasang dari awal, hapus dulu folder ini: ${dir}`,
+  whatsappRestarting: 'WhatsApp meminta koneksi dimulai ulang untuk menyelesaikan pemasangan; menyambung kembali.',
+  zaloErrLogin: ({ reason }) =>
+    `Login Zalo tidak selesai (${reason}). Buka Zalo di ponsel, jawab permintaan keamanan yang muncul (misalnya konfirmasi kata sandi), lalu jalankan login lagi.`,
+  zaloErrTimeout: ({ seconds }) => `Zalo tidak menjawab dalam ${seconds} detik. Periksa koneksi internet, lalu coba lagi.`,
+  zaloErrThrottled: ({ reason }) =>
+    `Zalo menyatakan akun ini sudah mencari terlalu banyak nomor telepon (${reason}). Istirahatkan akun sampai besok, dan periksa lebih sedikit nomor per hari.`,
+  zaloErrSession: ({ account, reason }) =>
+    `Zalo menolak login yang tersimpan (${reason}): akun sudah keluar atau diblokir. Buka Zalo di ponsel untuk memeriksa, lalu login lagi: login zalo --account ${account}`,
+  lineEmailPrompt: 'E-mail akun LINE: ',
+  linePasswordPrompt: 'Kata sandi LINE (tidak tampil saat diketik): ',
+  lineErrService:
+    'Layanan LINE sendiri sedang bermasalah (HTTP 404); akun dan komputer Anda baik-baik saja. Jangan memindai kode atau login lagi: itu tidak membantu dan bisa mengakhiri login yang masih berfungsi. Coba lagi beberapa jam lagi.',
+  lineErrNoScan: 'Tidak ada yang memindai kode LINE tepat waktu. Jalankan login lagi dan segera pindai dengan aplikasi LINE.',
+  lineErrPassword: 'LINE tidak menerima e-mail atau kata sandi. Periksa keduanya di aplikasi LINE (Pengaturan > Akun), lalu jalankan login lagi.',
+  lineErrThrottled: ({ reason }) => `LINE sedang membatasi akun ini (${reason}). Istirahatkan akun; jangan coba lagi hari ini.`,
+  lineErrSession: ({ account, reason }) =>
+    `LINE mengeluarkan atau memblokir akun ini (${reason}). Periksa aplikasi LINE di ponsel, lalu login lagi: login line --account ${account}`,
+  lineErrOutdated: ({ reason }) =>
+    `LINE tidak lagi menerima versi phone-app-checker ini (${reason}). Pasang versi terbaru dulu; login lagi sebelum itu tidak membantu`,
+  lineErrLogin: ({ reason }) =>
+    `Login LINE tidak selesai (${reason}). Login sebelumnya, jika ada, tetap disimpan. Tunggu beberapa menit dan coba sekali lagi; jika gagal lagi, lihat docs/line-setup.md.`,
+  lineSavedUnchecked: ({ reason }) =>
+    `LINE menerima login dan sudah disimpan, tetapi langkah berikutnya gagal (${reason}). Jangan memindai lagi; jalankan pemeriksaan kecil untuk melihat apakah berfungsi.`,
+  threemaErrNetwork: ({ reason }) => `Tidak dapat menghubungi Threema Gateway (${reason}). Periksa koneksi internet, lalu coba lagi.`,
+  threemaErrNoSecret: 'Rahasia tidak diisi; tidak ada yang disimpan. Jalankan login lagi dan tempel rahasia API dari gateway.threema.ch.',
+  threemaErrRejected: 'Threema menolak Gateway ID atau rahasianya; tidak ada yang disimpan. Salin lagi keduanya dari gateway.threema.ch, lalu jalankan login lagi.',
+  threemaErrHttp: ({ status }) => `Threema Gateway menjawab HTTP ${status} saat memeriksa ID dan rahasia; tidak ada yang disimpan. Coba lagi dalam beberapa menit.`,
+  threemaErrSession: ({ account }) => `Threema tidak lagi menerima Gateway ID atau rahasia yang tersimpan. Login lagi: login threema --account ${account}`,
+  threemaErrNoCredits: 'Threema menyatakan kredit Gateway ID ini sudah habis. Tambahkan kredit di gateway.threema.ch',
+  threemaErrThrottled: 'Threema sedang membatasi pencarian pada Gateway ID ini (HTTP 429).',
+  matrixErrNetwork: ({ server, reason }) => `Tidak dapat menghubungi server Matrix ${server} (${reason}). Periksa alamat dan koneksi internet, lalu coba lagi.`,
+  matrixErrNoInput: 'Nama pengguna atau kata sandi tidak diisi; tidak ada yang disimpan. Jalankan login lagi.',
+  matrixErrCredentials:
+    'Matrix menolak nama pengguna atau kata sandi; tidak ada yang disimpan. Periksa keduanya dengan login ke Element, lalu jalankan login lagi. Akun yang hanya memakai single sign-on tidak dapat dipakai di sini.',
+  matrixErrTooMany: 'Server Matrix sedang membatasi login (terlalu banyak percobaan); tidak ada yang disimpan. Tunggu satu jam, lalu coba lagi.',
+  matrixErrLogin: ({ server, reason }) => `Login di server Matrix ${server} gagal (${reason}); tidak ada yang disimpan. Periksa alamat server, lalu coba lagi nanti.`,
+  matrixErrIdentity: ({ server, reason }) =>
+    `Server identitas ${server} tidak menyelesaikan login (${reason}); tidak ada yang disimpan. Coba lagi nanti; untuk memakai server identitas lain, lihat docs/matrix-setup.md.`,
+  matrixErrTerms: ({ account }) => `Server identitas Matrix memiliki ketentuan baru yang harus diterima. Login lagi untuk membaca dan menerimanya: login matrix --account ${account}`,
+  matrixErrSession: ({ account }) => `Server identitas Matrix tidak lagi menerima login yang tersimpan. Login lagi: login matrix --account ${account}`,
+  matrixErrLimited: ({ reason }) => `Server identitas Matrix sedang membatasi pencarian pada akun ini (${reason}).`,
   spinConnecting: 'Menghubungkan ke Telegram...',
   spinWaitingScan: 'Menunggu Anda memindai kode...',
   keyHintNavigate: '↑↓ pindah',

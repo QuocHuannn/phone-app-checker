@@ -168,6 +168,13 @@ describe('threema check()', () => {
     expect((failure as AccountBanned).partial.has(B.e164)).toBe(false);
   });
 
+  it('gives the reasons in the language of the run when it has one', async () => {
+    replies = [reply(401)];
+    saveCredentials();
+    const s = await threemaAdapter.open({ ...ctx(), lang: 'vi' });
+    await expect(s.check([A])).rejects.toThrow('Threema không còn chấp nhận Gateway ID hoặc mã bí mật đã lưu');
+  });
+
   it('treats 402 (no credits) as an account that cannot continue, with a message that says why', async () => {
     replies = [reply(402)];
     const failure = await (await session()).check([A]).catch((error: unknown) => error);
@@ -289,6 +296,16 @@ describe('threema login()', () => {
     answer('*OTHER99', 'wrong-secret');
     await expect(threemaAdapter.login(ctx())).rejects.toThrow(/nothing was saved/);
     expect(JSON.parse(readFileSync(join(dir, 'credentials.json'), 'utf8'))).toEqual({ gatewayId: GATEWAY_ID, secret: SECRET });
+  });
+
+  it.each([
+    ['a refusal', reply(401), 'Threema từ chối Gateway ID hoặc mã bí mật; chưa lưu gì'],
+    ['a server error', reply(500), 'Threema Gateway trả về HTTP 500'],
+    ['a network failure', new Error('getaddrinfo ENOTFOUND'), 'Không kết nối được tới Threema Gateway (getaddrinfo ENOTFOUND)'],
+  ])('explains %s in the language of the login', async (_name, answered, wanted) => {
+    replies = [answered];
+    answer(GATEWAY_ID, SECRET);
+    await expect(threemaAdapter.login({ ...ctx(), lang: 'vi' })).rejects.toThrow(wanted);
   });
 
   it.each([402, 500])('saves nothing and names the status when the Gateway answers %i', async (status) => {

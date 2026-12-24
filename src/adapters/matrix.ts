@@ -8,6 +8,7 @@ import {
   AccountBanned,
   RateLimited,
   maskPhone,
+  terminalSafe,
   type Adapter,
   type AdapterContext,
   type CheckStatus,
@@ -164,7 +165,7 @@ async function call(say: Translator, method: 'GET' | 'POST', server: string, pat
     for (const secret of [options.token, ...(options.secrets ?? [])]) {
       if (secret !== undefined && secret !== '') text = text.split(secret).join('[secret]');
     }
-    throw new Error(say('matrixErrNetwork', { server: new URL(server).host, reason: text }));
+    throw new Error(say('matrixErrNetwork', { server: new URL(server).host, reason: terminalSafe(text, 200) }));
   }
   let body: Record<string, unknown> = {};
   try {
@@ -185,7 +186,7 @@ async function call(say: Translator, method: 'GET' | 'POST', server: string, pat
 const loginCall = ({ signal }: AdapterContext, say: Translator, method: 'GET' | 'POST', server: string, path: string, options: CallOptions = {}): Promise<Reply> =>
   untilStopped(signal, call(say, method, server, path, { ...options, ...(signal === undefined ? {} : { stop: signal }) }));
 
-const describeReply = (reply: Reply): string => `HTTP ${reply.status}${reply.errcode === undefined ? '' : ` ${reply.errcode}`}`;
+const describeReply = (reply: Reply): string => `HTTP ${reply.status}${reply.errcode === undefined ? '' : ` ${terminalSafe(reply.errcode, 60)}`}`;
 
 /** The pepper from `GET hash_details`, requiring the `sha256` algorithm every server must support. */
 function pepperFrom(reply: Reply): string {
@@ -323,7 +324,8 @@ async function acceptTerms(ctx: AdapterContext, server: string, token: string): 
     throw new Error(say('matrixErrIdentity', { server: host, reason: `it wants terms accepted but did not list any: ${describeReply(terms)}` }));
   }
   ctx.log(say('matrixTermsIntro', { server: host }));
-  for (const url of urls) ctx.log(`  ${url}`);
+  // Never cut short: the person has to be able to open it.
+  for (const url of urls) ctx.log(`  ${terminalSafe(url, Number.POSITIVE_INFINITY)}`);
   if (!isYes(await askVisible(say('matrixTermsPrompt')), ctx)) throw new Error(say('matrixTermsDeclined'));
   const accepted = await loginCall(ctx, say, 'POST', server, '/_matrix/identity/v2/terms', { token, body: { user_accepts: urls } });
   if (accepted.status !== 200) {

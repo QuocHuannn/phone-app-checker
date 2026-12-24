@@ -16,6 +16,7 @@ import {
   type PhoneNumber,
   type Session,
   maskPhone,
+  terminalSafe,
 } from '../types.ts';
 
 const SETUP_DOC = 'docs/line-setup.md';
@@ -181,10 +182,10 @@ async function prompt(ask: (question: string) => Promise<string>, question: stri
 /**
  * Make library or server text safe to show. linejs up to 3.6.5 puts every response header, including the next
  * access token, and the response body into its message, so those parts are cut off; whatever still looks like a
- * token, key or phone number (a long unbroken run) is masked.
+ * token, key or phone number (a long unbroken run) is masked. Control characters go first: they could split such a run.
  */
 function scrub(text: string): string {
-  return text
+  return terminalSafe(text, Number.POSITIVE_INFINITY)
     .replace(/\s*\b(?:headers|body)=[\s\S]*$/i, '')
     .replace(/[A-Za-z0-9+/_=.:-]{24,}/g, '***')
     .replace(/\+?\d{7,}/g, '***');
@@ -235,7 +236,7 @@ function classify(facts: ErrorFacts): ErrorClass {
 }
 
 function describe(facts: ErrorFacts): string {
-  const parts = [facts.code ?? facts.type ?? 'unknown error'];
+  const parts = [terminalSafe(facts.code ?? facts.type ?? 'unknown error', 60)];
   if (facts.reason) parts.push(scrub(facts.reason).slice(0, 120));
   return parts.join(': ');
 }
@@ -371,12 +372,12 @@ export const lineAdapter: Adapter = {
       qrCount += 1;
       if (qrCount === 1) ctx.log(say('lineQrTitle'));
       // The link is part of the block the screen redraws, so rotating or removing the code removes it too.
-      const link = say('lineQrUrl', { url });
+      const link = say('lineQrUrl', { url: terminalSafe(url, Number.POSITIVE_INFINITY) });
       screen.show(url, qrCount > 1 ? `${say('qrRefreshed', { count: qrCount })}\n${link}` : link);
     });
     client.on('pincall', (pin) => {
       screen.clear();
-      ctx.log(say('linePin', { pin }));
+      ctx.log(say('linePin', { pin: terminalSafe(pin, 40) }));
     });
 
     // The saved login keeps its refresh token in this file; a login that fails must leave it as it was.

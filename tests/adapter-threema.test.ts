@@ -367,3 +367,14 @@ describe('leaving a threema login', () => {
     expect(existsSync(join(dir, 'credentials.json'))).toBe(false);
   });
 });
+
+it('a network error is shown without control characters', async () => {
+  vi.stubGlobal('fetch', async () => {
+    throw new Error('refused \u001b]0;X\u0007by \u001b[2Jproxy');
+  });
+  prompts.visible.push(GATEWAY_ID);
+  prompts.hidden.push(SECRET);
+  const error = await threemaAdapter.login(ctx()).catch((caught: unknown) => caught);
+  expect((error as Error).message).toMatch(/refused\s+by\s+proxy/);
+  expect((error as Error).message).not.toMatch(/[\u001b\u0007]/);
+});

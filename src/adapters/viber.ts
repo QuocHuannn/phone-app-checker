@@ -10,6 +10,7 @@ import {
   FailedPartway,
   RateLimited,
   maskPhone,
+  terminalSafe,
   type Adapter,
   type AdapterContext,
   type CheckStatus,
@@ -17,7 +18,7 @@ import {
   type Session,
 } from '../types.ts';
 import { UserError } from '../user-error.ts';
-import { untilStopped } from './login-stop.ts';
+import { assertNotStopped } from './login-stop.ts';
 
 /**
  * Viber check via the contact-sync mechanism of the real Viber app on Android:
@@ -392,6 +393,9 @@ interface Connection {
   versionName: string | undefined;
 }
 
+/** Print a line that quotes the device, or adb. */
+const say = (ctx: AdapterContext, text: string): void => ctx.log(terminalSafe(text, 500));
+
 async function connect(ctx: AdapterContext): Promise<Connection> {
   const opts = parseOptions(ctx.options);
   const queries: QuerySet = { registered: opts.registeredQuery, synced: opts.syncedQuery, auth: opts.authQuery };
@@ -401,13 +405,15 @@ async function connect(ctx: AdapterContext): Promise<Connection> {
   const adb = await Adb.connect({
     ...(opts.adbPath !== undefined && { adbPath: opts.adbPath }),
     ...(serial !== undefined && { serial }),
+    // Only a login has one: leaving it ends the adb command that runs, and with it everything below.
+    ...(ctx.signal !== undefined && { signal: ctx.signal }),
   });
   const info = await adb.packageInfo(VIBER_PACKAGE);
   if (!info.installed) {
     throw setupError(`${VIBER_PACKAGE} is not installed on ${adb.serial}. Install the pinned Viber APK first. ${DOC_HINT}`);
   }
   if (saved?.versionName && info.versionName && saved.versionName !== info.versionName) {
-    ctx.log(`viber: app version changed ${saved.versionName} -> ${info.versionName}; re-validating DB queries`);
+    say(ctx, `viber: app version changed ${saved.versionName} -> ${info.versionName}; re-validating DB queries`);
   }
   await adb.ensureRoot();
 
@@ -419,7 +425,7 @@ async function connect(ctx: AdapterContext): Promise<Connection> {
       const reason = await validateDatabase(adb, pinned, workDir, queries);
       if (reason === undefined) dbPath = pinned;
       else if (opts.dbPath) throw setupError(`Configured Viber dbPath ${pinned} is unusable: ${reason}`);
-      else ctx.log(`viber: saved DB ${pinned} no longer valid (${reason}); rediscovering`);
+      else say(ctx, `viber: saved DB ${pinned} no longer valid (${reason}); rediscovering`);
     }
     dbPath ??= await discoverDatabase(adb, workDir, queries);
 
@@ -472,7 +478,7 @@ class ViberSession implements Session {
 
     if (failure !== undefined) {
       if (cleanupFailure !== undefined) {
-        this.ctx.log(`viber: cleanup also failed (${(cleanupFailure as Error).message}); next run will retry it`);
+        say(this.ctx, `viber: cleanup also failed (${(cleanupFailure as Error).message}); next run will retry it`);
       }
       throw this.mapFailure(failure, partial);
     }
@@ -498,7 +504,7 @@ class ViberSession implements Session {
     try {
       await this.cleanup();
     } catch (error) {
-      this.ctx.log(`viber: cleanup on close failed: ${(error as Error).message}`);
+      say(this.ctx, `viber: cleanup on close failed: ${(error as Error).message}`);
     }
   }
 
@@ -651,7 +657,11 @@ export const viberAdapter: Adapter = {
    * the app is activated per `authQuery`.
    */
   async login(ctx) {
-    const conn = await untilStopped(ctx.signal, connect(ctx));
+    const conn = await connect(ctx).catch((error: unknown) => {
+      assertNotStopped(ctx.signal);
+      throw error;
+    });
+    assertNotStopped(ctx.signal);
     if (!conn.snapshot.authenticated) {
       throw new UserError('errViberInactive', [], {
         message: `Viber on ${conn.adb.serial} is not activated (authQuery returned no rows). Open Viber on the device, complete phone-number activation manually (SMS/call code), then run login again.`,
@@ -664,7 +674,8 @@ export const viberAdapter: Adapter = {
       verifiedAt: new Date().toISOString(),
     };
     await writeFile(join(ctx.accountDir, DEVICE_FILE), `${JSON.stringify(saved, null, 2)}\n`, { mode: 0o600 });
-    ctx.log(
+    say(
+      ctx,
       `viber: device ${conn.adb.serial}, Viber ${conn.versionName ?? 'unknown version'}, DB ${conn.dbPath}, ` +
         `${conn.snapshot.registered.size} registered / ${conn.snapshot.synced.size} synced numbers visible`,
     );

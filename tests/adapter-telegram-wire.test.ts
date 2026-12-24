@@ -8,6 +8,7 @@ import { createAesIgeForMessage, NodeCryptoProvider } from '@mtcute/node/utils.j
 import type * as Mtcute from '@mtcute/node';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { telegramAdapter } from '../src/adapters/telegram.ts';
+import { PromptCancelled } from '../src/prompt.ts';
 import type { AdapterContext, PhoneNumber } from '../src/types.ts';
 
 // The real adapter on the real mtcute client and the real session file; only the TCP connection is replaced, so what is
@@ -172,4 +173,41 @@ it('one Ctrl-C stays one Ctrl-C while a Telegram session is open', async () => {
   useOldSession('closed');
   await telegramAdapter.open(ctx());
   expect(exitListeners()).toEqual(listenersAtStart);
+});
+
+describe('a login with the real client and the real session file', () => {
+  const left = async (stop: AbortController): Promise<unknown> =>
+    telegramAdapter.login({ ...ctx(), signal: stop.signal, loginChoice: { method: 'qr' } }).then(() => 'logged in', (error: unknown) => error);
+
+  it.each(['at once', 'while Telegram is asked'])('left %s: nothing is written afterwards, and nothing more is sent', async (when) => {
+    const stop = new AbortController();
+    const running = left(stop);
+    if (when !== 'at once') await vi.waitFor(() => expect(wire.lines.length).toBeGreaterThan(0));
+    stop.abort();
+    expect(await running).toBeInstanceOf(PromptCancelled);
+    const { length } = wire.lines;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(readdirSync(dir)).toEqual([]);
+    expect(wire.lines).toHaveLength(length);
+  });
+
+  it('that works leaves the new key in one file, in the place of the old one', async () => {
+    useOldSession('interrupted');
+    const NEW_KEY = AUTH_KEY.map((byte) => 255 - byte);
+    const { TelegramClient: Client } = await import('@mtcute/node');
+    const start = vi.spyOn(Client.prototype, 'start').mockImplementation(async function (this: TelegramClient) {
+      const { storage } = (this as unknown as { _client: { mt: { storage: { provider: { authKeys: { set: (dc: number, key: Uint8Array) => unknown } } } } } })._client.mt;
+      await storage.provider.authKeys.set(4, NEW_KEY);
+      return undefined as never;
+    });
+    await telegramAdapter.login(ctx());
+    start.mockRestore();
+    expect(readdirSync(dir)).toEqual(['session.sqlite']);
+    const db = new DatabaseSync(join(dir, 'session.sqlite'), { readOnly: true });
+    try {
+      expect(db.prepare('SELECT dc, key FROM auth_keys').all()).toEqual([{ dc: 4, key: NEW_KEY }]);
+    } finally {
+      db.close();
+    }
+  });
 });

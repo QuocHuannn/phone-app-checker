@@ -704,3 +704,33 @@ describe('leaving a matrix login', () => {
     expect(existsSync(join(dir, 'credentials.json'))).toBe(true);
   });
 });
+
+describe('text of a server on the terminal', () => {
+  const EVIL = '\u001b]0;X\u0007\u001b[2J\u202e';
+
+  it('a terms address and an error code cannot send control characters, and the agreement keeps the address as it is', async () => {
+    const url = `${IDENTITY}/terms${EVIL}.html?lang=en&v=2#top`;
+    route(LOGIN, json(200, { access_token: HOMESERVER_TOKEN, user_id: USER_ID }));
+    route(OPENID, json(200, { access_token: OPENID_TOKEN }));
+    route(REGISTER, json(200, { token: IDENTITY_TOKEN }));
+    route(HASH_DETAILS, json(403, { errcode: 'M_TERMS_NOT_SIGNED' }));
+    route(TERMS_GET, json(200, { policies: { a: { en: { url } }, b: { en: { url: `${IDENTITY}/plain.html?lang=en&v=2#top` } } } }));
+    route(TERMS_POST, json(400, { errcode: `M_BAD${EVIL}` }));
+    route(LOGOUT, json(200, {}));
+    prompts.visible.push('', 'alice', 'y');
+    prompts.hidden.push(PASSWORD);
+    const error = await matrixAdapter.login(ctx()).catch((caught: unknown) => caught);
+    expect((error as Error).message).toContain('HTTP 400 M_BAD');
+    expect(`${logs.join('')}${(error as Error).message}`).not.toMatch(/[\u001b\u0007\u202e]/);
+    expect(logs).toContain(`  ${IDENTITY}/plain.html?lang=en&v=2#top`);
+    expect(callsTo(TERMS_POST)[0]?.body).toEqual({ user_accepts: [url, `${IDENTITY}/plain.html?lang=en&v=2#top`] });
+  });
+
+  it('nor can the failure of a lookup', async () => {
+    const matrix = await session();
+    route(LOOKUP, json(500, { errcode: `M_UNKNOWN${EVIL}` }));
+    await expect(matrix.check([A])).rejects.toThrow('M_UNKNOWN');
+    expect(logs.join('')).toContain('M_UNKNOWN');
+    expect(logs.join('')).not.toMatch(/[\u001b\u0007\u202e]/);
+  });
+});

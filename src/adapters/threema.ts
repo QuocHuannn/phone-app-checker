@@ -8,6 +8,7 @@ import {
   AccountBanned,
   RateLimited,
   maskPhone,
+  terminalSafe,
   type Adapter,
   type AdapterContext,
   type CheckStatus,
@@ -93,7 +94,7 @@ async function loadCredentials(ctx: AdapterContext): Promise<StoredCredentials> 
 /** What went wrong without the request URL, which carries the secret. */
 function describe(err: unknown, credentials: StoredCredentials): string {
   const text = err instanceof Error ? err.message : String(err);
-  return text.split(credentials.secret).join('[secret]');
+  return terminalSafe(text.split(credentials.secret).join('[secret]'), 200);
 }
 
 /** `Retry-After` in whole seconds (the HTTP-date form is not used by the Gateway); undefined otherwise. */

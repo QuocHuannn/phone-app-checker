@@ -113,14 +113,16 @@ export function sqlQuote(value: string): string {
   return `'${value.replaceAll("'", "''")}'`;
 }
 
-function runAdb(adbPath: string, args: string[], timeoutMs: number): Promise<Buffer> {
+function runAdb(adbPath: string, args: string[], timeoutMs: number, signal?: AbortSignal): Promise<Buffer> {
+  // Node would start the program all the same and end it right after.
+  if (signal?.aborted === true) return Promise.reject(signal.reason);
   const { promise, resolve, reject } = Promise.withResolvers<Buffer>();
   // Error text names only the adb subcommand: shell command lines can contain customer numbers.
   const subcommand = args[0] === '-s' ? (args[2] ?? '') : (args[0] ?? '');
   execFile(
     adbPath,
     args,
-    { encoding: 'buffer', timeout: timeoutMs, maxBuffer: MAX_BUFFER, windowsHide: true },
+    { encoding: 'buffer', timeout: timeoutMs, maxBuffer: MAX_BUFFER, windowsHide: true, ...(signal === undefined ? {} : { signal }) },
     (error, stdout, stderr) => {
       if (!error) {
         resolve(stdout);
@@ -154,8 +156,8 @@ export interface AdbDevice {
 }
 
 /** Parse `adb devices` output. */
-export async function listDevices(adbPath = 'adb'): Promise<AdbDevice[]> {
-  const out = (await runAdb(adbPath, ['devices'], 20_000)).toString('utf8');
+export async function listDevices(adbPath = 'adb', signal?: AbortSignal): Promise<AdbDevice[]> {
+  const out = (await runAdb(adbPath, ['devices'], 20_000, signal)).toString('utf8');
   const devices: AdbDevice[] = [];
   for (const line of out.split('\n').slice(1)) {
     const [serial, state] = line.trim().split(/\s+/);
@@ -169,6 +171,8 @@ export interface AdbOptions {
   /** Device serial; auto-selected when exactly one device is attached. */
   serial?: string;
   timeoutMs?: number;
+  /** Ends the command that runs, and every later one before it starts. */
+  signal?: AbortSignal;
 }
 
 export type RootMode = 'adbd' | 'su';
@@ -184,18 +188,20 @@ export class Adb {
   readonly serial: string;
   private readonly adbPath: string;
   private readonly timeoutMs: number;
+  private readonly signal: AbortSignal | undefined;
   private rootMode: RootMode | undefined;
 
-  private constructor(adbPath: string, serial: string, timeoutMs: number) {
+  private constructor(adbPath: string, serial: string, timeoutMs: number, signal: AbortSignal | undefined) {
     this.adbPath = adbPath;
     this.serial = serial;
     this.timeoutMs = timeoutMs;
+    this.signal = signal;
   }
 
   /** Select a device in `device` state and return a handle bound to it. */
   static async connect(options: AdbOptions = {}): Promise<Adb> {
     const adbPath = options.adbPath ?? 'adb';
-    const devices = await listDevices(adbPath);
+    const devices = await listDevices(adbPath, options.signal);
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     if (options.serial) {
       const match = devices.find((d) => d.serial === options.serial);
@@ -211,7 +217,7 @@ export class Adb {
           `adb device "${match.serial}" is in state "${match.state}" (expected "device"). Wait for boot, or accept the USB debugging prompt on the phone.`,
         );
       }
-      return new Adb(adbPath, match.serial, timeoutMs);
+      return new Adb(adbPath, match.serial, timeoutMs, options.signal);
     }
     const ready = devices.filter((d) => d.state === 'device');
     if (ready.length === 0) {
@@ -226,12 +232,12 @@ export class Adb {
         `Several adb devices attached (${ready.map((d) => d.serial).join(', ')}). Set the Viber option "serial".`,
       );
     }
-    return new Adb(adbPath, ready[0]!.serial, timeoutMs);
+    return new Adb(adbPath, ready[0]!.serial, timeoutMs, options.signal);
   }
 
   /** Run `adb -s <serial> <args>`; resolves raw stdout. */
   exec(args: string[], timeoutMs: number = this.timeoutMs): Promise<Buffer> {
-    return runAdb(this.adbPath, ['-s', this.serial, ...args], timeoutMs);
+    return runAdb(this.adbPath, ['-s', this.serial, ...args], timeoutMs, this.signal);
   }
 
   /** Run a command in the device shell (as shell user, or root when adbd runs as root). */
@@ -275,7 +281,7 @@ export class Adb {
         if ((await this.uid()) === '0') return (this.rootMode = 'adbd');
         break;
       } catch (error) {
-        if (attempt === 9) throw error;
+        if (attempt === 9 || this.signal?.aborted === true) throw error;
         await sleep(1000);
       }
     }

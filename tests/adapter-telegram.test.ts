@@ -27,6 +27,8 @@ const fake = vi.hoisted(() => ({
   accepted: undefined as undefined | (() => Promise<void> | void),
   /** Called when the client is closed. */
   closing: undefined as undefined | (() => void),
+  /** The client never finishes closing, and keeps its file open. */
+  hangsAtClose: false,
   /** How long the person takes to type the phone number. */
   typingMs: 0,
   startAnswers: [] as string[],
@@ -111,6 +113,7 @@ vi.mock('@mtcute/node', async (importOriginal) => {
     async destroy() {
       if (this.destroyed) return;
       this.destroyed = true;
+      if (fake.hangsAtClose) await new Promise(() => {});
       this.file?.close();
       fake.closing?.();
     }
@@ -158,6 +161,7 @@ beforeEach(() => {
   fake.silentAt = undefined;
   fake.accepted = undefined;
   fake.closing = undefined;
+  fake.hangsAtClose = false;
   fake.typingMs = 0;
   delete process.env.TELEGRAM_API_ID;
   delete process.env.TELEGRAM_API_HASH;
@@ -578,6 +582,29 @@ describe('leaving a telegram login', () => {
     stop.abort();
     await left;
     expect(process.listeners('exit')).toEqual(before);
+    expect(savedLogin()).toEqual(['old']);
+  });
+
+  it.each(['is left', 'worked'])('closes and deletes the login file also when the client never finishes closing after a login that %s', async (how) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      saveOldSession();
+      fake.hangsAtClose = true;
+      fake.startAnswers.length = 0;
+      const stop = new AbortController();
+      if (how === 'is left') fake.silentAt = 'code';
+      const ended = start(stop, 'code');
+      await vi.waitFor(() => expect(fake.startAnswers.length > 0 && (how === 'is left' || fake.instances[0]?.destroyed)).toBeTruthy());
+      stop.abort();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(await ended).toBeInstanceOf(Error);
+    } finally {
+      vi.useRealTimers();
+    }
+    const { file } = fake.instances[0] as unknown as { file: { exec: (sql: string) => void } };
+    // Windows deletes no file that is open.
+    expect(() => file.exec('SELECT 1')).toThrow('database is not open');
+    expect(others()).toEqual([]);
     expect(savedLogin()).toEqual(['old']);
   });
 

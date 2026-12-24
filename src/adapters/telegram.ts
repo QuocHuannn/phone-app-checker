@@ -442,7 +442,7 @@ export const telegramAdapter: Adapter = {
       guard.expectAnswer();
       return answer;
     };
-    // Ctrl+C on the command line ends the program without coming back here. Windows deletes no file that is still open.
+    // Also when the program ends: Ctrl+C on the command line does not come back here. Windows deletes no file that is still open.
     const discard = (): void => {
       try {
         storage.closeFile();
@@ -504,7 +504,8 @@ export const telegramAdapter: Adapter = {
     } finally {
       connecting.stop();
       process.off('exit', discard);
-      removeLogin(ctx.accountDir);
+      // A client that never finished closing still has the file open.
+      discard();
     }
   },
 

@@ -106,6 +106,11 @@ Install over 0.3.0 with the new `install.sh`; config, sessions and results are k
 - Unticking every app no longer ticks them all again, and pasted text no longer triggers keys.
 - Reports written by 0.1.0, or saved again as UTF-8 by a spreadsheet, are recognised and updated without `--force`.
 - An account that cannot connect no longer makes its numbers look faulty, and results are saved before the connection is closed, also those other accounts bring in while it closes.
+- **Ctrl+C stops sooner.** Telegram, Zalo, LINE and Threema are asked about no further number; the rest of the batch stays unfinished and does not count as failed. Up to nine more Telegram numbers used to be asked.
+- **Logins in your language.** Viber, Matrix and Zalo logins showed some English sentences in the other languages, and a few failures did not say what to do next.
+- `accounts` and the accounts screen say until when an account waits when the clock shows a day before the one it last worked on. They used to call it ready, or its limit used up.
+- A program that is ended by force right after a short wait for the app no longer forgets the full rest.
+- When 99 backups of the config file are in the way of an upgrade, the message says so.
 - Closing the Terminal window during a check stops it gently: it saves the current batch and writes the report. Only a second Ctrl-C (or SIGTERM) quits at once.
 - A full disk or a folder that cannot be written is no longer reported as a damaged database: the message names the problem and says that the saved results are intact. This also holds during the upgrade.
 - Long waits follow the clock after sleep or a clock change, and flying west no longer resets the daily usage.

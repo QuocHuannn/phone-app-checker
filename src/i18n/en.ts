@@ -114,6 +114,7 @@ export const en = {
   telegramErrApiId:
     'Telegram rejected the api_id / api_hash (API_ID_INVALID). Copy both values again from https://my.telegram.org/apps, then see docs/telegram-setup.md to replace the saved ones.',
   telegramErrBanned: 'Telegram does not let this phone number log in (it is banned or blocked by Telegram).',
+  telegramErrBannedNext: 'Open Telegram on the phone to see what it says, or use another account.',
   telegramErrTooMany: 'Telegram blocked further login attempts for this number for now (too many attempts). Wait a few hours, then try again.',
   telegramErrGeneric: ({ code }: { code: string }) =>
     `Telegram refused the request (${code}). Try again in a few minutes; if it keeps happening, see docs/telegram-setup.md.`,
@@ -209,6 +210,18 @@ export const en = {
   matrixErrSession: ({ account }: { account: string }) =>
     `The Matrix identity server no longer accepts the saved login. Log in again: login matrix --account ${account}`,
   matrixErrLimited: ({ reason }: { reason: string }) => `The Matrix identity server is limiting lookups on this account for now (${reason}).`,
+  matrixWhyNoTerms: ({ reply }: { reply: string }) =>
+    `it wants terms accepted but did not list any: ${reply}`,
+  matrixWhyTermsRefused: ({ reply }: { reply: string }) =>
+    `it did not take the terms agreement: ${reply}`,
+  matrixWhyNoOpenId: ({ reply }: { reply: string }) =>
+    `it would not issue an OpenID token: ${reply}`,
+  matrixWhyOpenIdRefused: ({ reply }: { reply: string }) =>
+    `it did not accept the OpenID token: ${reply}`,
+  matrixWhyNoHashDetails: ({ reply }: { reply: string }) =>
+    `it refused hash_details: ${reply}`,
+  matrixWhyNoSha256: 'its hash_details does not offer sha256 with a pepper',
+  errNoDetails: 'no details',
   spinConnecting: 'Connecting to Telegram...',
   spinWaitingScan: 'Waiting for you to scan the code...',
   spinWaitingLeave: 'Waiting for you to scan the code (Esc or b: stop and go back)',
@@ -267,10 +280,11 @@ export const en = {
   zaloQrSteps: 'In Zalo tap the QR scanner icon next to the search bar, scan the code, then confirm the login on the phone.',
   zaloQrFile: ({ path }: { path: string }) => `This window cannot show the code; scan this picture instead: ${path}`,
   zaloQrOpened: 'The QR picture was opened on this computer.',
+  zaloQrNotSaved: 'The picture with the QR code could not be saved on this computer. Check that the disk is not full, then log in again.',
   zaloQrScanned: 'QR code scanned. Confirm the login on your phone.',
   zaloQrExpired: ({ attempt, max }: { attempt: number; max: number }) => `The QR code expired. Making a new one (${attempt}/${max}).`,
   zaloQrGaveUp: 'The QR code expired too many times. Run the login again.',
-  zaloQrDeclined: 'Zalo login was declined on the phone.',
+  zaloQrDeclined: 'Zalo login was declined on the phone. Log in again, and confirm it on the phone this time.',
   threemaIdPrompt: 'Threema Gateway ID (8 characters, starts with *, for example *ABCDEFG · Esc or b back): ',
   threemaSecretPrompt: 'Threema Gateway API secret (not shown while you type · Esc or b back): ',
   threemaIdInvalid: 'A Gateway ID is "*" followed by 7 capital letters or digits, for example *ABCDEFG. Try again.',
@@ -280,7 +294,7 @@ export const en = {
   matrixPasswordPrompt: 'Matrix password (not shown while you type; used once, never saved · Esc or b back): ',
   matrixTermsIntro: ({ server }: { server: string }) => `The identity server ${server} asks you to accept its terms before it answers lookups. Read them here:`,
   matrixTermsPrompt: 'Do you accept these terms? (y/n · Esc or b back): ',
-  matrixTermsDeclined: 'The terms were not accepted; nothing was saved.',
+  matrixTermsDeclined: 'The terms were not accepted; nothing was saved. Without them this server answers no lookups: log in again if you want to accept them.',
   telegramPhonePrompt: 'Telegram phone number (international format, for example +84901234567 · Esc or b back): ',
   telegramCodePrompt: 'Login code sent by Telegram (not shown while you type · Esc or b back): ',
   telegramPasswordPrompt: 'Two-step verification password (not shown while you type · Esc or b back): ',
@@ -408,6 +422,8 @@ export const en = {
   cliAccountReady: 'ready',
   cliAccountDisabled: ({ reason }: { reason: string }) => `DISABLED: ${reason}`,
   cliAccountCooling: ({ time }: { time: string }) => `cooling down until ${time}`,
+  cliAccountWaits: ({ time }: { time: string }) =>
+    `waits until ${time}`,
   cliNoAccounts: 'No accounts yet. Log in first (menu item 3, or run: phone-app-checker login <app> --account <name>).',
   cliNoResetState: ({ app, account }: { app: string; account: string }) =>
     `No recorded state for ${app} account "${account}"; nothing to reset.`,
@@ -917,6 +933,8 @@ export const en = {
   acctBack: 'Go back',
   acctKeyRemove: 'remove',
   acctRestUntil: ({ clock, left }: { clock: string; left: string }) => `resting until ${clock} (${left} left)`,
+  acctWaitUntil: ({ clock, left }: { clock: string; left: string }) =>
+    `waits until ${clock} (${left} left)`,
   acctStateSignedOut: 'logged out',
   acctStateBlocked: 'blocked',
   acctStateLimited: 'restricted',
@@ -927,6 +945,7 @@ export const en = {
   acctStateNoLogin: 'login missing',
   acctRoomToday: ({ count, time }: { count: number; time: string }) => `It can look up ${count} more today. The daily limit starts over at ${time}.`,
   acctUsedUp: ({ time }: { time: string }) => `Today's limit is used up. It can go on from ${time}.`,
+  acctWaitWhy: 'The clock of this computer shows an earlier day than the one this account last worked on, after a flight or a clock change. It looks nobody up until that day has come, so that its daily limit holds. If the clock is wrong, correct it.',
   acctRestWhy: 'The app asked this account to slow down, or its last lookups failed.',
   acctRestWait: 'You do not have to do anything: it can be used again when the rest is over.',
   acctWhySignedOut: ({ app }: { app: string }) => `${app} has logged this account out.`,
@@ -1352,5 +1371,10 @@ export const en = {
   viberErrLoggedOut: 'Viber authQuery returned no rows: the app appears to be logged out or deactivated. Re-activate it manually, then run login again.',
   viberErrReset: ({ path }: { path: string }) =>
     `Viber database ${path} is gone: the app was probably logged out, reset, or reinstalled. Re-activate Viber, then run login again.`,
+  viberVersionChanged: ({ from, to }: { from: string; to: string }) =>
+    `viber: app version changed ${from} -> ${to}; re-validating DB queries`,
+  viberDbChanged: ({ path }: { path: string }) => `viber: saved DB ${path} no longer valid; rediscovering`,
+  viberReady: ({ device, version, path, registered, synced }: { device: string; version: string | undefined; path: string; registered: number; synced: number }) =>
+    `viber: device ${device}, Viber ${version ?? 'unknown version'}, DB ${path}, ${registered} registered / ${synced} synced numbers visible`,
   // #endregion errors
 };

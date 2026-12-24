@@ -7,7 +7,7 @@ import type * as LinejsBase from '@evex/linejs/base';
 import { lineAdapter } from '../src/adapters/line.ts';
 import { PromptCancelled } from '../src/prompt.ts';
 import { QrScreen } from '../src/qr.ts';
-import { AccountBanned, LookupFailed, RateLimited, type AdapterContext, type PhoneNumber } from '../src/types.ts';
+import { AccountBanned, LookupFailed, LookupStopped, RateLimited, type AdapterContext, type PhoneNumber } from '../src/types.ts';
 
 interface FakeStorage {
   set(key: string, value: string): Promise<void>;
@@ -29,8 +29,19 @@ const fake = vi.hoisted(() => ({
   loginToken: undefined as string | undefined,
   duringQr: undefined as undefined | ((emit: (event: string, value: string) => void, storage: FakeStorage) => void | Promise<void>),
   emit: undefined as undefined | ((event: string, value: string) => void),
+  /** What a password login was given. */
+  credentials: undefined as unknown,
   closed: 0,
 }));
+
+const prompts = vi.hoisted(() => ({ answers: [] as string[], asked: [] as [how: 'visible' | 'hidden', question: string][] }));
+vi.mock('../src/prompt.ts', async (importOriginal) => {
+  const ask = (how: 'visible' | 'hidden') => async (question: string) => {
+    prompts.asked.push([how, question]);
+    return prompts.answers.shift() ?? '';
+  };
+  return { ...(await importOriginal<object>()), askVisible: ask('visible'), askHidden: ask('hidden') };
+});
 
 vi.mock('@evex/linejs/base', async (importOriginal) => {
   const real = await importOriginal<typeof LinejsBase>();
@@ -67,6 +78,10 @@ vi.mock('@evex/linejs/base', async (importOriginal) => {
         this.emit('update:authtoken', fake.issued as string);
         this.authToken = fake.issued;
         if (fake.followUpError) throw fake.followUpError;
+      },
+      withPassword: async (credentials: unknown) => {
+        fake.credentials = credentials;
+        this.emit('update:authtoken', fake.issued as string);
       },
       ready: async () => {
         fake.loginToken = this.authToken;
@@ -235,6 +250,14 @@ describe('line check()', () => {
     expect(queried).toEqual([A.e164]);
   });
 
+  it('asks nobody else once the run was stopped, and says who was not asked', async () => {
+    const stop = new AbortController();
+    fake.findContact = async () => (stop.abort(), { mid: 'u1' });
+    const error = await (await session()).check([A, B, C], stop.signal).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(LookupStopped);
+    expect(error).toMatchObject({ partial: new Map([[A.e164, 'yes']]), unasked: [B.e164, C.e164] });
+  });
+
   it('is unknown when the answer has no mid', async () => {
     fake.findContact = async () => ({});
     expect((await (await session()).check([A])).get(A.e164)).toBe('unknown');
@@ -364,6 +387,22 @@ describe('line login()', () => {
     expect(fake.init?.legy).toEqual({ encrypted: false });
   });
 
+  it('asks for the e-mail and, without showing it, for the password, and gives LINE each as what it is', async () => {
+    options.loginMode = 'password';
+    prompts.answers = ['an@example.com', 'secret-1'];
+    prompts.asked = [];
+    const { isTTY } = process.stdin;
+    process.stdin.isTTY = true;
+    try {
+      await lineAdapter.login(ctx());
+    } finally {
+      process.stdin.isTTY = isTTY;
+    }
+    expect(prompts.asked).toEqual([['visible', expect.stringMatching(/^E-mail/)], ['hidden', expect.stringMatching(/^LINE password/)]]);
+    expect(fake.credentials).toEqual({ email: 'an@example.com', password: 'secret-1' });
+    expect(savedAuth()).toEqual({ authToken: 'token-1', device: 'DESKTOPWIN' });
+  });
+
   it('fails when login yields no token', async () => {
     fake.issued = undefined;
     await expect(lineAdapter.login(ctx())).rejects.toThrow(/no access token/);
@@ -401,7 +440,7 @@ describe('line login()', () => {
     ['nobody scanned', Object.assign(new Error('checkQrCodeVerified timed out'), { type: 'TimeoutError' }), 'Không có ai quét mã LINE kịp thời'],
     ['too many attempts', talkError('EXCESSIVE_ACCESS'), 'LINE đang tạm giới hạn tài khoản này (EXCESSIVE_ACCESS)'],
     ['an old version', talkError('MUST_UPGRADE'), 'Hãy cài phiên bản mới nhất trước'],
-    ['anything else', new Error('socket hang up'), 'Đăng nhập LINE chưa hoàn tất (socket hang up)'],
+    ['anything else', new Error('socket hang up'), 'Đăng nhập LINE chưa hoàn tất (không rõ lý do)'],
   ])('explains a failed login in the language of the login: %s', async (_name, failure, wanted) => {
     fake.loginError = failure;
     const error = await lineAdapter.login({ ...ctx(), lang: 'vi' }).catch((e: unknown) => e);

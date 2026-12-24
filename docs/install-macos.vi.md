@@ -307,7 +307,7 @@ Kiểm tra bất cứ lúc nào:
 phone-app-checker accounts
 ```
 
-Dòng mỗi tài khoản cho biết `ready` (sẵn sàng), `cooling down until …` (đang nghỉ, xem mục 14 "Bị giới hạn tốc độ"), `DISABLED: <lý do>` (cần người xử lý) hoặc `no session: log in again` (phiên đăng nhập đã lưu không còn, hãy đăng nhập lại).
+Dòng mỗi tài khoản cho biết `ready` (sẵn sàng), `cooling down until …` (đang nghỉ, xem mục 14 "Bị giới hạn tốc độ"), `waits until …` (đồng hồ máy đang chỉ ngày sớm hơn ngày tài khoản làm việc gần nhất), `DISABLED: <lý do>` (cần người xử lý) hoặc `no session: log in again` (phiên đăng nhập đã lưu không còn, hãy đăng nhập lại).
 
 Hướng dẫn chi tiết, lời nhắc và ý nghĩa lỗi của từng ứng dụng nằm trong thư mục tài liệu đã cài: `~/Applications/phone-app-checker/current/app/docs/`. Mở bằng: `open ~/Applications/phone-app-checker/current/app/docs`.
 

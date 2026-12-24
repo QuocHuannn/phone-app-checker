@@ -125,6 +125,18 @@ describe('the accounts table', () => {
     ]);
   });
 
+  it('says until when an account waits while the clock shows a day before the one it counts, not that it is ready or used up', () => {
+    const ui = window(80, 24);
+    const waiting = account('telegram', 'tg1', { usedToday: 3, roomToday: 0 });
+    const text = flat(textOf(accountsPanel([waiting], ui, viTr, NOW), ui, { focus: 0 }));
+    expect(text).toContain('◷ đợi đến 25/12 00:00 (còn 13 giờ 58 phút)');
+    expect(text).toContain('Đồng hồ máy này đang chỉ một ngày sớm hơn');
+    expect(text).not.toMatch(/sẵn sàng|hết hạn mức, mai tiếp/);
+    // A rest that ends later still says so.
+    const resting = { ...waiting, state: 'resting' as const, restEndsAt: NOW + 30 * HOUR };
+    expect(flat(textOf(accountsPanel([resting], ui, viTr, NOW), ui, { focus: 0 }))).toContain('nghỉ đến');
+  });
+
   it('offers to end a rest only where there is one', () => {
     const ui = window(80, 24);
     const hints = ACCOUNTS.map((_, focus) => textOf(accountsPanel(ACCOUNTS, ui, viTr, NOW), ui, { focus }).at(-1));

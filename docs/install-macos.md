@@ -306,7 +306,7 @@ Check at any time:
 phone-app-checker accounts
 ```
 
-Each account line shows `ready`, `cooling down until …` (resting, see "Rate limiting" in section 14), `DISABLED: <reason>` (needs a person to act), or `no session: log in again` (the saved login is gone).
+Each account line shows `ready`, `cooling down until …` (resting, see "Rate limiting" in section 14), `waits until …` (the clock shows an earlier day than the one the account last worked on), `DISABLED: <reason>` (needs a person to act), or `no session: log in again` (the saved login is gone).
 
 Detailed guides, prompts and error meanings for each app are in the documentation folder of the installed copy: `~/Applications/phone-app-checker/current/app/docs/`. Open it with `open ~/Applications/phone-app-checker/current/app/docs`.
 

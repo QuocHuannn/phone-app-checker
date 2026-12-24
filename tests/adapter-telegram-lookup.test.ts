@@ -5,7 +5,7 @@ import { Long, type TelegramClient } from '@mtcute/node';
 import type * as Mtcute from '@mtcute/node';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { telegramAdapter } from '../src/adapters/telegram.ts';
-import { AccountBanned, LookupFailed, RateLimited, type AdapterContext, type PhoneNumber, type Session } from '../src/types.ts';
+import { AccountBanned, LookupFailed, LookupStopped, RateLimited, type AdapterContext, type PhoneNumber, type Session } from '../src/types.ts';
 
 // The real adapter on the real mtcute client. Only the last step, sending a request to Telegram, is replaced: every
 // request counted here has passed mtcute's own layers, which would sleep on a flood wait or repeat a request.
@@ -217,5 +217,36 @@ describe('Telegram requests are spaced and never repeated', () => {
     expect(await outcome).toMatchObject({ partial: new Map([[A.e164, 'not_found']]), unasked: [B.e164, C.e164] });
     await vi.advanceTimersByTimeAsync(60_000);
     expect(asked()).toEqual([digits(A)]);
+  });
+
+  it.each([
+    ['while it waits for its turn', false],
+    ['while a request is out, whose answer still counts', true],
+  ])('asks nobody else after Ctrl+C %s', async (_name, duringRequest) => {
+    await check([D]);
+    telegram.sent.length = 0;
+    const stop = new AbortController();
+    telegram.answer = () => {
+      if (duringRequest) stop.abort();
+      return person();
+    };
+    const outcome = session.check([A, B, C], stop.signal).catch((e: unknown) => e);
+    // The first request leaves at once; the next one would leave 3 s later.
+    await vi.advanceTimersByTimeAsync(1_000);
+    stop.abort();
+    const error = await outcome;
+    expect(error).toBeInstanceOf(LookupStopped);
+    expect(error).toMatchObject({ partial: new Map([[A.e164, 'yes']]), unasked: [B.e164, C.e164] });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(asked()).toEqual([digits(A)]);
+  });
+
+  it('a stop that comes with the last answer changes nothing', async () => {
+    await check([D]);
+    const stop = new AbortController();
+    telegram.answer = () => (stop.abort(), nobody);
+    const outcome = session.check([A], stop.signal);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await outcome).toEqual(new Map([[A.e164, 'not_found']]));
   });
 });

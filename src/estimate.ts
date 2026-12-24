@@ -79,6 +79,9 @@ const TYPICAL_MS: Record<App, { open: number; batch: number }> = {
  */
 const SPACING_MS: Partial<Record<App, number>> = { telegram: 3 * SECOND };
 
+/** Apps that are sent one request per number (`askOneByOne`). */
+const ONE_BY_ONE: readonly App[] = ['telegram', 'zalo', 'line', 'threema'];
+
 interface Lane {
   usedToday: number;
   /** The midnight at which `usedToday` becomes `usedAfterReset`. */
@@ -88,6 +91,8 @@ interface Lane {
   cooldownUntil: number;
   nextAllowedAt: number;
   batchMs: number;
+  /** `batchMs` is an average of real batches, not the guess in `TYPICAL_MS`. */
+  isMeasured: boolean;
   sessionOpen: boolean;
   /** When its batch is answered; Infinity while it has none out. */
   returnsAt: number;
@@ -120,7 +125,12 @@ function simulate(work: AppWork, now: number, stopWhenBlocked: boolean): Simulat
   const { app, pacing } = work;
   const { batchSize, dailyCap } = pacing;
   const typical = TYPICAL_MS[app];
-  const takes = (lane: Lane, count: number): number => Math.max(lane.batchMs, (count - 1) * (SPACING_MS[app] ?? 0));
+  const fullBatch = Math.min(batchSize, dailyCap);
+  /** The average is that of full batches: a small one takes its share where the numbers are asked one after another. */
+  const takes = (lane: Lane, count: number): number => {
+    const share = lane.isMeasured && ONE_BY_ONE.includes(app) ? Math.min(1, count / fullBatch) : 1;
+    return Math.max(lane.batchMs * share, (count - 1) * (SPACING_MS[app] ?? 0));
+  };
   const pause = Math.max(pacing.minIntervalMs + pacing.jitterMs / 2, SPACING_MS[app] ?? 0);
   const parallel = maxParallelBatches(app, pacing);
   const midnight = nextLocalMidnight(now);
@@ -136,8 +146,8 @@ function simulate(work: AppWork, now: number, stopWhenBlocked: boolean): Simulat
   if (usable.length === 0) return undefined;
   const measured = ({ avgBatchMs, batchesDone }: AccountState): number | undefined =>
     batchesDone >= MEASURED_BATCHES && avgBatchMs !== null ? avgBatchMs : undefined;
-  let batchMs: number = typical.batch;
-  for (const { state } of usable) batchMs = measured(state) ?? batchMs;
+  let average: number | undefined;
+  for (const { state } of usable) average = measured(state) ?? average;
   const lanes = usable.map(({ state: stored, sessionOpen, running }): Lane => {
     const state = running === undefined ? settleUsage(stored, batchSize, now) : stored;
     const usedAt = (at: number): number => (roomToday(state, at, dailyCap) <= 0 ? dailyCap : refreshDay(state, at).usedToday);
@@ -149,7 +159,8 @@ function simulate(work: AppWork, now: number, stopWhenBlocked: boolean): Simulat
       cooldownUntil: state.cooldownUntil,
       // The scheduler cuts back a pause that only a wrong clock can have written.
       nextAllowedAt: Math.min(state.nextAllowedAt, now + pacing.minIntervalMs + pacing.jitterMs),
-      batchMs: measured(state) ?? batchMs,
+      batchMs: measured(state) ?? average ?? typical.batch,
+      isMeasured: average !== undefined,
       sessionOpen: sessionOpen === true,
       returnsAt: Infinity,
       out: 0,

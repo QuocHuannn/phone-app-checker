@@ -291,7 +291,7 @@ function pullAndRead(adb: Adb, remote: string, parentDir: string, queries: Query
           return { snapshot: readSnapshot(db, queries) };
         } catch (error) {
           if (TORN_DB_ERROR.test((error as Error).message)) throw new TornSnapshotError((error as Error).message);
-          throw error;
+          return { problem: (error as Error).message };
         }
       } finally {
         db.close();
@@ -370,7 +370,12 @@ async function loadSaved(accountDir: string): Promise<SavedDevice | undefined> {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
     throw error;
   }
-  const data: unknown = JSON.parse(text);
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    // Said below: it is not what a login wrote.
+  }
   if (
     typeof data === 'object' &&
     data !== null &&
@@ -413,7 +418,7 @@ async function connect(ctx: AdapterContext): Promise<Connection> {
     throw setupError(`${VIBER_PACKAGE} is not installed on ${adb.serial}. Install the pinned Viber APK first. ${DOC_HINT}`);
   }
   if (saved?.versionName && info.versionName && saved.versionName !== info.versionName) {
-    say(ctx, `viber: app version changed ${saved.versionName} -> ${info.versionName}; re-validating DB queries`);
+    say(ctx, translator(ctx.lang)('viberVersionChanged', { from: saved.versionName, to: info.versionName }));
   }
   await adb.ensureRoot();
 
@@ -425,7 +430,7 @@ async function connect(ctx: AdapterContext): Promise<Connection> {
       const reason = await validateDatabase(adb, pinned, workDir, queries);
       if (reason === undefined) dbPath = pinned;
       else if (opts.dbPath) throw setupError(`Configured Viber dbPath ${pinned} is unusable: ${reason}`);
-      else say(ctx, `viber: saved DB ${pinned} no longer valid (${reason}); rediscovering`);
+      else say(ctx, translator(ctx.lang)('viberDbChanged', { path: pinned }));
     }
     dbPath ??= await discoverDatabase(adb, workDir, queries);
 
@@ -676,8 +681,13 @@ export const viberAdapter: Adapter = {
     await writeFile(join(ctx.accountDir, DEVICE_FILE), `${JSON.stringify(saved, null, 2)}\n`, { mode: 0o600 });
     say(
       ctx,
-      `viber: device ${conn.adb.serial}, Viber ${conn.versionName ?? 'unknown version'}, DB ${conn.dbPath}, ` +
-        `${conn.snapshot.registered.size} registered / ${conn.snapshot.synced.size} synced numbers visible`,
+      translator(ctx.lang)('viberReady', {
+        device: conn.adb.serial,
+        version: conn.versionName,
+        path: conn.dbPath,
+        registered: conn.snapshot.registered.size,
+        synced: conn.snapshot.synced.size,
+      }),
     );
   },
 

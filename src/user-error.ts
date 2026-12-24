@@ -34,7 +34,7 @@ const NO_NETWORK: readonly string[] = [
 ];
 
 /** What the operating system or the network refused, in words; `undefined` for any other error. */
-function systemMessage(error: Error, lang: Lang): string | undefined {
+export function systemMessage(error: Error, lang: Lang): string | undefined {
   // `fetch` wraps the reason: "fetch failed".
   const { code, path } = (error.cause instanceof Error && !('code' in error) ? error.cause : error) as NodeJS.ErrnoException;
   if (typeof code !== 'string') return undefined;

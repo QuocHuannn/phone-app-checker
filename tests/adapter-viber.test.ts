@@ -290,6 +290,17 @@ describe('viber login()', () => {
     await viberAdapter.login(ctx());
   });
 
+  it('names the configured dbPath that cannot be used, and why, instead of looking for another one', async () => {
+    options.dbPath = '/data/data/com.viber.voip/databases/gone';
+    await expect(viberAdapter.login(ctx())).rejects.toThrow('Configured Viber dbPath /data/data/com.viber.voip/databases/gone is unusable: file not found');
+    expect(readdirSync(dir)).toEqual(['host-viber.db']);
+  });
+
+  it('says that the saved setup cannot be read, and that a new login mends it', async () => {
+    writeFileSync(join(dir, 'viber-device.json'), '{ cut off');
+    await expect(viberAdapter.login(ctx())).rejects.toThrow(/viber-device\.json is malformed; delete it and run login again/);
+  });
+
   it('rejects queries with the wrong column shape', async () => {
     options.syncedQuery = 'SELECT number, is_viber FROM phonebook';
     await expect(viberAdapter.login(ctx())).rejects.toThrow(/exactly one column named "number"/);

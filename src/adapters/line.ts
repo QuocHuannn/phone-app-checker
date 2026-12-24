@@ -2,12 +2,13 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSy
 import { join } from 'node:path';
 import { BaseClient } from '@evex/linejs/base';
 import { FileStorage } from '@evex/linejs/storage';
-import { translator, type Translator } from '../i18n/index.ts';
+import { translator, type Lang } from '../i18n/index.ts';
 import { askHidden, askVisible } from '../prompt.ts';
 import { QrScreen } from '../qr.ts';
 import { UserError } from '../user-error.ts';
 import { assertNotStopped, untilStopped } from './login-stop.ts';
 import { askOneByOne } from './one-by-one.ts';
+import { reasonIn } from './reason.ts';
 import {
   AccountBanned,
   RateLimited,
@@ -269,8 +270,9 @@ function sessionError(error: unknown, ctx: AdapterContext, lookup?: { e164: stri
 }
 
 /** Why a login failed before LINE issued a token, with what to do next. */
-function loginError(error: unknown, mode: LoginMode, say: Translator): Error {
-  const reason = reasonOf(error);
+function loginError(error: unknown, mode: LoginMode, lang: Lang | undefined): Error {
+  const say = translator(lang);
+  const reason = reasonIn(lang, error, reasonOf(error));
   if (isServiceFailure(error)) return new Error(say('lineErrService'));
   const facts = errorFacts(error);
   // linejs reports a code nobody scanned as its own TimeoutError; the last long poll can end the same way.
@@ -321,8 +323,9 @@ class LineSession implements Session {
     this.ctx = ctx;
   }
 
-  async check(numbers: PhoneNumber[]): Promise<Map<string, CheckStatus>> {
+  async check(numbers: PhoneNumber[], stop?: AbortSignal): Promise<Map<string, CheckStatus>> {
     return askOneByOne(numbers, {
+      stop,
       ask: (e164) => this.lookUp(e164),
       explain: (error, e164, partial) => sessionError(error, this.ctx, { e164, partial }),
     });
@@ -399,11 +402,11 @@ export const lineAdapter: Adapter = {
       if (!saved) {
         writePrivateFile(storageFile, storageBefore);
         assertNotStopped(ctx.signal);
-        throw loginError(error, mode, say);
+        throw loginError(error, mode, ctx.lang);
       }
       // LINE has issued the token and it is on disk. Failing now would make a first login throw it away
       // and send the person back to the QR code, which ends this very session.
-      if (ctx.signal?.aborted !== true) ctx.log(say('lineSavedUnchecked', { reason: reasonOf(error) }));
+      if (ctx.signal?.aborted !== true) ctx.log(say('lineSavedUnchecked', { reason: reasonIn(ctx.lang, error, reasonOf(error)) }));
     } finally {
       screen.clear();
       console.log = consoleLog;

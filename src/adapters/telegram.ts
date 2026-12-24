@@ -273,7 +273,7 @@ export function friendlyLoginError(err: unknown, say: Translator): unknown {
     case 'PHONE_NUMBER_BANNED':
     case 'USER_DEACTIVATED':
     case 'USER_DEACTIVATED_BAN':
-      return fail(say('telegramErrBanned'));
+      return fail(`${say('telegramErrBanned')} ${say('telegramErrBannedNext')}`);
     case 'PHONE_NUMBER_FLOOD':
       return fail(say('telegramErrTooMany'));
     default:
@@ -312,17 +312,19 @@ class TelegramSession implements Session {
     this.nextLookupAt = openedAt + LOOKUP_SPACING_MS;
   }
 
-  async check(numbers: PhoneNumber[]): Promise<Map<string, CheckStatus>> {
+  async check(numbers: PhoneNumber[], stop?: AbortSignal): Promise<Map<string, CheckStatus>> {
     return askOneByOne(numbers, {
+      stop,
       valid: E164,
-      turn: () => this.waitForTurn(),
+      turn: () => this.waitForTurn(stop),
       ask: (e164) => this.lookUp(e164),
       explain: (error, _e164, answers) => translateError(error, this.ctx, answers),
     });
   }
 
-  private async waitForTurn(): Promise<void> {
-    const { signal } = this.closing;
+  /** `stop` ends the wait at once. */
+  private async waitForTurn(stop?: AbortSignal): Promise<void> {
+    const signal = stop === undefined ? this.closing.signal : AbortSignal.any([this.closing.signal, stop]);
     signal.throwIfAborted();
     const ms = this.nextLookupAt - performance.now();
     if (ms <= 0) return;

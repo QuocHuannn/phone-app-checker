@@ -294,6 +294,19 @@ describe('estimateApp', () => {
     }
   });
 
+  it('gives a small last batch its share of the average where numbers are asked one after another', () => {
+    const measured = { avgBatchMs: 81 * SECOND, batchesDone: 9 };
+    const last = (app: App): number => {
+      const { store, work: base } = prepare({ app, count: 2, pacing: { batchSize: 27 }, first: measured });
+      store.close();
+      const [account] = base.accounts;
+      return (estimateApp({ ...base, together: 0, accounts: [{ ...account!, sessionOpen: true, running: { count: 2, startedAt: NINE } }] }, NINE).finishAt as number) - NINE;
+    };
+    expect(last('telegram')).toBe(6 * SECOND);
+    // One request for the whole batch takes as long for two numbers as for twenty-seven.
+    expect(last('whatsapp')).toBe(81 * SECOND);
+  });
+
   it('has nothing to wait for when nothing is left', () => {
     expect(estimateApp(work({ together: 0 }), NINE)).toMatchObject({ toAsk: 0, today: 0, finishAt: NINE, stopping: { days: 0 } });
   });

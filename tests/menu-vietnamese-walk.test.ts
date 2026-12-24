@@ -1,7 +1,9 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { DatabaseSync } from 'node:sqlite';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LoginQRCallbackEventType as Qr, ZaloApiError } from 'zca-js';
 import { loadAdapter } from '../src/adapters/index.ts';
 import type { CliDeps } from '../src/cli.ts';
 import { translate, type MessageKey } from '../src/i18n/index.ts';
@@ -17,6 +19,29 @@ import { catalogTexts, englishIn } from './helpers/english.ts';
 import { scriptedTerminal } from './helpers/menu-io.ts';
 import { realMenu } from './helpers/real-menu.ts';
 import { writeTestWorkbook } from './helpers/workbook.ts';
+
+// For the logins with the real adapters: they ask on the terminal of the process, and Zalo's library is a script.
+const real = vi.hoisted(() => ({
+  answers: [] as string[],
+  asked: [] as string[],
+  zalo: undefined as undefined | ((onEvent: (event: unknown) => void) => Promise<unknown>),
+}));
+vi.mock('../src/prompt.ts', async (importOriginal) => {
+  const original = await importOriginal<{ askVisible: Ask; askHidden: Ask }>();
+  type Ask = (question: string, ...rest: unknown[]) => Promise<string>;
+  const ask = (original: Ask): Ask => async (question, ...rest) => {
+    if (rest.length > 0) return original(question, ...rest);
+    real.asked.push(question);
+    return real.answers.shift() ?? '';
+  };
+  return { ...original, askVisible: ask(original.askVisible), askHidden: ask(original.askHidden) };
+});
+vi.mock('zca-js', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  Zalo: class {
+    loginQR = (_options: object, onEvent: (event: unknown) => void) => real.zalo?.(onEvent);
+  },
+}));
 
 const DAY = 24 * 60 * 60 * 1000;
 const NUMBER = '0901234567';
@@ -465,6 +490,178 @@ describe('whole journeys in Vietnamese', () => {
   it('login of viber without the Android tools', async () => {
     writeConfig({ viber: { options: { adbPath: join(dir, 'no-adb') } } });
     expectVietnamese(await journey([...toLogin('viber'), '0', 'b', '0'], { deps: { loadAdapter } }), 'acctFailTitle', 'acctFailNothing');
+  });
+});
+
+describe('logins with the real adapters, in Vietnamese', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    real.answers = [];
+    real.asked = [];
+  });
+
+  /** Log in from the accounts screen. The whole screen, the questions of the adapter included. */
+  async function logIn(app: App, { answers = [], name = '' }: { answers?: string[]; name?: string } = {}): Promise<string> {
+    real.answers = [...answers];
+    const taken = existsSync(join(dataDir, 'sessions', app, name === '' ? '-' : name));
+    const screen = await journey(['3', 'n', String(APPS.indexOf(app) + 1), name, ...(taken ? ['y'] : []), '0', 'b', '0'], { deps: { loadAdapter } });
+    expect(real.answers).toEqual([]);
+    return `${screen}\n\n${real.asked.join('\n\n')}`;
+  }
+  /** The login failed with `key`, in Vietnamese, and what it says ends in something to do. */
+  function expectNextStep(screen: string, ...keys: MessageKey[]): void {
+    expectVietnamese(screen, 'acctFailTitle', 'acctFailNothing', ...keys);
+    const [, after = ''] = flat(screen).split(flat(beginning('acctFailTitle')));
+    expect(after.split(flat(translate('vi', 'acctFailNothing')))[0]).toMatch(/[Hh]ãy /);
+  }
+  const refused = (code: string): Error => Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('something went wrong there'), { code }) });
+
+  describe('matrix', () => {
+    const TERMS = { policies: { terms: { version: '1', en: { name: 'Terms', url: 'https://vector.im/terms.html' } } } };
+    const GOOD: Record<string, [status: number, body: object]> = {
+      'POST /login': [200, { access_token: 'a', user_id: '@an:matrix.org' }],
+      'POST /request_token': [200, {}],
+      'POST /register': [200, { token: 't' }],
+      'GET /hash_details': [200, { algorithms: ['sha256'], lookup_pepper: 'p' }],
+      'POST /logout': [200, {}],
+    };
+    const WANTS_TERMS = { 'GET /hash_details': [403, { errcode: 'M_TERMS_NOT_SIGNED', error: 'please accept the terms' }] } as const;
+    const serve = (change: Record<string, readonly [number, object] | Error>): void => {
+      vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+        const answer = { ...GOOD, ...change }[`${init?.method} /${new URL(url).pathname.split('/').at(-1)}`];
+        if (answer === undefined) throw new Error(`nobody answers ${url}`);
+        if (answer instanceof Error) throw answer;
+        return Response.json(answer[1], { status: answer[0] });
+      });
+    };
+    const WHO = ['', 'an', 'mat-khau'];
+    const no = [500, { errcode: 'M_UNKNOWN', error: 'the server has a problem' }] as const;
+
+    it.each<[string, Parameters<typeof serve>[0], string[], MessageKey[]]>([
+      ['an address that is none', {}, ['http://a', 'http://b', 'http://c'], ['matrixHomeserverInvalid']],
+      ['no password', {}, ['', 'an', ''], ['matrixErrNoInput']],
+      ['a wrong password', { 'POST /login': [403, {}] }, WHO, ['matrixErrCredentials']],
+      ['too many attempts', { 'POST /login': [429, {}] }, WHO, ['matrixErrTooMany']],
+      ['a server in trouble', { 'POST /login': no }, WHO, ['matrixErrLogin']],
+      ['no connection', { 'POST /login': refused('ENOTFOUND') }, WHO, ['matrixErrNetwork']],
+      ['no connection, for a reason without a code', { 'POST /login': new TypeError('fetch failed') }, WHO, ['matrixErrNetwork', 'errNoDetails']],
+      ['a server that is silent', { 'POST /login': new DOMException('The operation was aborted due to timeout', 'TimeoutError') }, WHO, ['matrixErrNetwork']],
+      ['no OpenID token', { 'POST /request_token': no }, WHO, ['matrixErrLogin', 'matrixWhyNoOpenId']],
+      ['an OpenID token that is refused', { 'POST /register': no }, WHO, ['matrixErrIdentity', 'matrixWhyOpenIdRefused']],
+      ['no way to ask for numbers', { 'GET /hash_details': no }, WHO, ['matrixErrIdentity', 'matrixWhyNoHashDetails']],
+      ['another way to ask for numbers', { 'GET /hash_details': [200, { algorithms: ['none'] }] }, WHO, ['matrixErrIdentity', 'matrixWhyNoSha256']],
+      ['terms that are not shown', { ...WANTS_TERMS, 'GET /terms': [200, {}] }, WHO, ['matrixErrIdentity', 'matrixWhyNoTerms']],
+      ['terms that the person declines', { ...WANTS_TERMS, 'GET /terms': [200, TERMS] }, [...WHO, 'k'], ['matrixTermsIntro', 'matrixTermsPrompt', 'matrixTermsDeclined']],
+      ['terms that cannot be accepted', { ...WANTS_TERMS, 'GET /terms': [200, TERMS], 'POST /terms': no }, [...WHO, 'c'], ['matrixErrIdentity', 'matrixWhyTermsRefused']],
+    ])('%s', async (_what, change, answers, keys) => {
+      serve(change);
+      expectNextStep(await logIn('matrix', { answers }), ...keys);
+    });
+
+    it('that works', async () => {
+      serve({});
+      expectVietnamese(await logIn('matrix', { answers: WHO }), 'matrixHomeserverPrompt', 'matrixUserPrompt', 'matrixPasswordPrompt', 'acctDoneTitle');
+    });
+  });
+
+  describe('zalo', () => {
+    const actions = { abort() {}, retry() {}, saveToFile: async (path: string) => writeFileSync(path, 'png') };
+    /** A picture that cannot be read, so the file is offered. */
+    const picture = { type: Qr.QRCodeGenerated, data: { image: 'bm8=' }, actions };
+    const login = { type: Qr.GotLoginInfo, data: { cookie: [], imei: 'i', userAgent: 'u' } };
+    const shown = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 20));
+
+    it.each<[string, NonNullable<typeof real.zalo>, MessageKey]>([
+      ['declined on the phone', async (on) => (on({ type: Qr.QRCodeDeclined, actions }), Promise.reject(new Error('aborted by the user'))), 'zaloQrDeclined'],
+      ['a code that nobody scans', async (on) => ([1, 2, 3, 4].forEach(() => on({ type: Qr.QRCodeExpired, actions })), Promise.reject(new Error('aborted by the user'))), 'zaloQrGaveUp'],
+      ['a picture that cannot be saved', (on) => new Promise((_, reject) => on({ ...picture, actions: { ...actions, saveToFile: async () => { throw new Error('the disk is full'); }, abort: () => reject(new Error('aborted by the user')) } })), 'zaloQrNotSaved'],
+      ['no connection', () => Promise.reject(refused('ENOTFOUND')), 'errNetwork'],
+      ['a server that is silent', () => Promise.reject(new DOMException('The operation was aborted due to timeout', 'TimeoutError')), 'zaloErrTimeout'],
+      ['a refusal in English', () => Promise.reject(new ZaloApiError('Cannot get session, login failed')), 'zaloErrLogin'],
+      ['a refusal with an HTTP status', () => Promise.reject(new ZaloApiError('Request failed with status code 500')), 'zaloErrLogin'],
+      ['a refusal with a number', () => Promise.reject(new ZaloApiError('The login is not allowed here', -216)), 'zaloErrLogin'],
+      ['too many requests', () => Promise.reject(new ZaloApiError('Request failed with status code 429')), 'zaloErrThrottled'],
+      ['no login data', async () => ({}), 'errLoginUnfinished'],
+    ])('%s', async (_what, script, key) => {
+      real.zalo = script;
+      expectNextStep(await logIn('zalo'), key);
+    });
+
+    it('that works, with the picture as a file', async () => {
+      real.zalo = async (on) => {
+        on(picture);
+        await shown();
+        on({ type: Qr.QRCodeScanned, data: {}, actions });
+        on(login);
+      };
+      expectVietnamese(await logIn('zalo'), 'zaloQrTitle', 'zaloQrSteps', 'zaloQrFile', 'zaloQrScanned', 'acctDoneTitle');
+    });
+  });
+
+  it('threema without a connection', async () => {
+    vi.stubGlobal('fetch', async () => { throw refused('ECONNREFUSED'); });
+    expectNextStep(await logIn('threema', { answers: ['*ABCDEFG', 'x'] }), 'threemaErrNetwork');
+  });
+
+  describe.skipIf(process.platform === 'win32')('viber', () => {
+    const QUERIES = { registeredQuery: 'SELECT number FROM people WHERE viber = 1', syncedQuery: 'SELECT number FROM people', authQuery: 'SELECT 1 FROM account' };
+    const databases = (): string => join(dir, 'phone', 'databases');
+
+    /** An `adb` that serves a folder of this computer as the phone. `at`: what it answers to the commands that match, instead. */
+    function phone(at: Record<string, string> = {}, options: object = {}, isLoggedIn = true): void {
+      mkdirSync(databases(), { recursive: true });
+      const db = new DatabaseSync(join(databases(), 'viber_data'));
+      db.exec(`CREATE TABLE people (number TEXT, viber INTEGER); CREATE TABLE account (id INTEGER); INSERT INTO people VALUES ('84901234567', 1), ('84912345678', 0)${isLoggedIn ? '; INSERT INTO account VALUES (1)' : ''}`);
+      db.close();
+      const adb = join(dir, 'adb');
+      const cases = Object.entries({
+        devices: "printf 'List of devices attached\\nemu\\tdevice\\n'",
+        "*'id -u'*": 'echo 0',
+        "*'pm path'*": 'echo package:/base.apk',
+        '*dumpsys*': 'echo versionName=25.1.0',
+        ...at,
+      });
+      writeFileSync(
+        adb,
+        `#!/bin/sh
+case "$*" in
+${cases.map(([pattern, answer]) => `  ${pattern}) ${answer}; exit ;;`).join('\n')}
+esac
+export COPYFILE_DISABLE=1
+sh -c "$(printf '%s' "$4" | sed 's#/data/data/com.viber.voip#${join(dir, 'phone')}#g')"
+`,
+        { mode: 0o700 },
+      );
+      writeConfig({ viber: { options: { adbPath: adb, ...QUERIES, ...options } } });
+    }
+    const fail = (text: string): string => `echo '${text}' >&2; exit 1`;
+
+    it.each<[string, Parameters<typeof phone>, MessageKey]>([
+      ['no phone', [{ devices: "echo 'List of devices attached'" }], 'errPhoneMissing'],
+      ['a phone that was not allowed', [{ devices: "printf 'List of devices attached\\nemu\\tunauthorized\\n'" }], 'errPhoneMissing'],
+      ['several phones', [{ devices: "printf 'List of devices attached\\na\\tdevice\\nb\\tdevice\\n'" }], 'errPhoneSeveral'],
+      ['a phone that drops off', [{ "*'pm path'*": fail('error: device offline') }], 'errPhoneMissing'],
+      ['a phone without Viber', [{ "*'pm path'*": 'true' }], 'errViberSetup'],
+      ['a phone without root', [{ "*'id -u'*": 'echo 2000', '*root': fail('adbd cannot run as root in production builds'), '*wait-for-device': 'true' }], 'errViberSetup'],
+      ['a query that is missing', [{}, { authQuery: '' }], 'errViberSetup'],
+      ['a query that does not fit this version', [{}, { syncedQuery: 'SELECT nothing FROM nowhere' }], 'errViberSetup'],
+      ['a database that is not there', [{}, { dbPath: '/data/data/com.viber.voip/databases/gone' }], 'errViberSetup'],
+      ['a query that breaks on what it finds', [{}, { registeredQuery: "SELECT abs(-9223372036854775807 - 1) AS number FROM people" }], 'errViberSetup'],
+      ['a Viber that is not logged in', [{}, {}, false], 'errViberInactive'],
+    ])('%s', async (_what, given, key) => {
+      phone(...given);
+      expectNextStep(await logIn('viber'), key);
+    });
+
+    it('that works, and again after Viber was updated and its database moved', async () => {
+      phone();
+      expectVietnamese(await logIn('viber', { name: 'vb' }), 'viberReady', 'acctDoneTitle');
+      const saved = join(dataDir, 'sessions', 'viber', 'vb', 'viber-device.json');
+      writeFileSync(saved, JSON.stringify({ serial: 'emu', dbPath: '/data/data/com.viber.voip/databases/old', versionName: '24.0' }));
+      expectVietnamese(await logIn('viber', { name: 'vb' }), 'viberVersionChanged', 'viberDbChanged', 'viberReady', 'acctDoneTitle');
+      writeFileSync(saved, '{ cut off');
+      expectNextStep(await logIn('viber', { name: 'vb' }), 'errViberSetup');
+    });
   });
 });
 

@@ -203,6 +203,11 @@ describe('daily usage', () => {
     expect(next).toMatchObject({ day: '2026-10-09', usedToday: 3, batchOut: false });
     expect(settleUsage(next, 3, noon(9))).toMatchObject({ usedToday: 3 });
     expect(settleUsage(killed, 10, noon(9)).usedToday).toBe(7);
+    // The price of never going above the cap: killed on Thursday, the next day it is used, Sunday, starts with one batch
+    // less, because a computer that slept can have gone on with it at any time. The day after that is whole again.
+    const sunday = settleUsage(killed, 3, noon(11));
+    expect(sunday).toMatchObject({ day: '2026-10-11', usedToday: 3, batchOut: false });
+    expect(settleUsage(sunday, 3, noon(12)).usedToday).toBe(0);
     // Nothing was out: the new day starts empty.
     expect(settleUsage(account({ usedToday: 7 }), 3, noon(9)).usedToday).toBe(0);
   });

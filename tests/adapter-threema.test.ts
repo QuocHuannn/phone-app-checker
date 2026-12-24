@@ -5,7 +5,7 @@ import { inspect } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { phoneHash, threemaAdapter } from '../src/adapters/threema.ts';
 import { PromptCancelled } from '../src/prompt.ts';
-import { AccountBanned, LookupFailed, RateLimited, type AdapterContext, type PhoneNumber } from '../src/types.ts';
+import { AccountBanned, LookupFailed, LookupStopped, RateLimited, type AdapterContext, type PhoneNumber } from '../src/types.ts';
 
 // Test doubles for the two hidden/visible prompts only; the adapter, its HTTP mapping and its file writes are real.
 const prompts = vi.hoisted(() => ({
@@ -156,6 +156,14 @@ describe('threema check()', () => {
     expect(result.get(A.e164)).toBe('yes');
     expect(result.get(B.e164)).toBe('not_found');
     expect(requests).toHaveLength(2);
+  });
+
+  it('asks nobody else once the run was stopped, and says who was not asked', async () => {
+    const stop = new AbortController();
+    vi.stubGlobal('fetch', async () => (stop.abort(), reply(200, 'ABCD1234')));
+    const error = await (await session()).check([A, B], stop.signal).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(LookupStopped);
+    expect(error).toMatchObject({ partial: new Map([[A.e164, 'yes']]), unasked: [B.e164] });
   });
 
   it.each(['', 'short', 'ABCD12345', 'abcd1234', '<html>error</html>'])('refuses a 200 whose body is not a Threema ID (%j)', async (body) => {
@@ -317,7 +325,7 @@ describe('threema login()', () => {
   it.each([
     ['a refusal', reply(401), 'Threema từ chối Gateway ID hoặc mã bí mật; chưa lưu gì'],
     ['a server error', reply(500), 'Threema Gateway trả về HTTP 500'],
-    ['a network failure', new Error('getaddrinfo ENOTFOUND'), 'Không kết nối được tới Threema Gateway (getaddrinfo ENOTFOUND)'],
+    ['a network failure', new Error('getaddrinfo ENOTFOUND'), 'Không kết nối được tới Threema Gateway (ENOTFOUND)'],
   ])('explains %s in the language of the login', async (_name, answered, wanted) => {
     replies = [answered];
     answer(GATEWAY_ID, SECRET);

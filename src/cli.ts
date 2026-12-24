@@ -67,7 +67,7 @@ import {
 } from './report.ts';
 import { describeRun, runChecks, type AppRunSummary, type SchedulerOptions } from './scheduler.ts';
 import type { SingleAnswer } from './single-check.ts';
-import { ensureDataDirectory, settleUsage, Store } from './store.ts';
+import { ensureDataDirectory, roomResetAt, roomToday, settleUsage, Store } from './store.ts';
 import type { TrialRun } from './trial.ts';
 import { APPS, redactPhones, terminalSafe, type Adapter, type App, type LoginMethod } from './types.ts';
 
@@ -964,13 +964,17 @@ export function createProgram(deps: CliDeps = {}): Command {
             ...recorded.filter((a) => a.app === app).map((a) => a.name),
           ]);
           for (const name of [...names].sort()) {
+            const { dailyCap } = cfg.apps[app];
             const state = settleUsage(store.getAccount(app, name), cfg.apps[app].batchSize, now());
+            // The clock shows a day before the one its usage counts for.
+            const waitsUntil = roomToday(state, now(), dailyCap) <= 0 && state.usedToday < dailyCap ? roomResetAt(state, now(), dailyCap) : 0;
             let status = tr('cliAccountReady');
             if (!withSession.includes(name)) status = tr('cliAccountNoSession');
             else if (state.disabledReason !== null) status = tr('cliAccountDisabled', { reason: terminalSafe(state.disabledReason, 300) });
+            else if (waitsUntil > state.cooldownUntil) status = tr('cliAccountWaits', { time: formatLocalTime(waitsUntil, tr, now()) });
             else if (state.cooldownUntil > now()) status = tr('cliAccountCooling', { time: formatLocalTime(state.cooldownUntil, tr, now()) });
             const took = (ms: number | null) => (ms === null ? '-' : `${(ms / 1000).toFixed(1)}s`);
-            lines.push([app, name, status, `${state.usedToday}/${cfg.apps[app].dailyCap}`, `${took(state.avgBatchMs)} / ${took(state.lastBatchMs)}`]);
+            lines.push([app, name, status, `${state.usedToday}/${dailyCap}`, `${took(state.avgBatchMs)} / ${took(state.lastBatchMs)}`]);
           }
         }
         if (lines.length === 0) {

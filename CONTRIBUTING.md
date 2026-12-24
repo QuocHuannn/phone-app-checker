@@ -46,6 +46,20 @@ Tests never touch your real `~/Library/Application Support/phone-app-checker*` (
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`, `chore:`, `ci:`, `test:`, `refactor:`).
 
+### Dependabot pull requests
+
+The step *Third-party licence notice is up to date* fails on a pull request of Dependabot that changes a package we ship, because [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) lists exact versions and Dependabot cannot write that file. One command makes it green; it reads only `package-lock.json`, so nothing has to be installed. A maintainer runs:
+
+```sh
+gh pr checkout <number>
+npm run licenses
+git diff THIRD_PARTY_LICENSES.md      # versions only? A new package or another licence has to be read first
+git commit -am "chore(deps): update the licence list"
+git push
+```
+
+After that Dependabot no longer rebases the pull request by itself; `@dependabot recreate` as a comment starts it again without this commit. If the command stops with *no entry in LICENSE_OVERRIDES*, read the licence of that package before you add it. Pull requests for development tools do not need this. `baileys` and `read-excel-file` are never merged this way; see [above](#licence-of-contributions).
+
 ## Good first contributions
 
 - Live verification reports for every app, most of all Threema and Matrix (what worked, what error codes you saw; no numbers).

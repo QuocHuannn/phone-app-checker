@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,9 +7,9 @@ import { DEFAULT_APPS } from '../src/config.ts';
 import { qrMatrix } from '../src/qr.ts';
 import { qrPng } from './helpers/png.ts';
 import type * as ZcaJs from 'zca-js';
-import { zaloAdapter } from '../src/adapters/zalo.ts';
+import { openQrPicture, zaloAdapter } from '../src/adapters/zalo.ts';
 import { PromptCancelled } from '../src/prompt.ts';
-import { AccountBanned, LookupFailed, RateLimited, type AdapterContext, type PhoneNumber } from '../src/types.ts';
+import { AccountBanned, LookupFailed, LookupStopped, RateLimited, type AdapterContext, type PhoneNumber } from '../src/types.ts';
 
 // Test double for the zca-js client only; ZaloApiError and the QR event enum are real.
 const fake = vi.hoisted(() => ({
@@ -18,6 +18,16 @@ const fake = vi.hoisted(() => ({
   loginQR: undefined as undefined | ((options: { qrPath: string }, callback: (event: unknown) => void) => Promise<unknown>),
   loginCalls: [] as unknown[],
   options: undefined as undefined | { polyfill?: typeof fetch },
+}));
+
+// Nothing is opened on this computer.
+const programs = vi.hoisted(() => ({ started: [] as unknown[][] }));
+vi.mock('node:child_process', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  execFile: (file: string, args: string[], _options: object, done: (error: null, result: object) => void) => {
+    programs.started.push([file, args]);
+    done(null, {});
+  },
 }));
 
 vi.mock('zca-js', async (importOriginal) => {
@@ -138,6 +148,14 @@ describe('zalo check()', () => {
       throw new ZaloApiError('Không tìm thấy', 216);
     };
     expect((await (await session()).check([A])).get(A.e164)).toBe('not_found');
+  });
+
+  it('asks nobody else once the run was stopped, and says who was not asked', async () => {
+    const stop = new AbortController();
+    fake.findUser = async () => (stop.abort(), { uid: '1' });
+    const error = await (await session()).check([A, B, C], stop.signal).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(LookupStopped);
+    expect(error).toMatchObject({ partial: new Map([[A.e164, 'yes']]), unasked: [B.e164, C.e164] });
   });
 
   it('leaves non-Vietnamese numbers out so they stay unknown', async () => {
@@ -301,7 +319,8 @@ describe('zalo login()', () => {
     };
     const error = await zaloAdapter.login({ ...ctx(), lang: 'vi' }).catch((e: unknown) => e);
     expect(error).not.toBeInstanceOf(AccountBanned);
-    expect((error as Error).message).toContain(`Đăng nhập Zalo chưa hoàn tất (${message})`);
+    // Zalo's own words where they are Vietnamese; an English sentence of the library helps nobody here.
+    expect((error as Error).message).toContain(`Đăng nhập Zalo chưa hoàn tất (${message === 'Đăng nhập thất bại' ? message : 'không rõ lý do'})`);
     expect((error as Error).message).toContain('xác nhận mật khẩu');
     expect((error as Error).cause).toBe(failure);
   });
@@ -418,6 +437,43 @@ describe('zalo login()', () => {
       expect(logs.join('\n')).not.toContain('The QR picture was opened'); // stdout is not a terminal here
       expect(existsSync(join(dir, 'login-qr.png'))).toBe(false);
     });
+  });
+});
+
+describe('opening the QR picture', () => {
+  const onMac = (isTTY = true): void => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
+    vi.stubGlobal('process', new Proxy(process, { get: (target, key) => (key === 'stdout' ? { isTTY } : Reflect.get(target, key)) }));
+  };
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+  const picture = (path: string, mode = 0o600): string => {
+    writeFileSync(path, 'png');
+    chmodSync(path, mode);
+    return path;
+  };
+
+  it('happens only for a private file inside the folder of the account', async () => {
+    onMac();
+    const account = join(dir, 'z1');
+    mkdirSync(join(account, 'folder'), { recursive: true });
+    chmodSync(join(account, 'folder'), 0o600);
+    const refused = [
+      picture(join(account, 'open-to-others.png'), 0o644),
+      picture(join(dir, 'outside.png')),
+      // The name of the folder alone is not enough.
+      (mkdirSync(join(dir, 'z10')), picture(join(dir, 'z10', 'login-qr.png'))),
+      join(account, 'folder'),
+      join(account, 'missing.png'),
+    ];
+    for (const path of refused) expect(await openQrPicture(path, account), path).toBe(false);
+    expect(programs.started).toEqual([]);
+
+    const good = picture(join(account, 'login-qr.png'));
+    expect(await openQrPicture(good, account)).toBe(true);
+    expect(programs.started).toEqual([['/usr/bin/open', [good]]]);
   });
 });
 

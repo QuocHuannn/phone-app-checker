@@ -1,10 +1,11 @@
 import { createHmac } from 'node:crypto';
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { translator, type Translator } from '../i18n/index.ts';
+import { translator, type Lang } from '../i18n/index.ts';
 import { askHidden, askVisible } from '../prompt.ts';
 import { untilStopped } from './login-stop.ts';
 import { askOneByOne } from './one-by-one.ts';
+import { reasonIn } from './reason.ts';
 import {
   AccountBanned,
   RateLimited,
@@ -106,7 +107,7 @@ function retryAfterMs(response: Response): number | undefined {
   return seconds > 0 ? seconds * 1000 : undefined;
 }
 
-async function gatewayGet(path: string, credentials: StoredCredentials, say: Translator, stop?: AbortSignal): Promise<Response> {
+async function gatewayGet(path: string, credentials: StoredCredentials, lang: Lang | undefined, stop?: AbortSignal): Promise<Response> {
   const url = new URL(path, BASE_URL);
   url.searchParams.set('from', credentials.gatewayId);
   url.searchParams.set('secret', credentials.secret);
@@ -115,7 +116,7 @@ async function gatewayGet(path: string, credentials: StoredCredentials, say: Tra
     return await fetch(url, { signal: stop === undefined ? limit : AbortSignal.any([limit, stop]) });
   } catch (err) {
     // Rebuilt without the cause chain: undici can attach the request URL to it.
-    throw new Error(say('threemaErrNetwork', { reason: describe(err, credentials) }));
+    throw new Error(translator(lang)('threemaErrNetwork', { reason: reasonIn(lang, err, describe(err, credentials)) }));
   }
 }
 
@@ -128,13 +129,13 @@ class ThreemaSession implements Session {
     this.#ctx = ctx;
   }
 
-  async check(numbers: PhoneNumber[]): Promise<Map<string, CheckStatus>> {
-    return askOneByOne(numbers, { valid: E164, ask: (e164, answers) => this.#lookup(e164, answers) });
+  async check(numbers: PhoneNumber[], stop?: AbortSignal): Promise<Map<string, CheckStatus>> {
+    return askOneByOne(numbers, { stop, valid: E164, ask: (e164, answers) => this.#lookup(e164, answers) });
   }
 
   async #lookup(e164: string, partial: Map<string, CheckStatus>): Promise<CheckStatus> {
     const say = translator(this.#ctx.lang);
-    const response = await gatewayGet(`/lookup/phone_hash/${phoneHash(e164)}`, this.#credentials, say);
+    const response = await gatewayGet(`/lookup/phone_hash/${phoneHash(e164)}`, this.#credentials, this.#ctx.lang);
     switch (response.status) {
       case 200: {
         const body = (await response.text()).trim();
@@ -182,7 +183,7 @@ export const threemaAdapter: Adapter = {
     const credentials: StoredCredentials = { gatewayId, secret };
 
     // GET /credits proves the pair is accepted without looking anything up. Nothing is saved before it passes.
-    const response = await untilStopped(ctx.signal, gatewayGet('/credits', credentials, say, ctx.signal));
+    const response = await untilStopped(ctx.signal, gatewayGet('/credits', credentials, ctx.lang, ctx.signal));
     if (response.status === 401) throw new Error(say('threemaErrRejected'));
     if (response.status !== 200) throw new Error(say('threemaErrHttp', { status: String(response.status) }));
     await saveCredentials(ctx, credentials);

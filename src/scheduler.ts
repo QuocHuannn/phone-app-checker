@@ -9,6 +9,7 @@ import {
   AccountBanned,
   FailedPartway,
   LookupFailed,
+  LookupStopped,
   RateLimited,
   redactPhones,
   terminalSafe,
@@ -675,8 +676,6 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
       ...state,
       usedToday: state.usedToday + job.batch.length,
       nextAllowedAt: t + pacing.minIntervalMs,
-      // A short rest is over. From here on whatever becomes of this batch decides how long the account rests.
-      cooldownUntil: job.slot.shortRestUntil ?? state.cooldownUntil,
       batchOut: true,
     };
     try {
@@ -690,8 +689,8 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
       job.storeFailed = true;
       throw error;
     }
-    job.slot.shortRestUntil = undefined;
-    job.slot.state = next;
+    // After a short rest the full one stays stored until this batch is back: a program that is killed meanwhile must not lose it.
+    job.slot.state = asRested(job.slot, next);
     job.checked = true;
     job.checkStartedAt = t;
   };
@@ -708,7 +707,7 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
         // The last report said that the session was opening, which has another time limit.
         if (!wasOpen) progress();
         const { checkMs } = callLimits(app, pacing, batch.length);
-        const result = await within(session.check(batch), checkMs, `no answer within ${formatDuration(checkMs, translator())}`);
+        const result = await within(session.check(batch, signal), checkMs, `no answer within ${formatDuration(checkMs, translator())}`);
         if (!(result instanceof Map)) throw new TypeError('the adapter returned no result map');
         job.answers = result;
       }
@@ -774,7 +773,13 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
     // Re-read: another completion may have lifted this account's cooldown while the batch ran. The batch was
     // charged when it was sent. Whatever its outcome, the pause before the next one counts from here; a session
     // that would not open pauses the account too, so it is not opened again and again.
-    const base = store.getAccount(app, name);
+    let base = store.getAccount(app, name);
+    // Asked again after a short rest: from here on what became of this batch decides how long the account rests.
+    const askedNobody = job.failure instanceof LookupStopped && job.failure.partial.size === 0;
+    if (job.checked && !askedNobody && slot.shortRestUntil !== undefined) {
+      base = { ...base, cooldownUntil: slot.shortRestUntil };
+      slot.shortRestUntil = undefined;
+    }
     const rest = pause();
     const next: AccountState = {
       ...(job.checked ? carryUsage(base, batch.length, finished) : base),
@@ -823,7 +828,9 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
 
     if (job.failed) {
       const { failure } = job;
-      if (failure instanceof RateLimited) {
+      if (failure instanceof LookupStopped) {
+        // Nothing went wrong, so neither the numbers nor the account are blamed.
+      } else if (failure instanceof RateLimited) {
         const { retryAfterMs } = failure;
         const named = retryAfterMs !== undefined && Number.isFinite(retryAfterMs) && retryAfterMs > 0 ? retryAfterMs : pacing.rateLimitCooldownMs;
         // Never sooner than the normal pause, and at least twice as long as after the last throttle of this run,

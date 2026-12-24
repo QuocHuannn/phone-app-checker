@@ -68,7 +68,7 @@ These are the real screens before and after a check, with made-up numbers and ma
 
 ## Contents
 
-[Features](#features) · [Quick start](#quick-start) · [Interactive menu](#interactive-menu) · [CLI reference](#cli-reference) · [Configuration](#configuration) · [Performance](#performance) · [How it works](#how-it-works) · [Per-app setup](#per-app-setup) · [Verification status](#verification-status) · [FAQ](#faq) · [Roadmap](#roadmap) · [Limitations](#limitations) · [Contributing](#contributing) · [Security](#security) · [License](#license)
+[Features](#features) · [Quick start](#quick-start) · [Interactive menu](#interactive-menu) · [CLI reference](#cli-reference) · [Configuration](#configuration) · [Performance](#performance) · [How it works](#how-it-works) · [Per-app setup](#per-app-setup) · [Verification status](#verification-status) · [FAQ](#faq) · [Roadmap](#roadmap) · [Known limits](#known-limits) · [Contributing](#contributing) · [Security](#security) · [License](#license)
 
 ## Features
 
@@ -76,7 +76,7 @@ These are the real screens before and after a check, with made-up numbers and ma
 | --- | --- | --- | --- |
 | **Telegram** | A logged-in user account (MTProto via [mtcute](https://github.com/mtcute/mtcute)) looks up one number at a time, at least 3 seconds apart, without touching your contacts. Needs your own free `api_id` / `api_hash`. | `not_found` can be a privacy setting. Throttling shows as `FLOOD_WAIT`; `PEER_FLOOD` disables the account. Default cap 200 numbers/day/account. | Tests with doubles only; **not verified live** |
 | **WhatsApp** | Linked device of a dedicated account ([Baileys](https://github.com/WhiskeySockets/Baileys) v7) asks WhatsApp's contact-discovery service which numbers are registered. Pairing code (recommended) or QR. | No setting hides a user from this lookup, so `not_found` is fairly reliable, but aggressive lookups get numbers banned. Only explicit answers are stored; a number WhatsApp does not answer for stays `unknown`. Accounts that WhatsApp asks for a passkey cannot be linked. Default cap 300/day/account. | Linked with a pairing code and a few lookups answered correctly on a real account (0.1.0); the way answers are read has changed since and is **not confirmed live**. **No 20-number known-answer trial yet** |
-| **Zalo** | Logged-in session ([zca-js](https://github.com/RFS-ADRENO/zca-js)); finds a user by phone number. QR login in the terminal. | **Vietnam (+84) numbers only**; others are `skipped`. `not_found` covers "no account" and "hidden from phone search". Default cap 30/day/account, an **estimate** from one user's report of a search lock; Zalo publishes no limit. When Zalo says there were too many searches, the account rests for 24 hours. | QR login reached credentials-saved once on the maintainer's machine; **lookups not verified live** |
+| **Zalo** | Logged-in session ([zca-js](https://github.com/RFS-ADRENO/zca-js)); finds a user by phone number. QR login in the terminal. | **Vietnam (+84) numbers only**; others are `skipped`. `not_found` covers "no account" and "hidden from phone search". Default cap 30/day/account, an **estimate** from one user's report of a search lock; Zalo publishes no limit. When Zalo says there were too many searches, the account rests for 24 hours. | Login and 3 lookups worked on a real account, all answered; **no known-answer trial yet** |
 | **Viber** | No lookup API exists. Injects contacts on an Android emulator / rooted phone, lets Viber sync, reads which ones Viber marked registered from its own database using SQL **you** supply. | Slow (batches ~30 min apart), needs `adb`, root and a manual schema spike per Viber version. Always one batch at a time. Disabled by default. | Tests against a simulated device only; **not verified live** |
 | **LINE** | Logged-in secondary device ([linejs](https://github.com/evex-dev/linejs)); read-only phone lookup. QR or e-mail/password login. | Phone search is meaningful **only in HK / JP / KR / TW / TH**; elsewhere `not_found` is close to no information. LINE's encrypted gateway has refused unofficial clients since November 2026, so the tool uses LINE's ordinary HTTPS address; whether that works is **not confirmed**. Disabled by default. Default cap 50/day/account. | Tests with doubles only; **not verified live** |
 | **Threema** | The official [Threema Gateway](https://gateway.threema.ch) `lookup/phone_hash` call, over plain HTTPS: no unofficial client, no new dependency. Needs a Threema Gateway ID and API secret (Gateway is a paid service; whether lookups use credits is not verified). | Finds only people who **linked a phone number** to their Threema ID, so `not_found` mostly means "not linked". The hash key is public: the number is effectively disclosed to Threema. Disabled by default. Default cap 100/day. | Tests against stubbed HTTP responses only; **not verified live** |
@@ -184,7 +184,7 @@ phone-app-checker [--config <path>] [--plain] [--theme <mode>] <command>
         [--consent-column <name|index>] [--consent-yes <values>] [--ask-again] [--no-wait]
       Compare the apps with answers you already know.
   accounts
-      Per account: ready / cooling down until ... / DISABLED: reason, usage today and batch time (avg / last).
+      Per account: ready / cooling down until ... / waits until ... / DISABLED: reason, usage today and batch time (avg / last).
   account-reset <app> <account>
       End a rest or clear a disabled flag after you fixed the cause.
   account-remove <app> <account> [--yes]
@@ -274,7 +274,7 @@ What has and has not been checked. Nothing here is a guarantee about live platfo
 | Performance numbers in [docs/performance.md](docs/performance.md) | Measured with the offline bench harness (`npm run bench`) and fake adapters on one Mac; real platform latency is unknown |
 | macOS arm64 archive: install, `doctor --deep`, offline `report`, reinstall, the upgrade from a 0.1.0 and a 0.2.0 home, uninstall, minimum-OS load commands, no secrets or data shipped | `npm run release:verify` (checks V1-V21) on a development Mac. Not run on macOS 13.5 itself, on Intel Macs, or under Gatekeeper |
 | **WhatsApp** against the live service | One real account linked with a pairing code; a handful of lookups returned the expected answers. That was with 0.1.0: the code that reads WhatsApp's answers has been rewritten since and has **not** been run against the live service. QR linking on a real phone is unconfirmed (WhatsApp changed its flow in 2026-07; see the [guide](docs/whatsapp-setup.md)). No 20-number known-answer trial yet |
-| **Zalo** against the live service | QR login completed once on the maintainer's machine; lookups not verified. The throttle answers the tool recognises come from other users' reports and were not seen live; the cap of 30 a day is an estimate |
+| **Zalo** against the live service | QR login and 3 lookups on a real account: all answered, no error ([Known limits](#known-limits)). The throttle answers the tool recognises come from other users' reports and were not seen live; the cap of 30 a day is an estimate |
 | **Telegram, Viber, LINE** against the live platforms | **Not verified.** For LINE this includes the switch to its ordinary HTTPS address |
 | **Threema, Matrix** against the live services | **Not verified.** Written from the published API documents; no Gateway account and no Matrix account was used, no real lookup was made. Whether Threema lookups use credits, and which Matrix identity servers still answer phone lookups, are open |
 | Real rate limits, ban thresholds, sustainable throughput | **Unknown**; defaults are guesses |
@@ -322,7 +322,24 @@ Nothing below is promised; it is where help is most useful.
 
 Apps that were looked at and rejected for lack of a lawful, practical lookup path (Signal, iMessage, KakaoTalk, WeChat and others) are listed in [docs/adding-an-adapter.md](docs/adding-an-adapter.md#apps-already-considered).
 
-## Limitations
+## Known limits
+
+**Tried with real accounts.** State of 24 December 2026, for the version that will be 0.4. Update this table after every trial, and leave out numbers and names.
+
+| What | Tried | Result |
+| --- | --- | --- |
+| Zalo | yes | The login and 3 lookups worked: all 3 were answered, without an error. That is too few to say how often an answer is right |
+| WhatsApp | not with 0.4 | A link by pairing code and a few lookups worked with 0.1.0; the code has changed since |
+| Telegram, LINE, Viber, Threema, Matrix | no | Tests with stand-ins only |
+| Windows | no | Never run on a real PC |
+
+**What the program does on purpose, or cannot do better:**
+
+- **A number that failed before is tried again** in the next run, alone and after the numbers that are new, and is set aside when it fails once more. Otherwise one bad number could block a list for ever. So after a first new error one or two more lookups can still leave, on an account that may already be in trouble. For a careful trial set `batchSize` to `1` for that app and use `--no-wait`.
+- **Telegram can get the same lookup twice**, 1.5 seconds apart, in the rare case that its server says that an answer exists but was not delivered. The library that talks to Telegram (mtcute) does this by itself.
+- **After Ctrl+C** the request that is out is still waited for. WhatsApp, Viber and Matrix are asked about a whole batch at once, so there the batch is finished.
+
+**Limits of the apps:**
 
 - Telegram, WhatsApp, Zalo and LINE depend on unofficial clients that follow protocols which can change without notice; lookups can break after any platform update.
 - Platforms publish no limits; bans can happen at any time. Parallel accounts raise the exposure.

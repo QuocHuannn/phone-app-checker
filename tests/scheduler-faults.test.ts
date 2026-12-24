@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_APPS, type Config } from '../src/config.ts';
+import { askOneByOne } from '../src/adapters/one-by-one.ts';
+import type { ProgressEvent } from '../src/progress.ts';
 import { runChecks, type AppRunSummary } from '../src/scheduler.ts';
 import { Store } from '../src/store.ts';
 import { AccountBanned, APPS, LookupFailed, RateLimited, type Adapter, type App, type CheckStatus, type PacingSettings, type PhoneNumber, type Session } from '../src/types.ts';
@@ -439,5 +441,70 @@ describe('numbers a platform keeps rejecting', () => {
     expect(r.store.failedChecks('telegram').size).toBe(0);
     expect(r.store.failedChecks('zalo').size).toBe(0);
     expect(nums.every((n) => r.store.getResult(n.e164, 'telegram')?.status === 'yes')).toBe(true);
+  });
+});
+
+describe('Ctrl+C in the middle of a batch that is asked number by number', () => {
+  it('asks no further number, keeps the answers, and blames neither the numbers nor the account', async () => {
+    const r = rig();
+    const list = numbers(12);
+    const asked: string[] = [];
+    const events: ProgressEvent[] = [];
+    const abort = new AbortController();
+    let limit: number | undefined;
+    const start = (signal: AbortSignal) =>
+      runChecks({
+        store: r.store,
+        config: config({ batchSize: 10 }),
+        numbers: list,
+        apps: ['telegram'],
+        maxAgeMs: 30 * DAY,
+        wait: true,
+        signal,
+        loadAdapter: async (app) => ({
+          app,
+          async login() {},
+          open: async () => ({
+            check: (batch, stop) =>
+              askOneByOne(batch, {
+                stop,
+                ask: async (e164) => {
+                  asked.push(e164);
+                  if (asked.length === 3) {
+                    abort.abort();
+                    // What the screen says after the first Ctrl+C comes from the last report.
+                    limit = events.at(-1)?.batchesEndBy;
+                    r.clock.t += 30_000;
+                  }
+                  return 'yes';
+                },
+              }),
+            close: async () => {},
+          }),
+        }),
+        listAccounts: () => ['a'],
+        accountDir: () => '/unused',
+        now: () => r.clock.t,
+        sleep: async (ms) => {
+          r.clock.t += ms;
+        },
+        random: () => 0,
+        onProgress: (event) => events.push(structuredClone(event)),
+      });
+
+    const [summary] = await start(abort.signal);
+    expect(asked).toEqual(list.slice(0, 3).map((n) => n.e164));
+    expect(summary).toMatchObject({ stopped: 'aborted', attempted: 3, answered: 3, errors: 0, parked: 0, remaining: 9 });
+    expect(answered(r.store, 'telegram', 12)).toBe(3);
+    expect(r.store.failedChecks('telegram').size).toBe(0);
+    expect(r.store.unansweredSince('telegram').size).toBe(0);
+    expect(r.store.getAccount('telegram', 'a')).toMatchObject({ cooldownUntil: 0, disabledReason: null });
+    // The run was over before the longest wait it named.
+    expect(limit).toBeGreaterThanOrEqual(r.clock.t);
+
+    asked.length = 0;
+    const [next] = await start(new AbortController().signal);
+    expect(asked).toEqual(list.slice(3).map((n) => n.e164));
+    expect(next).toMatchObject({ stopped: 'done', remaining: 0 });
   });
 });

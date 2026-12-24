@@ -319,6 +319,36 @@ describe('throttling', () => {
     expect(later.lookups).toEqual([]);
   });
 
+  it('the full rest is still stored while the lookup after a short one is out, and gone once that is answered', async () => {
+    const full = NOON + 6 * HOUR;
+    let stored: number | undefined;
+    const r = rig({
+      check: (batch, call) => {
+        if (call === 1) return Promise.reject(new RateLimited('FLOOD_WAIT 3s', 3 * SECOND));
+        // Killed here, the program leaves this behind.
+        stored ??= r.account().cooldownUntil;
+        return yes(batch);
+      },
+    });
+    expect(await r.run(4)).toMatchObject({ stopped: 'done', remaining: 0 });
+    expect(stored).toBe(full);
+    expect(r.seconds()).toEqual([0, 120, 240]);
+    expect(r.account().cooldownUntil).toBeLessThan(r.clock.now());
+  });
+
+  it('the full rest stays when Ctrl+C comes before that lookup leaves', async () => {
+    const stop = new AbortController();
+    const r = rig({
+      check: async (batch, call) => {
+        if (call === 1) throw new RateLimited('FLOOD_WAIT 3s', 3 * SECOND);
+        stop.abort();
+        return askOneByOne(batch, { stop: stop.signal, ask: async () => 'yes' });
+      },
+    });
+    expect(await r.run(4, { signal: stop.signal })).toMatchObject({ stopped: 'aborted', resumeAt: NOON + 6 * HOUR });
+    expect(r.account().cooldownUntil).toBe(NOON + 6 * HOUR);
+  });
+
   it('the full rest also stays when the run ends while the session opens again after a short one', async () => {
     const stop = new AbortController();
     const full = NOON + 6 * HOUR;

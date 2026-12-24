@@ -130,6 +130,18 @@ describe('a config still in an older format', () => {
     expect(readdirSync(dir)).toEqual(['checker.config.json', 'checker.config.json.v2.bak']);
   });
 
+  it('is left untouched, with the reason, when 99 backups are there already', () => {
+    writeFileSync(file, OLD);
+    const taken = Array.from({ length: 99 }, (_, i) => `checker.config.json.v2${i === 0 ? '' : `-${i + 1}`}.bak`);
+    for (const name of taken) writeFileSync(join(dir, name), 'earlier');
+    expect(() => loadConfig(file)).toThrow(/99 backups of this config already exist; remove some/);
+    expect(readFileSync(file, 'utf8')).toBe(OLD);
+    expect(readdirSync(dir).sort()).toEqual(['checker.config.json', ...taken].sort());
+    rmSync(join(dir, 'checker.config.json.v2-99.bak'));
+    loadConfig(file, undefined, () => {});
+    expect(readFileSync(join(dir, 'checker.config.json.v2-99.bak'), 'utf8')).toBe(OLD);
+  });
+
   it('is left untouched when it is not valid', () => {
     const invalid = JSON.stringify({ configVersion: 2, maxAgeDays: 'soon' });
     writeFileSync(file, invalid);

@@ -506,7 +506,7 @@ describe('matrix login()', () => {
       ['a wrong password', json(403, { errcode: 'M_FORBIDDEN' }), 'Matrix từ chối tên đăng nhập hoặc mật khẩu; chưa lưu gì'],
       ['a throttled login', json(429, { errcode: 'M_LIMIT_EXCEEDED' }), 'Hãy đợi một giờ rồi thử lại'],
       ['a server error', json(500, { errcode: 'M_UNKNOWN' }), 'Đăng nhập vào máy chủ Matrix matrix.example bị lỗi (HTTP 500 M_UNKNOWN)'],
-      ['a network failure', new Error('getaddrinfo ENOTFOUND'), 'Không kết nối được tới máy chủ Matrix matrix.example (getaddrinfo ENOTFOUND)'],
+      ['a network failure', new Error('getaddrinfo ENOTFOUND'), 'Không kết nối được tới máy chủ Matrix matrix.example (ENOTFOUND)'],
     ])('explains %s in the language of the login', async (_name, reply, wanted) => {
       route(LOGIN, reply);
       answer();

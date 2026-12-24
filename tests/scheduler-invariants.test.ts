@@ -3,7 +3,7 @@ import { askOneByOne } from '../src/adapters/one-by-one.ts';
 import { DEFAULT_APPS, type Config } from '../src/config.ts';
 import { callLimits, MAX_BATCH_FAILURES, MAX_CONSECUTIVE_ERRORS, runChecks, type AppRunSummary } from '../src/scheduler.ts';
 import { localDay, nextLocalMidnight, Store } from '../src/store.ts';
-import { AccountBanned, LookupFailed, RateLimited, type Adapter, type CheckStatus, type PhoneNumber, type Session } from '../src/types.ts';
+import { AccountBanned, LookupFailed, LookupStopped, RateLimited, type Adapter, type CheckStatus, type PhoneNumber, type Session } from '../src/types.ts';
 import { Prng } from './helpers/prng.ts';
 import { VirtualClock } from './helpers/virtual-clock.ts';
 
@@ -18,7 +18,7 @@ import { VirtualClock } from './helpers/virtual-clock.ts';
  *     waiting may try again earlier, once, after a wait no longer than the normal pause; after an error not before
  *     `errorCooldownMs`, unless the number turned out to be to blame,
  *   - on no day on the computer's clock are more than `dailyCap` numbers asked,
- *   - nothing is asked after a ban, and no batch starts after Ctrl-C.
+ *   - nothing is asked after a ban, no batch starts after Ctrl-C, and asked number by number no number is either.
  * Nothing lost, nothing asked needlessly:
  *   - every answer handed over is stored, and every other number is reported as unfinished,
  *   - no number is asked again after its answer, or in the same run after it was given up on,
@@ -46,7 +46,7 @@ const conclusive = (status: CheckStatus | undefined): boolean => status === 'yes
 
 /** What is counted, so that a pass is never an empty one. */
 const EVENTS = [
-  'runs', 'batches', 'asked', 'throttles', 'errors', 'bans', 'hangs', 'kills', 'killsPastMidnight', 'interrupts',
+  'runs', 'batches', 'asked', 'throttles', 'errors', 'bans', 'hangs', 'kills', 'killsPastMidnight', 'interrupts', 'stoppedPartway',
   'clockAhead', 'clockBack', 'pastMidnight', 'fullDays', 'partial', 'givenUp', 'calmRuns',
 ] as const;
 type Counts = Record<(typeof EVENTS)[number], number>;
@@ -57,7 +57,7 @@ interface Ledger {
   lastEnd: number;
   /** Earliest next batch after a throttle. */
   restUntil: number;
-  /** The same for the next run, until this one sent another batch. */
+  /** The same for the next run, until another batch of this one came back. */
   fullRestUntil: number;
   /** Earliest next batch after an error, as long as no number was given up on since. */
   errorRest: { until: number; givenUp: number };
@@ -210,14 +210,17 @@ async function run(world: World, wait: boolean, stopAfter: number): Promise<AppR
         if (prng.chance(0.2)) return never();
         throw new Error('cannot reach the server');
       }
-      return { check: (batch) => check(account, ledger, batch), close: () => (trouble(0.03) ? never() : Promise.resolve()) } satisfies Session;
+      return { check: (batch, signal) => check(account, ledger, batch, signal), close: () => (trouble(0.03) ? never() : Promise.resolve()) } satisfies Session;
     },
   };
 
-  async function check(account: string, ledger: Ledger, batch: PhoneNumber[]): Promise<Map<string, CheckStatus>> {
+  async function check(account: string, ledger: Ledger, batch: PhoneNumber[], signal: AbortSignal | undefined): Promise<Map<string, CheckStatus>> {
     const startDay = localDay(wall());
     const start = elapsed();
-    if (ledger.hangsUntil !== undefined) ledger.lastEnd = ledger.hangsUntil;
+    if (ledger.hangsUntil !== undefined) {
+      ledger.lastEnd = ledger.hangsUntil;
+      ledger.fullRestUntil = -Infinity;
+    }
     ledger.hangsUntil = undefined;
     const sooner = (what: string, since: number, rest: number) => {
       if (start < since + rest) world.violation(`${account} was asked ${start - since} ms after ${what}, not ${rest}`);
@@ -230,11 +233,11 @@ async function run(world: World, wait: boolean, stopAfter: number): Promise<AppR
     if (stop.signal.aborted) world.violation(`${account} was sent a batch after Ctrl-C`);
     if (batch.length === 0 || batch.length > pacing.batchSize) world.violation(`a batch of ${batch.length}`);
     ledger.lastStart = start;
-    ledger.fullRestUntil = -Infinity;
     counts.batches += 1;
     out += 1;
 
     const ask = (e164: string): void => {
+      if (stop.signal.aborted) world.violation(`${e164} was asked after Ctrl-C`);
       const at = wall();
       const day = localDay(at);
       const total = (ledger.asked.get(day) ?? 0) + 1;
@@ -285,6 +288,7 @@ async function run(world: World, wait: boolean, stopAfter: number): Promise<AppR
       if (world.single) {
         let first = true;
         result = await askOneByOne(batch, {
+          stop: signal,
           turn: () => (first ? Promise.resolve() : clock.sleep(3 * SECOND)),
           ask: async (e164) => {
             first = false;
@@ -318,9 +322,13 @@ async function run(world: World, wait: boolean, stopAfter: number): Promise<AppR
       if (conclusive(status)) world.known.set(e164, wall());
     }
     if (given.size > 0) ledger.trouble = 0;
+    // Stopped before anybody was asked, the batch says nothing about the rest before it.
+    if (!(failure instanceof LookupStopped) || given.size > 0) ledger.fullRestUntil = -Infinity;
     if (failure === undefined) return result!;
     if (given.size > 0) counts.partial += 1;
-    if (failure instanceof RateLimited) {
+    if (failure instanceof LookupStopped) {
+      counts.stoppedPartway += 1;
+    } else if (failure instanceof RateLimited) {
       counts.throttles += 1;
       const named = failure.retryAfterMs ?? pacing.rateLimitCooldownMs;
       ledger.fullRestUntil = end + Math.max(named, pacing.rateLimitCooldownMs);
@@ -384,7 +392,10 @@ async function run(world: World, wait: boolean, stopAfter: number): Promise<AppR
   world.time = clock.now();
   counts.givenUp += givenUp;
   for (const ledger of world.ledgers.values()) {
-    if (summary !== undefined && ledger.hangsUntil !== undefined) ledger.lastEnd = ledger.hangsUntil;
+    if (summary !== undefined && ledger.hangsUntil !== undefined) {
+      ledger.lastEnd = ledger.hangsUntil;
+      ledger.fullRestUntil = -Infinity;
+    }
     ledger.hangsUntil = undefined;
     // Whether a number was given up on is only known within a run.
     ledger.errorRest = { until: -Infinity, givenUp: 0 };

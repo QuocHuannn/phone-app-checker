@@ -78,8 +78,13 @@ const TROUBLES: Record<Trouble, (tr: Translator, app: string) => { state: string
 const WITHOUT_PHONE: readonly App[] = ['threema', 'matrix'];
 
 /** The state cell of an account, and what is said about it while its row is highlighted. */
-function standing({ app, state, reason, restEndsAt, roomToday, usageResetsAt }: AccountView, ui: Ui, tr: Translator, now: number): { cell: Text; detail: Text[] } {
+function standing({ app, state, reason, restEndsAt, usedToday, dailyCap, roomToday, usageResetsAt }: AccountView, ui: Ui, tr: Translator, now: number): { cell: Text; detail: Text[] } {
   const { icons } = ui;
+  // Room is left and still none can be used: the clock shows a day before the one its usage counts for.
+  if ((state === 'ready' || state === 'resting') && roomToday === 0 && usedToday < dailyCap && usageResetsAt > (restEndsAt ?? 0)) {
+    const until = { clock: formatLocalTime(usageResetsAt, tr, now), left: formatDuration(usageResetsAt - now, tr) };
+    return { cell: { text: `${icons.waiting} ${tr('acctWaitUntil', until)}`, paint: ui.yellow }, detail: [tr('acctWaitWhy')] };
+  }
   if (restEndsAt !== undefined) {
     const until = { clock: formatLocalTime(restEndsAt, tr, now), left: formatDuration(restEndsAt - now, tr) };
     return { cell: { text: `${icons.waiting} ${tr('acctRestUntil', until)}`, paint: ui.yellow }, detail: [tr('acctRestWhy'), tr('acctRestWait')] };

@@ -9,6 +9,7 @@ import { assertAccountName, DISCARDED_LOGIN, ensureAccountDir, listAccountNames,
 import { groupsLetIn, runDoctor } from '../src/doctor.ts';
 import { bootstrapHome } from '../src/home.ts';
 import { acquireRunLock, LOCK_FILE } from '../src/lock.ts';
+import { revealPath } from '../src/open-url.ts';
 import { assertSafeAppRoot, syncedFolderOf } from '../src/paths.ts';
 import { assertWritableFolder, localAppData, openNoFollow, windowsProgram } from '../src/platform.ts';
 import { isOpenInSpreadsheet } from '../src/replace-file.ts';
@@ -282,6 +283,28 @@ describe.runIf(WINDOWS)('on a real Windows', () => {
     expect(outside.data).toMatchObject({ level: 'warn', detail: expect.stringContaining('can open this folder (Users') as string });
     expect(outside.threema).toMatchObject({ level: 'ok' });
     expect((await doctor(join(dir, 'home', 'data'))).data).toMatchObject({ level: 'ok' });
+  });
+
+  // It opens a window, so only where nobody is looking.
+  it.runIf(process.env.CI === 'true')('Explorer shows the very file, whatever its path looks like', async () => {
+    const folder = join(realpathSync.native(dir), 'Khách hàng, tháng 12 (mới) & cũ');
+    const file = join(folder, 'danh sách, 100%-ket-qua.xlsx');
+    mkdirSync(folder);
+    writeFileSync(file, '');
+    writeFileSync(join(folder, 'another.xlsx'), '');
+    expect(await revealPath(file, { stdoutIsTTY: true })).toBe(true);
+    const script = `[Console]::OutputEncoding = [Text.Encoding]::UTF8
+      $shell = New-Object -ComObject Shell.Application
+      foreach ($i in 1..60) {
+        foreach ($window in @($shell.Windows())) {
+          $selected = @($window.Document.SelectedItems() | ForEach-Object { $_.Path })
+          if ($selected.Count -gt 0) { [Console]::Out.WriteLine($selected -join '|'); $window.Quit(); exit 0 }
+        }
+        Start-Sleep -Milliseconds 500
+      }
+      exit 1`;
+    const selected = execFileSync(windowsProgram('System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true });
+    expect(selected.trim()).toBe(file);
   });
 
   it('a second handle on the same file does not stop it from being written (what a reader of a report does)', () => {

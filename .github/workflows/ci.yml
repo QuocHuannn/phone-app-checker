@@ -48,11 +48,13 @@ jobs:
           node -e "fs.mkdirSync(process.env.HOME, { recursive: true })"
           npm test
       - name: Smoke test (test-only adapter)
+        if: ${{ !cancelled() }}
         env:
           HOME: ${{ runner.temp }}/home
           USERPROFILE: ${{ runner.temp }}/home
         run: npm run smoke
       - name: Smoke test (the real program, offline)
+        if: ${{ !cancelled() }}
         run: node --disable-warning=ExperimentalWarning tests/smoke/program-smoke.ts
 
   audit:

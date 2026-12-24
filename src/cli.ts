@@ -700,7 +700,7 @@ export function createProgram(deps: CliDeps = {}): Command {
         // Running the same command again continues the job, unless the user says how old answers may be.
         const job = resumed ?? (options.maxAge === undefined ? jobToContinue(history?.list() ?? [], { csv, input: source, apps, maxAgeMs, now: startedAt }) : undefined);
         const jobStartedAt = job?.startedAt ?? startedAt;
-        if (job !== undefined && jobStartedAt < startedAt) say(tr('jobContinued', { time: formatLocalTime(jobStartedAt, startedAt) }));
+        if (job !== undefined && jobStartedAt < startedAt) say(tr('jobContinued', { time: formatLocalTime(jobStartedAt, tr, startedAt) }));
         const progressNow = (): RunEntry['progress'] => jobProgress(store, apps, numbers, { startedAt: jobStartedAt, maxAgeMs, now: now() });
         // Written before the first lookup: a closed window or a power cut must not leave the job without a way to continue it.
         entry = {

@@ -1,4 +1,5 @@
 import type { App } from '../types.ts';
+import type { Job } from './data.ts';
 
 export interface LoginParams {
   /** Absent: the user picks one. */
@@ -14,9 +15,13 @@ export interface LoginParams {
 /** Every screen of the menu and what it is opened with; `undefined` for nothing. A new screen gets a line here and one in `SCREENS` (menu.ts). */
 export interface ScreenParams {
   home: undefined;
-  check: undefined;
+  /** `job`: continue that run; `list`: start with this file. */
+  check: { job?: Job; list?: string } | undefined;
   login: LoginParams;
   accounts: undefined;
+  single: undefined;
+  trial: undefined;
+  privacy: undefined;
   rebuild: undefined;
   history: undefined;
   guide: undefined;

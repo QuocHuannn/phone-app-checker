@@ -9,8 +9,12 @@ import { historyScreen } from './menu/history.ts';
 import { homeScreen, maybeWelcome } from './menu/home.ts';
 import { loginScreen } from './menu/login.ts';
 import { go, type Nav, type ScreenId, type Target } from './menu/nav.ts';
+import { languageScreen } from './menu/language.ts';
+import { privacyScreen } from './menu/privacy.ts';
 import { rebuildScreen } from './menu/rebuild.ts';
-import { languageScreen, settingsScreen } from './menu/settings.ts';
+import { settingsScreen } from './menu/settings.ts';
+import { singleScreen } from './menu/single.ts';
+import { trialScreen } from './menu/trial.ts';
 import { PromptCancelled } from './prompt.ts';
 import { createUi, resolveTheme, wrap, type ThemeMode, type UiStream } from './ui.ts';
 
@@ -23,6 +27,9 @@ const SCREENS: { [K in ScreenId]: Screen<K> } = {
   check: checkScreen,
   login: loginScreen,
   accounts: accountsScreen,
+  single: singleScreen,
+  trial: trialScreen,
+  privacy: privacyScreen,
   rebuild: rebuildScreen,
   history: historyScreen,
   guide: guideScreen,

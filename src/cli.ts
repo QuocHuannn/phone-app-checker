@@ -28,7 +28,7 @@ import { LANG_ENV, resolveLang, translate, translator, type Lang, type Translato
 import { LANG_FILE, readLanguageFile, writeLanguageFile } from './i18n/store.ts';
 import { describeColumnNumbers, describeConsent, numbersToCheck, safeLabel, type ParsedInput } from './csv.ts';
 import { readPhoneFile } from './input.ts';
-import { describeInput, isFinished, jobMaxAge, jobProgress, jobToContinue, movedColumn } from './job.ts';
+import { describeInput, isFinished, jobMaxAge, jobProgress, jobToContinue, movedPart, type ListPart } from './job.ts';
 import { acquireLifecycleShared, acquireRunLock, lifecycleDir, type RunLock } from './lock.ts';
 import { isInteractive, runMenu, type CommandResult, type MenuHost } from './menu.ts';
 import { reportBox } from './menu/closing.ts';
@@ -652,11 +652,15 @@ export function createProgram(deps: CliDeps = {}): Command {
       const input = await readInput(csv, options, cfg, tr);
       const numbers = numbersToCheck(input);
       if (numbers.length === 0) throw new Error(noNumbersMessage(input, tr));
-      const moved = resumed?.input === undefined ? undefined : movedColumn(resumed.input, input);
-      if (moved !== undefined) throw new UserError('jobColumnMoved', [{ title: (moved === 'phone' ? resumed?.input?.columnTitle : resumed?.input?.consentTitle) ?? '' }]);
+      if (resumed?.input !== undefined) {
+        const optionOf = { sheet: '--sheet', phone: '--column', consent: '--consent-column' } as const satisfies Record<ListPart, string>;
+        const chosen = { sheet: given.sheet, phone: given.column, consent: given.consentColumn };
+        const moved = movedPart({ csv, input: resumed.input }, input, (['sheet', 'phone', 'consent'] as const).filter((part) => chosen[part] !== undefined));
+        if (moved !== undefined) throw new UserError('jobListChanged', [{ option: optionOf[moved] }]);
+      }
       const maxAgeDays = options.maxAge ?? cfg.maxAgeDays;
       const maxAgeMs = maxAgeDays * DAY_MS;
-      const source = describeInput(csv, input);
+      const source = describeInput(csv, input, options.consentYes);
       /** Running the same command again continues the job, unless the user says how old answers may be. */
       const jobAt = (at: number, runs: readonly RunEntry[] = []): RunEntry | undefined =>
         resumed ?? (options.maxAge === undefined ? jobToContinue(runs, { csv, input: source, apps, maxAgeMs, now: at }) : undefined);

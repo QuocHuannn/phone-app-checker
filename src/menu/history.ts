@@ -1,7 +1,7 @@
 import { basename } from 'node:path';
 import { openRunHistory, readReportRows, stampOf, summaryOf, type RunEntry } from '../history.ts';
 import { translator, type Translator } from '../i18n/index.ts';
-import { inputState, isRunning } from '../job.ts';
+import { isRunning } from '../job.ts';
 import { summarize, type ReportSummary } from '../report.ts';
 import { safeStat } from '../safe-stat.ts';
 import { formatLocalTime, type Ui } from '../ui.ts';
@@ -154,8 +154,7 @@ async function openRun(menu: MenuContext, saved: SavedRun, job: Job | undefined)
         // In place of this list: after the check the main menu follows, as its closing screen says.
         return replace(go('check', { job }));
       case 'remake':
-        // In a list that was changed the columns may stand elsewhere.
-        return go('rebuild', { list: run.input !== undefined && inputState(run) === 'same' ? choiceOf(run.csv, run.input) : { path: run.csv } });
+        return go('rebuild', { list: { input: run.input === undefined ? { path: run.csv } : choiceOf(run.csv, run.input), source: run.input } });
       default:
         return undefined;
     }
@@ -169,7 +168,7 @@ export async function historyScreen(menu: MenuContext): Promise<Nav> {
   let last = 0;
   for (;;) {
     // Read again each time: a check in another window may have ended, and a file may be gone.
-    const runs = (openRunHistory(cfg.dataDir)?.list() ?? []).map((run) => savedRun(run, cfg.dataDir));
+    const runs = (openRunHistory(cfg.dataDir)?.list() ?? []).sort((a, b) => b.at - a.at).map((run) => savedRun(run, cfg.dataDir));
     const picked = await showPanel<SavedChoice>(menu, savedRunsPanel(runs, menu.ui, translator(menu.lang), menu.now()), { focus: runs[last] });
     if (picked === undefined) return back;
     const { value } = picked;

@@ -1,6 +1,8 @@
+import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { APP_SCOPE } from './adapters/index.ts';
+import { foldAnswer, parseConsentYes, type ConsentFacts } from './consent.ts';
 import { safeLabel, type ParsedInput } from './csv.ts';
 import { openRunHistory, type AppProgress, type RunEntry, type RunInput } from './history.ts';
 import { LOCK_FILE } from './lock.ts';
@@ -69,23 +71,65 @@ function safeTitle(title: string | undefined): string | undefined {
   return text !== '' && safeLabel(text) === text ? text : undefined;
 }
 
-/** How to read the phone list again: where things are in it, never what it says. Undefined when the file is gone. */
-export function describeInput(path: string, input: ParsedInput): RunInput | undefined {
+/** A text with this many digits could be a phone number, and there are few enough of those to try them all against a hash. */
+const NUMBER_DIGITS = 7;
+const digest = (salt: string, text: string): string => createHash('sha256').update(`${salt}:${text}`).digest('base64url').slice(0, 22);
+
+/**
+ * Recognises a text of the list later without keeping it: a hash with a salt of its own. Undefined for a text that could be a
+ * phone number; the user is asked again then.
+ */
+function markOf(text: string): string | undefined {
+  if ((text.match(/\p{Nd}/gu)?.length ?? 0) >= NUMBER_DIGITS) return undefined;
+  const salt = randomBytes(12).toString('base64url');
+  return `${salt}:${digest(salt, text)}`;
+}
+
+const isMarkOf = (mark: string, text: string): boolean => {
+  const [salt = ''] = mark.split(':');
+  return mark === `${salt}:${digest(salt, text)}`;
+};
+
+/** A title or a name as text where that is safe, else its mark. */
+function remembered(title: string): { text?: string; mark?: string } {
+  const text = safeTitle(title);
+  if (text !== undefined) return { text };
+  const mark = title.trim() === '' ? undefined : markOf(title.trim());
+  return mark === undefined ? {} : { mark };
+}
+
+/**
+ * How to read the phone list again: where things are in it, never what it says. `consentYes`: the unclear answers that were
+ * counted as a yes, as the reader was given them. Undefined when the file is gone.
+ */
+export function describeInput(path: string, input: ParsedInput, consentYes?: string): RunInput | undefined {
   const stat = safeStat(path);
   if (stat === undefined) return undefined;
-  const columnTitle = input.hasHeader ? safeTitle(input.column) : undefined;
-  const consentTitle = safeTitle(input.consent?.title);
+  const { sheet, consent } = input;
+  const column = remembered(input.hasHeader ? input.column : '');
+  const consentTitle = remembered(consent?.title ?? '');
+  const sheetName = remembered(sheet?.name ?? '');
+  const accepted = [...parseConsentYes(consentYes)];
   return {
-    format: input.sheet === undefined ? 'csv' : 'xlsx',
+    format: sheet === undefined ? 'csv' : 'xlsx',
     size: stat.size,
     mtimeMs: stat.mtimeMs,
     width: input.titles.length,
     column: input.columnNumber,
-    ...(columnTitle === undefined ? {} : { columnTitle }),
-    ...(input.sheet === undefined ? {} : { sheet: safeTitle(input.sheet.name) ?? String(input.sheet.index) }),
-    ...(input.consent === undefined ? {} : { consentColumn: input.consent.column }),
-    ...(consentTitle === undefined ? {} : { consentTitle }),
+    ...(column.text === undefined ? {} : { columnTitle: column.text }),
+    ...(column.mark === undefined ? {} : { titleMark: column.mark }),
+    ...(sheet === undefined ? {} : { sheet: sheetName.text ?? String(sheet.index) }),
+    ...(sheetName.mark === undefined ? {} : { sheetMark: sheetName.mark }),
+    ...(consent === undefined ? {} : { consentColumn: consent.column }),
+    ...(consentTitle.text === undefined ? {} : { consentTitle: consentTitle.text }),
+    ...(consentTitle.mark === undefined ? {} : { consentMark: consentTitle.mark }),
+    ...(consent === undefined || accepted.length === 0 ? {} : { consentYesMarks: accepted.flatMap((answer) => markOf(answer) ?? []) }),
   };
+}
+
+/** The unclear answers of the list that were counted as a yes when it was read as `was`. */
+export function acceptedBefore(was: RunInput | undefined, unclear: ConsentFacts['unclear']): ConsentFacts['unclear'] {
+  return unclear.filter(({ text }) => was?.consentYesMarks?.some((mark) => isMarkOf(mark, foldAnswer(text))) === true);
 }
 
 /** What became of the phone list of a run. Its size and time are enough to tell; the content is not remembered in any form. */
@@ -95,11 +139,30 @@ export function inputState(run: Pick<RunEntry, 'csv' | 'input'>): 'same' | 'chan
   return stat.size === run.input?.size && stat.mtimeMs === run.input.mtimeMs ? 'same' : 'changed';
 }
 
-/** The column of a remembered run that now has another title in `input`: the user has to choose again, nothing is guessed. */
-export function movedColumn(was: RunInput, input: ParsedInput): 'phone' | 'consent' | undefined {
-  const titleOf = (column: number): string | undefined => safeTitle(input.titles[column - 1]);
-  if (was.columnTitle !== undefined && titleOf(was.column) !== was.columnTitle) return 'phone';
-  if (was.consentColumn !== undefined && was.consentTitle !== undefined && titleOf(was.consentColumn) !== was.consentTitle) return 'consent';
+/** What a list is read by. */
+export type ListPart = 'sheet' | 'phone' | 'consent';
+
+/** The column is where it was, without a doubt: its title is known, still stands there and nowhere else. */
+function isSameColumn(titles: readonly string[], column: number, { text, mark }: { text: string | undefined; mark: string | undefined }): boolean {
+  const title = titles[column - 1]?.trim() ?? '';
+  if (title === '' || titles.filter((other) => other.trim() === title).length > 1) return false;
+  return text !== undefined ? title === text : mark !== undefined && isMarkOf(mark, title);
+}
+
+/**
+ * The first part of a changed list that may not be where it was when a run read it, as `input` was read now: the user has to
+ * say it again, a position alone proves nothing. Parts in `chosen` were just named by the user.
+ */
+export function movedPart(run: Pick<RunEntry, 'csv' | 'input'>, input: ParsedInput, chosen: readonly ListPart[] = []): ListPart | undefined {
+  const { input: was } = run;
+  if (was === undefined || inputState(run) === 'same') return undefined;
+  const isAsked = (part: ListPart): boolean => !chosen.includes(part);
+  if (isAsked('sheet') && input.sheet !== undefined) {
+    const { name } = input.sheet;
+    if (was.sheetMark === undefined ? safeTitle(name) !== was.sheet : !isMarkOf(was.sheetMark, name.trim())) return 'sheet';
+  }
+  if (isAsked('phone') && !isSameColumn(input.titles, was.column, { text: was.columnTitle, mark: was.titleMark })) return 'phone';
+  if (isAsked('consent') && was.consentColumn !== undefined && !isSameColumn(input.titles, was.consentColumn, { text: was.consentTitle, mark: was.consentMark })) return 'consent';
   return undefined;
 }
 

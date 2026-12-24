@@ -15,7 +15,9 @@ import { rebuildScreen } from './menu/rebuild.ts';
 import { settingsScreen } from './menu/settings.ts';
 import { singleScreen } from './menu/single.ts';
 import { trialScreen } from './menu/trial.ts';
+import { readIdleKeys } from './idle-keys.ts';
 import { PromptCancelled } from './prompt.ts';
+import { canSelect } from './select.ts';
 import { createUi, resolveTheme, wrap, type ThemeMode, type UiStream } from './ui.ts';
 
 export type { CommandResult, MenuHost } from './menu/context.ts';
@@ -66,6 +68,7 @@ export async function runMenu(host: MenuHost): Promise<number> {
     themeMode,
     themeOverride: host.themeFlag !== undefined,
   };
+  const stopReading = canSelect(host.io, menu.ui) ? readIdleKeys(host.io.input) : undefined;
   try {
     // The screens the user came through, the one on show last. The home screen always stays at the bottom.
     const path: Target[] = [go('home'), ...(await firstStart(menu, cfg))];
@@ -83,5 +86,7 @@ export async function runMenu(host: MenuHost): Promise<number> {
     menu.say();
     menu.say(t(menu, 'goodbye'));
     return 0;
+  } finally {
+    stopReading?.();
   }
 }

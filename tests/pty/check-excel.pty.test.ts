@@ -7,7 +7,7 @@ import { readReportRows } from '../../src/history.ts';
 import { translator } from '../../src/i18n/index.ts';
 import { displayWidth } from '../../src/ui.ts';
 import { workbookOrigin } from '../../src/xlsx-read.ts';
-import { offlineProgram, openTerminal, pythonPty, type Step, type Terminal } from '../helpers/pty.ts';
+import { HOME, offlineProgram, openTerminal, pythonPty, type Step, type Terminal } from '../helpers/pty.ts';
 import { writeTestWorkbook } from '../helpers/workbook.ts';
 
 let dir: string;
@@ -43,12 +43,12 @@ describe.skipIf(!pythonPty.available())('the menu in a real terminal, Vietnamese
     const list = join(dir, 'khách hàng.xlsx');
     writeTestWorkbook(list, [{ name: 'Tháng 12', rows: [['Tên', 'SĐT', 'Ghi chú'], ['Chị Lan', '0901 234 567', 'VIP'], ['Anh Minh', 912345678, null], ['Chị Lan', '+84901234567', 'trùng'], ['Cô Hoa', '09012', null]] }]);
     const journey: Step[] = [
-      { see: vi('menuCheck'), type: '1' },
+      { see: HOME, type: '1' },
       { see: `${vi('listAsk')} (${vi('keyHintBack')}):`, type: `'${list}'`, press: 'enter' },
       { see: '4 dòng: 2 số khác nhau, 1 trùng, 1 sai số' },
-      { see: `❯ ${vi('planStart')}`, press: 'enter' },
+      { see: `❯ ${vi('planStart')}`, after: 550, press: 'enter' },
       { see: vi('closeToMenu'), type: '0' },
-      { see: vi('menuCheck'), type: '0' },
+      { see: HOME, type: '0' },
       { see: vi('goodbye') },
     ];
     const { play, exited, said, screen } = start();

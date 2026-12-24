@@ -6,7 +6,7 @@ import { translate, translator } from '../../src/i18n/index.ts';
 import { localDay, Store, type AccountState } from '../../src/store.ts';
 import type { App } from '../../src/types.ts';
 import { displayWidth } from '../../src/ui.ts';
-import { offlineProgram, openTerminal, pythonPty, type Terminal } from '../helpers/pty.ts';
+import { HOME, offlineProgram, openTerminal, pythonPty, type Terminal } from '../helpers/pty.ts';
 
 let dir: string;
 let data: string;
@@ -51,7 +51,7 @@ describe.skipIf(!pythonPty.available())('accounts and login in a real terminal, 
   it('80x24: adds a WhatsApp account, then removes the Zalo account that was logged out', async () => {
     const { play, exited, said, screen } = start(80, 24);
     await play([
-      { see: vi('menuAccounts'), type: '3' },
+      { see: HOME, type: '3' },
       // The account that needs somebody is highlighted.
       { see: '❯ zalo zalo1 10/30 ✖ đã bị đăng xuất', type: 'n' },
       { see: vi('loginPickApp'), type: '2' },
@@ -66,7 +66,7 @@ describe.skipIf(!pythonPty.available())('accounts and login in a real terminal, 
       { see: '❯ whatsapp wa1 20/300 ✔ sẵn sàng' },
     ]);
     for (const row of screen()) expect(displayWidth(row)).toBeLessThanOrEqual(80);
-    await play([{ see: vi('acctAdd'), press: 'esc' }, { see: vi('menuCheck'), type: '0' }, { see: vi('goodbye') }]);
+    await play([{ see: vi('acctAdd'), press: 'esc' }, { see: HOME, type: '0' }, { see: vi('goodbye') }]);
     expect(await exited).toBe(0);
     expect(accountsOf('whatsapp').sort()).toEqual(['wa1', 'wa2']);
     expect(accountsOf('zalo')).toEqual([]);
@@ -77,7 +77,7 @@ describe.skipIf(!pythonPty.available())('accounts and login in a real terminal, 
   it('60x18: going back at every step changes nothing and leaves no half account', async () => {
     const { play, exited, screen } = start(60, 18);
     await play([
-      { see: vi('menuAccounts'), type: '3' },
+      { see: HOME, type: '3' },
       { see: '❯ zalo', type: 'x' },
       { see: '❯ Không, giữ lại', press: 'enter' },
       { see: vi('acctAdd'), type: 'n' },
@@ -92,7 +92,7 @@ describe.skipIf(!pythonPty.available())('accounts and login in a real terminal, 
       { see: 'Tên tài khoản (Enter = zalo2', press: 'esc' },
       { see: vi('loginPickApp'), press: 'esc' },
       { see: vi('acctAdd'), press: 'esc' },
-      { see: vi('menuCheck'), type: '0' },
+      { see: HOME, type: '0' },
       { see: vi('goodbye') },
     ]);
     expect(await exited).toBe(0);

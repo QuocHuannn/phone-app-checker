@@ -1,5 +1,5 @@
 import type { App } from '../types.ts';
-import type { InputChoice, Job } from './data.ts';
+import type { Job, KnownList } from './data.ts';
 
 export interface LoginParams {
   /** Absent: the user picks one. */
@@ -15,15 +15,16 @@ export interface LoginParams {
 /** Every screen of the menu and what it is opened with; `undefined` for nothing. A new screen gets a line here and one in `SCREENS` (menu.ts). */
 export interface ScreenParams {
   home: undefined;
-  /** `job`: continue that run; `list`: start with this file. */
-  check: { job?: Job; list?: string } | undefined;
+  /** `job`: continue that run; `list`: start with this file and with all that was said about it, which for a job can be more than it remembers. */
+  check: { job?: Job; list?: KnownList } | undefined;
   login: LoginParams;
   accounts: undefined;
   single: undefined;
-  trial: undefined;
+  /** `list`: the file with the known answers; absent: the user makes or picks one. */
+  trial: { list: KnownList } | undefined;
   privacy: undefined;
   /** `list`: the list to make the result of again; absent: the user picks one. */
-  rebuild: { list: InputChoice } | undefined;
+  rebuild: { list: KnownList } | undefined;
   history: undefined;
   guide: undefined;
   settings: undefined;

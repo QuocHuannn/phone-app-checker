@@ -47,11 +47,11 @@ describe('home: what each account can do', () => {
 
   it.each<[string, AccountView[], string[]]>([
     ['ready: what is left of the caps of all its usable accounts', [account('telegram', 'a', { usedToday: 20 }), account('telegram', 'b')], ['✔ telegram', 'a, b', 'hôm nay còn 380/400 số']],
-    ['one still ready: the others are only counted', [account('telegram', 'a'), account('telegram', 'b', { state: 'resting', restEndsAt: NOW + HOUR }), account('telegram', 'c', { state: 'disabled' })], ['✔ telegram', '3 tài khoản', 'hôm nay còn 200/200 số · 1 bị giới hạn · 1 cần xử lý']],
-    ['limited: until when', [account('telegram', 'a', { state: 'resting', restEndsAt: NOW + HOUR })], ['◷ telegram', 'bị giới hạn đến 11:00']],
+    ['one still ready: the others are only counted', [account('telegram', 'a'), account('telegram', 'b', { state: 'resting', restEndsAt: NOW + HOUR }), account('telegram', 'c', { state: 'disabled' })], ['✔ telegram', '3 tài khoản', 'hôm nay còn 200/200 số · 1 đang nghỉ · 1 cần xử lý']],
+    ['limited: until when', [account('telegram', 'a', { state: 'resting', restEndsAt: NOW + HOUR })], ['◷ telegram', 'nghỉ tới 11:00']],
     ['limit used up: from when', [account('telegram', 'a', { usedToday: 200 })], ['◷ telegram', 'hết hạn mức hôm nay, tra tiếp được từ 25/12 00:00']],
-    ['limited beyond the end of a used-up day: the later time counts', [account('telegram', 'a', { usedToday: 200, state: 'resting', restEndsAt: MIDNIGHT + HOUR })], ['bị giới hạn đến 25/12 01:00']],
-    ['several that wait: the first one that is back', [account('telegram', 'a', { usedToday: 200 }), account('telegram', 'b', { state: 'resting', restEndsAt: NOW + HOUR })], ['bị giới hạn đến 11:00']],
+    ['limited beyond the end of a used-up day: the later time counts', [account('telegram', 'a', { usedToday: 200, state: 'resting', restEndsAt: MIDNIGHT + HOUR })], ['nghỉ tới 25/12 01:00']],
+    ['several that wait: the first one that is back', [account('telegram', 'a', { usedToday: 200 }), account('telegram', 'b', { state: 'resting', restEndsAt: NOW + HOUR })], ['nghỉ tới 11:00']],
     ['blocked: what to do', [account('telegram', 'a', { state: 'disabled', reason: 'banned' })], ['✖ telegram', 'bị khóa hoặc đăng xuất, bấm 3 để xử lý']],
     ['login gone', [account('telegram', 'a', { state: 'no_session' })], ['✖ telegram', 'mất đăng nhập, bấm 3 để đăng nhập lại']],
   ])('%s', (_name, accounts, wanted) => {
@@ -85,9 +85,10 @@ describe('home: the unfinished run', () => {
     expect(show(job({ file: 'changed' }))).toContain(vi('homeJobChangedMore'));
   });
 
-  it('a list that is gone cannot be continued: where it was and what to do, no row to press', () => {
-    expect(show(job({ file: 'missing' }))).toContain('Chưa làm tiếp được khách hàng.xlsx (còn 90 lượt): file không còn ở /lists.');
-    expect(homePanel(facts({ job: job({ file: 'missing' }) }), WIDE).actions?.[0]?.value).toBe('check');
+  it('a list that is gone keeps its row: where it was, and what C does about it', () => {
+    const text = show(job({ file: 'missing' }));
+    expect(text).toContain('❯ C Làm tiếp khách hàng.xlsx (còn 90 lượt, không thấy file)');
+    expect(text).toContain('File không còn ở /lists. Bấm C để chỉ chỗ mới của file, hoặc để bỏ qua lần kiểm tra này.');
   });
 
   it('shows a hostile file name without control characters', () => {
@@ -136,7 +137,7 @@ describe('the panels fit', () => {
 
   it('plain text has the same facts', () => {
     const text = textOf(homePanel(busy, PLAIN), PLAIN);
-    for (const fact of ['[ok] telegram', 'bị giới hạn đến 11:00', 'bấm 3 để xử lý', 'từ 25/12 00:00', 'line, threema, matrix', 'C. Làm tiếp khách hàng.xlsx', vi('homeJobChangedMore'), `L. ${LANGUAGE_LABEL}`]) {
+    for (const fact of ['[ok] telegram', 'nghỉ tới 11:00', 'bấm 3 để xử lý', 'từ 25/12 00:00', 'line, threema, matrix', 'C. Làm tiếp khách hàng.xlsx', vi('homeJobChangedMore'), `L. ${LANGUAGE_LABEL}`]) {
       expect(text).toContain(fact);
     }
   });

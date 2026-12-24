@@ -23,8 +23,8 @@ const DATE_TEXT = new RegExp(
   `^(?:${YEAR}([-./])${MONTH}\\1${DAY}|${DAY}([-./])${MONTH}\\2${YEAR}|${MONTH}([-./])${DAY}\\3${YEAR})(?:[ t]\\d{1,2}:\\d{2}(?::\\d{2}(?:\\.\\d+)?)?z?)?$`,
 );
 
-/** Lower case, without accents and extra blanks. */
-function foldAnswer(text: string): string {
+/** Lower case, without accents and extra blanks: how two answers are compared. */
+export function foldAnswer(text: string): string {
   return text
     .normalize('NFKD')
     .replace(/[\p{M}\p{Cf}]/gu, '')

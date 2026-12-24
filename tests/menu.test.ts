@@ -409,8 +409,7 @@ describe('1 - the phone column', () => {
     expect(f.flat()).toContain('Phone "home"');
     expect(f.runs).toEqual([['check', '--out', OUT(), '--apps', 'telegram', '--column=3', '--with-csv', '--no-wait', '--', csv]]);
 
-    // The rebuild has no plan, so it shows the columns as soon as there is a second one with numbers.
-    const rebuild = fixture(['4', 'r', csv, '3', '', 'b', '0'], { accounts: { telegram: ['a'] } });
+    const rebuild = fixture(['4', 'r', csv, '2', '3', '1', 'b', '0'], { accounts: { telegram: ['a'] } });
     await runMenu(rebuild.host);
     expect(rebuild.runs).toEqual([['report', '--out', OUT(), '--apps', 'telegram', '--column=3', '--with-csv', '--', csv]]);
   });
@@ -588,7 +587,7 @@ describe('the numbered app question', () => {
 
 describe('4 - make a result file again', () => {
   it('rebuilds the report for the CSV used last, with the logged-in apps', async () => {
-    const f = fixture(['1', CSV_PATH(), '1', 'b', '4', 'r', '1', '', 'b', 'b', '0'], { accounts: { telegram: ['a'], zalo: ['z'] } });
+    const f = fixture(['1', CSV_PATH(), '1', 'b', '4', 'r', '1', '1', 'b', '0'], { accounts: { telegram: ['a'], zalo: ['z'] } });
     await runMenu(f.host);
     expect(f.runs).toEqual([
       ['check', '--out', REPORT_PATH(), '--apps', 'telegram,zalo', '--with-csv', '--no-wait', '--', CSV_PATH()],
@@ -597,13 +596,13 @@ describe('4 - make a result file again', () => {
   });
 
   it('asks for the CSV when none was used yet, and falls back to the config apps when nobody is logged in', async () => {
-    const f = fixture(['4', 'r', CSV_PATH(), '', 'b', 'b', '0']);
+    const f = fixture(['4', 'r', CSV_PATH(), '1', 'b', '0']);
     await runMenu(f.host);
     expect(f.screen()).toContain('Phone list (Esc or b back)');
     expect(f.runs).toEqual([['report', '--out', REPORT_PATH(), '--with-csv', '--', CSV_PATH()]]);
   });
 
-  it('makes the result of an earlier check again without asking for its list or its columns, and asks about unclear consents again', async () => {
+  it('makes the result of an earlier check again without asking for its list or its columns, and names the unclear consents', async () => {
     const list = join(work, 'consent.csv');
     writeFileSync(list, 'name,phone,consent\nAn,0901234567,yes\nBinh,0912345678,maybe\n');
     const csvStat = statSync(list);
@@ -612,9 +611,9 @@ describe('4 - make a result file again', () => {
       id: 'job-1', startedAt: 1, state: 'finished', at: Date.now(), csv: list, apps: ['telegram'], rows: 2, report: join(work, 'consent-result.xlsx'), log: '',
       input: { format: 'csv', size: csvStat.size, mtimeMs: csvStat.mtimeMs, width: 3, column: 2, consentColumn: 3 },
     });
-    const f = fixture(['4', '1', 'r', '1', '', 'b', 'b', '0'], { accounts: { telegram: ['a'] } });
+    const f = fixture(['4', '1', 'r', '4', '1', '1', 'b', '0'], { accounts: { telegram: ['a'] } });
     await runMenu(f.host);
-    expect(f.flat()).toContain('Which of these answers mean yes?');
+    expect(f.flat()).toContain('1 row is unclear, so not looked up: "maybe".');
     expect(f.flat()).not.toContain('Phone list (Esc or b back)');
     expect(f.runs).toEqual([['report', '--out', join(work, 'consent-result.xlsx'), '--apps', 'telegram', '--column=2', '--consent-column=3', '--consent-yes=maybe', '--with-csv', '--', list]]);
   });
@@ -910,7 +909,7 @@ describe('menu through main()', () => {
     rmSync(zalo, { recursive: true });
     session('telegram', 'a');
     const again = join(work, 'again.csv');
-    const second = scriptedTerminal(['4', 'r', csv, again, 'b', 'b', '0'], true);
+    const second = scriptedTerminal(['4', 'r', csv, '2', again, '1', 'b', 'b', '0'], true);
     expect(await main(['node', 'phone-app-checker'], deps(second, [], []))).toBe(0);
     const [header, row] = readFileSync(again, 'utf8').split('\n').map((line) => line.split(','));
     const cell = (app: App) => row?.[header?.indexOf(app) ?? -1];
@@ -940,7 +939,7 @@ describe('menu through main()', () => {
     const out2 = join(work, 'themed-report.csv');
     // Check under --theme dark (report at out1); then the Settings theme row cycles dark -> light, saves it,
     // and the rebuild at out2 runs under that same forced theme — all through the real command parser.
-    const terminal = scriptedTerminal(['1', csv, '5', out1, '1', 'b', '7', '2', 'b', '4', 'r', csv, out2, 'b', 'b', '0'], true);
+    const terminal = scriptedTerminal(['1', csv, '5', out1, '1', 'b', '7', '2', 'b', '4', 'r', csv, '4', out2, '1', 'b', 'b', '0'], true);
     const printed: string[] = [];
     const logged: string[] = [];
     const d = deps(terminal, printed, logged);

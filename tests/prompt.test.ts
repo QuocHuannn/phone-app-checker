@@ -117,22 +117,21 @@ describe('Esc and b go back at every prompt', () => {
     expect(await second).toBe('n');
   });
 
-  it.each([
-    ['Esc after Enter', '/a.csv\r\u001b', PromptBack],
-    ['Esc after Esc', '\u001b\u001b', PromptBack],
-    ['Ctrl+C after Enter', '/a.csv\r\u0003', PromptCancelled],
-  ])('%s, read together because the program was busy, goes to the next question', async (_name, keys, why) => {
+  it('Ctrl+C read together with the answer before it still stops; other keys were pressed when nothing was asked', async () => {
     vi.stubEnv('TERM', 'xterm-256color');
     const t = terminal();
     const first = askVisible('File: ', t.io).catch(() => 'back');
-    t.input.write(keys);
+    t.input.write('/a.csv\r\u0003');
     await first;
-    await expect(askVisible('Name: ', t.io)).rejects.toBeInstanceOf(why);
-
-    const hidden = askHidden('Code: ', t.io).catch(() => 'back');
-    t.input.write(keys);
-    await hidden;
-    await expect(askHidden('Password: ', t.io)).rejects.toBeInstanceOf(why);
+    await expect(askVisible('Name: ', t.io)).rejects.toBeInstanceOf(PromptCancelled);
+    for (const keys of ['/a.csv\r\u001b', '\u001b\u001b', '1\r2\r']) {
+      const hidden = askHidden('Code: ', t.io).catch(() => 'back');
+      t.input.write(keys);
+      await hidden;
+      const next = askHidden('Password: ', t.io);
+      t.input.write('ok\r');
+      expect(await next, JSON.stringify(keys)).toBe('ok');
+    }
     vi.unstubAllEnvs();
   });
 

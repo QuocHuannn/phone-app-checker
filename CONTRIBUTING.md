@@ -17,6 +17,7 @@ Three entries in `package.json` are deliberate:
 - `overrides.domutils`: `htmlparser2` 10 (through `@mtcute/html-parser`) only allows the vulnerable `domutils` 3; version 4 fixes the advisories and leaves the parser itself unchanged. Remove it once `@mtcute/html-parser` accepts `htmlparser2` 12.
 - `better-sqlite3` is a placeholder of our own (`release/stubs/better-sqlite3`). `@mtcute/node` imports that native module when it loads, but Telegram sessions are opened with `node:sqlite`, so the real one is never needed. With the placeholder nothing has to be downloaded or compiled per platform, and the release ships no native module: `release:build` and `release:verify` fail if one appears. Remove both entries once `@mtcute/node` no longer imports it.
 - `baileys` is pinned to one exact version. Change it only in its own pull request, after a check with a spare WhatsApp account. `tests/adapter-whatsapp-wire.test.ts` runs the real library against an offline stand-in for WhatsApp's servers and shows most breaking changes first.
+- `read-excel-file` is pinned to one exact version too: it reads files that come from strangers. Change it on purpose only, read what changed, and run `tests/xlsx.test.ts`, which feeds it damaged and very large workbooks.
 
 ## Getting set up
 

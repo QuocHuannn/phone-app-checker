@@ -126,6 +126,19 @@ describe('a workbook as the result', () => {
     expect(part('xl/worksheets/sheet1.xml')).toMatch(/<pane ySplit="2" topLeftCell="A3".*<autoFilter ref="A2:E4"\/>/s);
     expect(part('xl/worksheets/sheet2.xml')).toContain('<autoFilter ref="A1:D3"/>');
     expect(part('xl/styles.xml')).toContain('formatCode="000000"');
+    // No green corner that offers to turn the numbers into numbers without + and 0.
+    expect(part('xl/worksheets/sheet1.xml')).toContain('</sheetData><autoFilter ref="A2:E4"/><ignoredErrors><ignoredError sqref="B3:B4 C3:C4" numberStoredAsText="1"/></ignoredErrors></worksheet>');
+    expect(part('xl/worksheets/sheet2.xml')).toContain('sqref="B2:B3 C2:C3"');
+  });
+
+  it('gives a date above the titles the room it needs, and a long title no more than it should have', async () => {
+    customers([['Báo cáo khách hàng của tất cả các chi nhánh trong cả năm nay'], ['Xuất:', new Date(0), 'x'.repeat(100), 'y'], ['Mã', 'Tên', 'SĐT', 'N'], [1, 'An', '0901234567', 'z']]);
+    await run(['check', list, '--out', out, '--apps', 'telegram']);
+    const xml = execFileSync('unzip', ['-p', out, 'xl/worksheets/sheet1.xml'], { encoding: 'utf8' });
+    const widths = Array.from(xml.matchAll(/<col [^>]* width="(\d+)"/g), (match) => Number(match[1]));
+    expect(widths[0]).toBeLessThan(15);
+    expect(widths[1]).toBeGreaterThanOrEqual('yyyy-mm-dd hh:mm'.length + 2);
+    expect(widths[2]).toBe(30);
   });
 
   it('from a CSV without titles gives the columns names, and keeps text that looks like a formula or a number', async () => {

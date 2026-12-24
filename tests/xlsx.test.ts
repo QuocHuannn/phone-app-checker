@@ -331,11 +331,13 @@ describe('a result of ours', () => {
 
 it('100,000 rows of 10 columns fit in the memory a small computer has', { timeout: 120_000 }, () => {
   const child = fileURLToPath(new URL('./fixtures/large-workbook.ts', import.meta.url));
-  // The heap limit makes the garbage collector work, so that the peak says what is needed and not how lazy it was.
-  const out = execFileSync(process.execPath, ['--expose-gc', '--max-old-space-size=350', '--disable-warning=ExperimentalWarning', child, dir], { encoding: 'utf8' });
-  const { rows, same, kept, peak } = JSON.parse(out) as { rows: number; same: boolean; kept: number; peak: number };
+  // It has to finish within a fixed heap. With the buffers beside the heap and the 80 MB of Node itself that stays below 700 MB.
+  const out = execFileSync(process.execPath, ['--expose-gc', '--max-old-space-size=300', '--disable-warning=ExperimentalWarning', child, dir], { encoding: 'utf8' });
+  const { rows, same, kept, buffers } = JSON.parse(out) as { rows: number; same: boolean; kept: number; buffers: number };
   expect(rows).toBe(100_000);
   expect(same).toBe(true);
   expect(kept).toBeLessThan(200);
-  expect(peak).toBeLessThan(700);
+  // 0 would mean that the library no longer turns the sheet into text where the child looks.
+  expect(buffers).toBeGreaterThan(0);
+  expect(buffers).toBeLessThan(250);
 });

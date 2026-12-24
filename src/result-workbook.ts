@@ -2,7 +2,7 @@ import { CONSENT } from './consent.ts';
 import type { ParsedInput } from './csv.ts';
 import { CATALOGS, LANGS, translator, type Lang } from './i18n/index.ts';
 import type { ReportRow, ReportSummary } from './report.ts';
-import { cellText, type Cell, type SourceTable } from './table.ts';
+import { cellText, isBlankCell, type Cell, type SourceTable } from './table.ts';
 import type { App, Status } from './types.ts';
 import { UserError } from './user-error.ts';
 import { MAX_COLUMNS, MAX_ROWS } from './xlsx-read.ts';
@@ -21,6 +21,8 @@ export const APP_NAMES: Record<App, string> = {
 
 /** Rows whose texts decide how wide the columns are. */
 const WIDTH_SAMPLE = 200;
+/** A cell above the titles makes its column no wider than this: the table below is what the sheet is for. */
+const MAX_TITLE_WIDTH = 30;
 const DATE_FORMATS: Record<Lang, string> = {
   en: 'yyyy-mm-dd hh:mm',
   vi: 'dd/mm/yyyy hh:mm',
@@ -188,16 +190,26 @@ export function writeResultWorkbook(fd: number, { input, rows, summary, apps, la
     ];
   };
 
+  const shown = (cell: Cell, column: number): string => {
+    if (!(cell instanceof Date)) return cellText(cell);
+    // Excel shows #### for a date that does not fit, so names of days and months count with their full length.
+    const format = table.columnFormats[column]?.date;
+    return typeof format === 'string' ? format.replace(/d{4}/i, 'Wednesday').replace(/m{4}/i, 'September') : DATE_FORMATS[lang];
+  };
   const sample = function* (): Generator<string[]> {
     yield titles([]).map(({ value }) => cellText(value));
     let taken = 0;
     for (let row = headerIndex + 1; row < table.rows.length && taken < WIDTH_SAMPLE; row += 1, taken += 1) {
-      // Dates and numbers are shown shorter than their full text.
-      yield (table.rows[row] as Cell[]).slice(0, width).map((cell) => (cell instanceof Date ? DATE_FORMATS[lang] : cellText(cell)));
+      yield (table.rows[row] as Cell[]).slice(0, width).map(shown);
     }
   };
   const sourceWidths = columnWidths(width, sample());
-  const widthsOf = (added: readonly string[]): number[] => [...sourceWidths, ...columnWidths(added.length, [added])];
+  // Text above the titles runs on over empty cells beside it, so it only needs room when the next cell is filled.
+  const titleWidths = columnWidths(
+    width,
+    table.rows.slice(0, Math.max(headerIndex, 0)).map((row) => row.slice(0, width).map((cell, column) => (typeof cell === 'string' && isBlankCell(row[column + 1]) ? '' : shown(cell, column)))),
+  );
+  const addedWidths = (added: readonly string[]): number[] => columnWidths(added.length, [added]);
   const number = '+84901234567 ';
   const statusWidth = Object.values(STATUS).reduce((longest, { value }) => (cellText(value).length > longest.length ? cellText(value) : longest), '');
   const allTitles = [number, ...(consentOf === undefined ? [] : [tr('consentConflict')]), ...apps.map((app) => (APP_NAMES[app].length > statusWidth.length ? APP_NAMES[app] : statusWidth)), DATE_FORMATS[lang]];
@@ -208,17 +220,20 @@ export function writeResultWorkbook(fd: number, { input, rows, summary, apps, la
     for (const app of apps) if (report.statuses[app] === 'yes') withApp.set(app, (withApp.get(app) ?? 0) + 1);
   }
   const lines = summaryRows();
+  const phoneColumns = [table.phoneColumn + 1, width + 1];
   const sheets: SheetContent[] = [
     {
       name: tr('xlsxSheetAll'),
       rows: allRows,
-      widths: widthsOf(allTitles),
+      widths: [...sourceWidths.map((own, column) => Math.max(own, Math.min(titleWidths[column] ?? 0, MAX_TITLE_WIDTH))), ...addedWidths(allTitles)],
+      phoneColumns,
       table: { headerRow: Math.max(headerIndex, 0) + 1, columns: width + addedColumns(input, apps), rows: table.rows.length + (headerIndex < 0 ? 1 : 0) },
     },
     ...apps.map((app): SheetContent => ({
       name: tr('xlsxSheetApp', { app: APP_NAMES[app] }),
       rows: () => rowsWith(app),
-      widths: widthsOf([number, DATE_FORMATS[lang]]),
+      widths: [...sourceWidths, ...addedWidths([number, DATE_FORMATS[lang]])],
+      phoneColumns,
       table: { headerRow: 1, columns: width + 2, rows: 1 + (withApp.get(app) ?? 0) },
     })),
     { name: tr('xlsxSheetSummary'), rows: () => lines, widths: columnWidths(6, lines.filter((line) => line.length > 1).map((line) => line.map((cell) => cellText(cell?.value)))) },

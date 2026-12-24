@@ -27,7 +27,7 @@ export const vi = {
   commandError: ({ error }) => `Lỗi: ${error}`,
   commandFailed: ({ code }) => `Lệnh không thành công (mã ${code}). Bạn đang ở lại menu.`,
   configUnreadable: ({ reason }) => `Không đọc được cấu hình: ${reason}`,
-  configFixHint: ({ file }) => `Mở file ${file} để sửa, rồi chạy phone-app-checker doctor để xem chi tiết.`,
+  configFixHint: ({ file }) => `Hãy mở file ${file} để sửa, rồi thử lại.`,
 
   checkNoAccounts: 'Chưa có tài khoản nào đăng nhập, nên chưa thể kiểm tra.',
   checkStarting: ({ apps }) => `Bắt đầu kiểm tra bằng: ${apps}. Có thể mất lâu; nhấn Ctrl+C một lần để dừng và lưu kết quả.`,
@@ -73,7 +73,6 @@ export const vi = {
   telegramApiIdLooksLikeHash: 'Đó có vẻ là api_hash (mã dài). api_id là số ngắn hiển thị phía trên nó.',
   telegramApiHashLooksLikeId: 'Đó có vẻ là api_id (số ngắn). api_hash là mã dài 32 ký tự hiển thị phía dưới nó.',
   telegramApiHashLength: ({ count }) => `api_hash bạn gõ có ${count} ký tự; cần đúng 32 ký tự (0-9 và a-f). Hãy chép lại, không thừa ký tự nào trước hoặc sau.`,
-  telegramCredentialsSaved: 'Đã lưu api_id và api_hash. Lần sau bạn không phải nhập lại.',
   telegramSaveFailed: ({ reason }) => `Không lưu được api_id / api_hash: ${reason}`,
   telegramLinked: ({ who }) => `Đã liên kết tài khoản Telegram: ${who}.`,
 
@@ -167,6 +166,7 @@ export const vi = {
   matrixErrLimited: ({ reason }) => `Máy chủ định danh Matrix đang tạm giới hạn việc tra cứu của tài khoản này (${reason}).`,
   spinConnecting: 'Đang kết nối tới Telegram...',
   spinWaitingScan: 'Đang chờ bạn quét mã...',
+  spinWaitingLeave: 'Đang chờ bạn quét mã (Esc hoặc b: dừng và quay lại)',
   keyHintNavigate: '↑↓ di chuyển',
   keyHintSelect: 'Enter chọn',
   keyHintBack: 'Esc hoặc b quay lại',
@@ -897,6 +897,18 @@ export const vi = {
   acctDoneThen: 'Giờ quay lại việc bạn đang làm.',
   acctFailTitle: ({ app, account }) => `Chưa đăng nhập được tài khoản "${account}" của ${app}`,
   acctFailNothing: 'Chưa có gì mới được lưu.',
+  acctLeaveHint: 'Muốn dừng đăng nhập và quay lại, bấm Esc hoặc b.',
+  acctLeaveHintPlain: 'Muốn dừng đăng nhập và quay lại, bấm Ctrl+C.',
+  tgCodesTaken: 'Đã nhận hai mã. Khi Telegram chấp nhận, chúng sẽ được lưu lại.',
+  tgChangeCodes: 'Đổi hai mã Telegram (api_id và api_hash)',
+  tgChangeCodesWhy: 'Dùng khi hai mã đang lưu bị nhập sai hoặc không còn dùng được. Mọi tài khoản Telegram dùng chung hai mã này. Mã cũ được giữ đến khi Telegram chấp nhận mã mới.',
+  tgCodesRefusedTitle: 'Telegram không chấp nhận api_id và api_hash này',
+  tgCodesRefusedWhy: 'Thường là do gõ nhầm hoặc chép thiếu. Hãy mở lại https://my.telegram.org/apps và chép lại cả hai mã.',
+  tgCodesNotKept: 'Hai mã vừa nhập không được lưu.',
+  tgCodesOldKept: 'Hai mã vừa nhập không được lưu. Hai mã lưu từ trước vẫn còn nguyên.',
+  tgCodesOldRefused: 'Đây là hai mã đang lưu. Chúng được giữ đến khi Telegram chấp nhận hai mã mới.',
+  tgCodesPending: 'Hai mã Telegram vừa nhập chưa được lưu. Chương trình chỉ nhớ chúng đến khi bạn thoát.',
+  tgCodesRetype: 'Nhập lại hai mã',
   acctFailRetry: 'Thử lại',
   // #endregion accounts
 

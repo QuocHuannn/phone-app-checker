@@ -27,7 +27,7 @@ export const ko = {
   commandError: ({ error }) => `오류: ${error}`,
   commandFailed: ({ code }) => `명령이 실패했습니다 (코드 ${code}). 메뉴에 그대로 있습니다.`,
   configUnreadable: ({ reason }) => `설정을 읽을 수 없습니다: ${reason}`,
-  configFixHint: ({ file }) => `${file} 파일을 열어 수정한 다음 phone-app-checker doctor를 실행해 자세한 내용을 확인하세요.`,
+  configFixHint: ({ file }) => `${file} 파일을 열어 수정한 다음 다시 시도하세요.`,
 
   checkNoAccounts: '로그인된 계정이 아직 없어서 확인할 수 없습니다.',
   checkStarting: ({ apps }) => `다음 앱으로 확인을 시작합니다: ${apps}. 오래 걸릴 수 있습니다. Ctrl+C를 한 번 누르면 중단하고 결과를 저장합니다.`,
@@ -72,7 +72,6 @@ export const ko = {
   telegramApiIdLooksLikeHash: 'api_hash(긴 코드)처럼 보입니다. api_id는 그 위에 표시된 짧은 숫자입니다.',
   telegramApiHashLooksLikeId: 'api_id(짧은 숫자)처럼 보입니다. api_hash는 그 아래에 표시된 긴 32자 코드입니다.',
   telegramApiHashLength: ({ count }) => `입력한 api_hash는 ${count}자입니다. 정확히 32자(0-9, a-f)여야 합니다. 앞뒤에 아무것도 없이 다시 복사하세요.`,
-  telegramCredentialsSaved: 'api_id와 api_hash를 저장했습니다. 다시 묻지 않습니다.',
   telegramSaveFailed: ({ reason }) => `api_id / api_hash를 저장하지 못했습니다: ${reason}`,
   telegramLinked: ({ who }) => `Telegram 계정 연결됨: ${who}.`,
 
@@ -163,6 +162,7 @@ export const ko = {
   matrixErrLimited: ({ reason }) => `Matrix ID 서버가 현재 이 계정의 조회를 제한하고 있습니다 (${reason}).`,
   spinConnecting: 'Telegram에 연결하는 중...',
   spinWaitingScan: '코드를 스캔할 때까지 기다리는 중...',
+  spinWaitingLeave: '코드를 스캔할 때까지 기다리는 중 (Esc 또는 b: 중지하고 돌아가기)',
   keyHintNavigate: '↑↓ 이동',
   keyHintSelect: 'Enter 선택',
   keyHintBack: 'Esc 또는 b 뒤로',
@@ -888,6 +888,18 @@ export const ko = {
   acctFailTitle: ({ app, account }) => `${app} 계정 "${account}"에 로그인하지 못했습니다`,
   acctFailNothing: '새로 저장된 것은 없습니다.',
   acctFailRetry: '다시 시도',
+  acctLeaveHint: '로그인을 중지하고 돌아가려면 Esc 또는 b를 누르세요.',
+  acctLeaveHintPlain: '로그인을 중지하고 돌아가려면 Ctrl+C를 누르세요.',
+  tgCodesTaken: '두 코드를 받았습니다. Telegram이 받아들이면 저장됩니다.',
+  tgChangeCodes: 'Telegram 코드 두 개 바꾸기 (api_id와 api_hash)',
+  tgChangeCodesWhy: '저장된 코드를 잘못 입력했거나 더 이상 쓸 수 없을 때 사용하세요. 모든 Telegram 계정이 이 코드를 함께 씁니다. Telegram이 새 코드를 받아들일 때까지 이전 코드는 그대로 있습니다.',
+  tgCodesRefusedTitle: 'Telegram이 이 api_id와 api_hash를 받아들이지 않습니다',
+  tgCodesRefusedWhy: '대개 잘못 입력했거나 일부만 복사한 경우입니다. https://my.telegram.org/apps 를 다시 열어 두 코드를 다시 복사하세요.',
+  tgCodesNotKept: '입력한 코드는 저장되지 않았습니다.',
+  tgCodesOldKept: '입력한 코드는 저장되지 않았습니다. 전에 저장한 코드는 그대로입니다.',
+  tgCodesOldRefused: '이 코드는 저장되어 있던 것입니다. Telegram이 새 코드를 받아들일 때까지 그대로 있습니다.',
+  tgCodesPending: '입력한 Telegram 코드 두 개는 아직 저장되지 않았습니다. 프로그램을 끝낼 때까지만 기억합니다.',
+  tgCodesRetype: '두 코드 다시 입력',
   // #endregion accounts
 
   // #region settings

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { phoneHash, threemaAdapter } from '../src/adapters/threema.ts';
+import { PromptCancelled } from '../src/prompt.ts';
 import { AccountBanned, RateLimited, type AdapterContext, type PhoneNumber } from '../src/types.ts';
 
 // Test doubles for the two hidden/visible prompts only; the adapter, its HTTP mapping and its file writes are real.
@@ -12,7 +13,8 @@ const prompts = vi.hoisted(() => ({
   asked: [] as string[],
 }));
 
-vi.mock('../src/prompt.ts', () => ({
+vi.mock('../src/prompt.ts', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   askVisible: async (question: string) => {
     prompts.asked.push(question);
     return prompts.visible.shift() ?? '';
@@ -344,6 +346,24 @@ describe('threema login()', () => {
     answer(GATEWAY_ID, '   ');
     await expect(threemaAdapter.login(ctx())).rejects.toThrow(/nothing was saved/);
     expect(requests).toEqual([]);
+    expect(existsSync(join(dir, 'credentials.json'))).toBe(false);
+  });
+});
+
+describe('leaving a threema login', () => {
+  it.each(['while Threema is asked', 'just as Threema says yes'])('%s saves nothing, also when it is stopped twice', async (when) => {
+    const stop = new AbortController();
+    let sent: AbortSignal | null | undefined;
+    vi.stubGlobal('fetch', async (_input: URL, init?: RequestInit) => {
+      sent = init?.signal;
+      stop.abort();
+      stop.abort();
+      return when.startsWith('just') ? reply(200, '42') : new Promise(() => {});
+    });
+    prompts.visible.push(GATEWAY_ID);
+    prompts.hidden.push(SECRET);
+    await expect(threemaAdapter.login({ ...ctx(), signal: stop.signal })).rejects.toBeInstanceOf(PromptCancelled);
+    expect(sent?.aborted).toBe(true);
     expect(existsSync(join(dir, 'credentials.json'))).toBe(false);
   });
 });

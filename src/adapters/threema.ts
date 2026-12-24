@@ -3,6 +3,7 @@ import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { translator, type Translator } from '../i18n/index.ts';
 import { askHidden, askVisible } from '../prompt.ts';
+import { untilStopped } from './login-stop.ts';
 import {
   AccountBanned,
   RateLimited,
@@ -103,12 +104,13 @@ function retryAfterMs(response: Response): number | undefined {
   return seconds > 0 ? seconds * 1000 : undefined;
 }
 
-async function gatewayGet(path: string, credentials: StoredCredentials, say: Translator): Promise<Response> {
+async function gatewayGet(path: string, credentials: StoredCredentials, say: Translator, stop?: AbortSignal): Promise<Response> {
   const url = new URL(path, BASE_URL);
   url.searchParams.set('from', credentials.gatewayId);
   url.searchParams.set('secret', credentials.secret);
   try {
-    return await fetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+    const limit = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+    return await fetch(url, { signal: stop === undefined ? limit : AbortSignal.any([limit, stop]) });
   } catch (err) {
     // Rebuilt without the cause chain: undici can attach the request URL to it.
     throw new Error(say('threemaErrNetwork', { reason: describe(err, credentials) }));
@@ -184,7 +186,7 @@ export const threemaAdapter: Adapter = {
     const credentials: StoredCredentials = { gatewayId, secret };
 
     // GET /credits proves the pair is accepted without looking anything up. Nothing is saved before it passes.
-    const response = await gatewayGet('/credits', credentials, say);
+    const response = await untilStopped(ctx.signal, gatewayGet('/credits', credentials, say, ctx.signal));
     if (response.status === 401) throw new Error(say('threemaErrRejected'));
     if (response.status !== 200) throw new Error(say('threemaErrHttp', { status: String(response.status) }));
     await saveCredentials(ctx, credentials);

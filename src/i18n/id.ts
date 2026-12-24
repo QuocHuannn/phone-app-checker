@@ -27,7 +27,7 @@ export const id = {
   commandError: ({ error }) => `Kesalahan: ${error}`,
   commandFailed: ({ code }) => `Perintah gagal (kode ${code}). Anda tetap di menu.`,
   configUnreadable: ({ reason }) => `Konfigurasi tidak dapat dibaca: ${reason}`,
-  configFixHint: ({ file }) => `Buka ${file} untuk memperbaikinya, lalu jalankan phone-app-checker doctor untuk memeriksa detailnya.`,
+  configFixHint: ({ file }) => `Buka ${file} dan perbaiki, lalu coba lagi.`,
 
   checkNoAccounts: 'Belum ada akun yang masuk, jadi belum bisa memeriksa.',
   checkStarting: ({ apps }) => `Memulai pemeriksaan dengan: ${apps}. Bisa memakan waktu lama; tekan Ctrl+C satu kali untuk berhenti dan menyimpan hasil.`,
@@ -73,7 +73,6 @@ export const id = {
   telegramApiIdLooksLikeHash: 'Itu tampak seperti api_hash (kode panjang). api_id adalah angka pendek yang ditampilkan di atasnya.',
   telegramApiHashLooksLikeId: 'Itu tampak seperti api_id (angka pendek). api_hash adalah kode panjang 32 karakter yang ditampilkan di bawahnya.',
   telegramApiHashLength: ({ count }) => `api_hash yang Anda ketik memiliki ${count} karakter; harus tepat 32 (0-9 dan a-f). Salin ulang, tanpa ada yang tertinggal di depan atau belakangnya.`,
-  telegramCredentialsSaved: 'api_id dan api_hash sudah disimpan. Anda tidak akan ditanya lagi.',
   telegramSaveFailed: ({ reason }) => `Tidak bisa menyimpan api_id / api_hash: ${reason}`,
   telegramLinked: ({ who }) => `Akun Telegram ditautkan: ${who}.`,
 
@@ -165,6 +164,7 @@ export const id = {
   matrixErrLimited: ({ reason }) => `Server identitas Matrix sedang membatasi pencarian pada akun ini (${reason}).`,
   spinConnecting: 'Menghubungkan ke Telegram...',
   spinWaitingScan: 'Menunggu Anda memindai kode...',
+  spinWaitingLeave: 'Menunggu Anda memindai kode (Esc atau b: berhenti dan kembali)',
   keyHintNavigate: '↑↓ pindah',
   keyHintSelect: 'Enter pilih',
   keyHintBack: 'Esc atau b kembali',
@@ -897,6 +897,18 @@ export const id = {
   acctFailTitle: ({ app, account }) => `Akun ${app} "${account}" belum masuk`,
   acctFailNothing: 'Tidak ada hal baru yang disimpan.',
   acctFailRetry: 'Coba lagi',
+  acctLeaveHint: 'Untuk menghentikan proses masuk dan kembali, tekan Esc atau b.',
+  acctLeaveHintPlain: 'Untuk menghentikan proses masuk dan kembali, tekan Ctrl+C.',
+  tgCodesTaken: 'Kedua kode sudah diterima. Kode disimpan begitu Telegram menerimanya.',
+  tgChangeCodes: 'Ganti dua kode Telegram (api_id dan api_hash)',
+  tgChangeCodesWhy: 'Untuk kode tersimpan yang salah ketik atau tidak berfungsi lagi. Semua akun Telegram Anda memakai kode yang sama. Kode lama tetap ada sampai Telegram menerima yang baru.',
+  tgCodesRefusedTitle: 'Telegram tidak menerima api_id dan api_hash ini',
+  tgCodesRefusedWhy: 'Biasanya karena salah ketik atau tidak tersalin lengkap. Buka lagi https://my.telegram.org/apps dan salin ulang kedua kode.',
+  tgCodesNotKept: 'Kode yang Anda ketik tidak disimpan.',
+  tgCodesOldKept: 'Kode yang Anda ketik tidak disimpan. Kode yang tersimpan sebelumnya tidak berubah.',
+  tgCodesOldRefused: 'Ini adalah kode yang tersimpan. Kode ini tetap ada sampai Telegram menerima yang baru.',
+  tgCodesPending: 'Dua kode Telegram yang Anda ketik belum disimpan. Program hanya mengingatnya sampai Anda keluar.',
+  tgCodesRetype: 'Ketik ulang kedua kode',
   // #endregion accounts
 
   // #region settings

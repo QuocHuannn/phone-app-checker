@@ -14,8 +14,10 @@ import makeWASocket, {
   type WASocket,
 } from 'baileys';
 import { translator, type Translator } from '../i18n/index.ts';
+import { PromptCancelled } from '../prompt.ts';
 import { QrScreen } from '../qr.ts';
 import { UserError } from '../user-error.ts';
+import { untilStopped } from './login-stop.ts';
 import {
   AccountBanned,
   FailedPartway,
@@ -274,7 +276,7 @@ const PASSKEY_EVENT = 'CB:notification,type:passkey_prologue_request';
  */
 async function connect(ctx: AdapterContext, timeoutMs: number, onQr?: QrHandler): Promise<Link> {
   const { state, saveCreds } = await useMultiFileAuthState(ctx.accountDir);
-  const version = await latestWaVersion();
+  const version = await untilStopped(ctx.signal, latestWaVersion());
 
   const sock = makeWASocket({
     auth: state,
@@ -289,7 +291,10 @@ async function connect(ctx: AdapterContext, timeoutMs: number, onQr?: QrHandler)
 
   let saveChain: Promise<void> = Promise.resolve();
   let saveError: unknown;
+  /** The person left before the connection was open: nothing is saved any more. */
+  let stopped = false;
   sock.ev.on('creds.update', () => {
+    if (stopped) return;
     saveChain = saveChain.then(saveCreds).catch((err: unknown) => {
       saveError = err;
     });
@@ -355,6 +360,11 @@ async function connect(ctx: AdapterContext, timeoutMs: number, onQr?: QrHandler)
     };
 
     const timer = setTimeout(() => fail(new LinkTimeout()), timeoutMs);
+    ctx.signal?.addEventListener('abort', () => {
+      if (settled) return;
+      stopped = true;
+      fail(new PromptCancelled());
+    }, { once: true });
 
     // Only a login passes `onQr`; a device that is already linked is not being asked to link.
     if (onQr && !isLinked(state.creds)) {
@@ -618,7 +628,7 @@ export const whatsappAdapter: Adapter = {
     let pairingRequested = false;
     let qrCount = 0;
     let shownRef: string | undefined;
-    const screen = new QrScreen({ lang: ctx.lang, write: ctx.log });
+    const screen = new QrScreen({ lang: ctx.lang, write: ctx.log, ...(ctx.signal === undefined ? {} : { waiting: say('spinWaitingLeave') }) });
 
     const onQr: QrHandler = async (qr, sock) => {
       if (pairingPhone === undefined) {
@@ -656,6 +666,10 @@ export const whatsappAdapter: Adapter = {
           screen.clear();
         }
       } catch (err) {
+        if (err instanceof PromptCancelled) {
+          if (!resumed) await clearAccountDir(ctx.accountDir);
+          throw err;
+        }
         if (resumed && errorCode(err) === DisconnectReason.loggedOut) {
           // The saved link was revoked or unlinked from the phone: those credentials can never work
           // again, so drop them and pair from scratch instead of failing on them forever.
@@ -677,7 +691,8 @@ export const whatsappAdapter: Adapter = {
         if (pairingPhone === undefined && !resumed && TRANSIENT_CODES.has(errorCode(err) ?? 0) && reconnects < MAX_QR_RECONNECTS && deadline - Date.now() > 10_000) {
           reconnects += 1;
           ctx.log(say('whatsappQrReconnecting', { attempt: reconnects, max: MAX_QR_RECONNECTS }));
-          await new Promise<void>((resolve) => setTimeout(resolve, reconnects * 1_000));
+          // Left meanwhile: the next `connect` says so.
+          await untilStopped(ctx.signal, new Promise<void>((resolve) => setTimeout(resolve, reconnects * 1_000))).catch(() => {});
           continue;
         }
         // The pairing code would run into the same passkey question, so it is no way out of that one.
@@ -691,7 +706,8 @@ export const whatsappAdapter: Adapter = {
         if (!isLinked(link.sock.authState.creds)) {
           throw new WhatsAppError(say('whatsappErrNotLinked', { account: ctx.account }), undefined);
         }
-        if (fresh) await settleWithin(Promise.race([link.synced, link.closed]), POST_LOGIN_SETTLE_MS);
+        // Linked and saved: leaving now only cuts this last wait short.
+        if (fresh) await settleWithin(untilStopped(ctx.signal, Promise.race([link.synced, link.closed])), POST_LOGIN_SETTLE_MS);
         await link.close();
         return;
       } catch (err) {

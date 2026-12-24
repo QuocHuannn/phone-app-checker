@@ -1,14 +1,18 @@
 import { readTelegramCredentials } from '../adapters/telegram-credentials.ts';
+import { LISTS_DEVICES } from '../accounts.ts';
 import { assertAccountName, type Config } from '../config.ts';
 import { parseTelegramApiHash, parseTelegramApiId } from '../config-write.ts';
+import { withLeaveKeys } from '../idle-keys.ts';
 import { translator, type Translator } from '../i18n/index.ts';
 import { TELEGRAM_APPS_URL } from '../open-url.ts';
 import { normalizePhone } from '../phone.ts';
 import { qrWindowNeed, type QrStream } from '../qr.ts';
 import { APP_NAMES } from '../result-workbook.ts';
+import { canSelect } from '../select.ts';
 import { APPS, type App, type LoginMethod } from '../types.ts';
 import { formatDuration, formatLocalTime, type Ui, type UiStream } from '../ui.ts';
-import { configOrReport, errorText, runCommand, shown, t, type MenuContext } from './context.ts';
+import { UNLINK_PATHS } from './accounts.ts';
+import { configOrReport, errorText, runCommand, shown, t, type CommandResult, type MenuContext } from './context.ts';
 import type { AccountView } from './data.ts';
 import { back, go, replace, type LoginParams, type Nav } from './nav.ts';
 import { askLine, askText, confirm, isInteractive } from './prompts.ts';
@@ -75,8 +79,8 @@ export interface WindowNeed {
   fits: boolean;
 }
 
-/** The two ways to log in to Telegram or WhatsApp; the first one is what Enter takes. */
-export function methodPanel({ app, title, need }: { app: 'telegram' | 'whatsapp'; title: string; need: WindowNeed }, ui: Ui, tr: Translator): Panel<LoginMethod> {
+/** The two ways to log in to Telegram or WhatsApp; the first one is what Enter takes. Telegram's two codes can be changed here. */
+export function methodPanel({ app, title, need }: { app: 'telegram' | 'whatsapp'; title: string; need: WindowNeed }, ui: Ui, tr: Translator): Panel<LoginMethod | 'codes'> {
   const isTelegram = app === 'telegram';
   const code: PanelAction<LoginMethod> = {
     value: 'code',
@@ -94,10 +98,11 @@ export function methodPanel({ app, title, need }: { app: 'telegram' | 'whatsapp'
   // WhatsApp's pairing code linked a real phone on the first try, while a QR link only completes when WhatsApp accepts the
   // re-drawn code after a scan (see the adapter). A QR code that this window cannot show is never what Enter takes.
   const order = isTelegram && need.fits ? [qr, code] : [code, qr];
+  const codes = { value: 'codes' as const, label: tr('tgChangeCodes'), detail: [tr('tgChangeCodesWhy')] };
   return {
     title,
     body: [tr(isTelegram ? 'telegramMethodIntro' : 'whatsappMethodIntro')],
-    actions: order.map((action, index) => ({ ...action, key: String(index + 1) })),
+    actions: [...order, ...(isTelegram ? [codes] : [])].map((action, index) => ({ ...action, key: String(index + 1) })),
   };
 }
 
@@ -120,10 +125,12 @@ export interface LoginDone {
   roomToday: number;
   /** The app is turned on in the settings. */
   enabled: boolean;
+  /** Something went wrong beside the login itself. */
+  warning?: string | undefined;
 }
 
 /** The end of a login: what the account can do now, and what comes next. */
-export function donePanel({ app, account, restEndsAt, roomToday, enabled }: LoginDone, ui: Ui, tr: Translator, now: number): Panel<'check' | 'add' | 'back'> {
+export function donePanel({ app, account, restEndsAt, roomToday, enabled, warning }: LoginDone, ui: Ui, tr: Translator, now: number): Panel<'check' | 'add' | 'back'> {
   const standing =
     restEndsAt === undefined
       ? tr('acctDoneRoom', { count: roomToday })
@@ -131,7 +138,13 @@ export function donePanel({ app, account, restEndsAt, roomToday, enabled }: Logi
   return {
     title: tr('acctDoneTitle', { app, account: shown(account) }),
     tone: 'ok',
-    body: [standing, ...(enabled ? [] : [{ text: `${ui.icons.warn} ${tr('acctDoneOff', { app: APP_NAMES[app] })}`, paint: ui.yellow }])],
+    body: [
+      standing,
+      ...[...(enabled ? [] : [tr('acctDoneOff', { app: APP_NAMES[app] })]), ...(warning === undefined ? [] : [warning])].map((text) => ({
+        text: `${ui.icons.warn} ${text}`,
+        paint: ui.yellow,
+      })),
+    ],
     actions: [
       { value: 'check', label: tr('acctDoneCheck'), key: '1' },
       { value: 'add', label: tr('acctAddMore'), key: '2' },
@@ -140,16 +153,53 @@ export function donePanel({ app, account, restEndsAt, roomToday, enabled }: Logi
   };
 }
 
+interface LoginEnded {
+  app: App;
+  account: string;
+  /** Telegram's two codes were typed and still wait for a login that works. */
+  hasPendingCodes: boolean;
+}
+
 /** A login that did not work: why, and that nothing changed. */
-export function failedPanel({ app, account, error }: { app: App; account: string; error: string | undefined }, tr: Translator): Panel<'retry' | 'back'> {
+export function failedPanel({ app, account, hasPendingCodes, error }: LoginEnded & { error: string | undefined }, tr: Translator): Panel<'retry' | 'back'> {
   return {
     title: tr('acctFailTitle', { app, account: shown(account) }),
     tone: 'error',
-    body: [...(error === undefined ? [] : [error]), tr('acctFailNothing')],
+    body: [...(error === undefined ? [] : [error]), tr('acctFailNothing'), ...(hasPendingCodes ? [tr('tgCodesPending')] : [])],
     actions: [
       { value: 'retry', label: tr('acctFailRetry'), key: '1' },
       { value: 'back', label: tr('acctBack'), key: '0' },
     ],
+  };
+}
+
+/** Telegram does not accept the two codes. `typed`: they were typed in this session; `hasSaved`: there are saved ones. */
+export function refusedPanel({ typed, hasSaved }: { typed: boolean; hasSaved: boolean }, tr: Translator): Panel<'retry' | 'back'> {
+  return {
+    title: tr('tgCodesRefusedTitle'),
+    tone: 'error',
+    body: [tr('tgCodesRefusedWhy'), tr(!typed ? 'tgCodesOldRefused' : hasSaved ? 'tgCodesOldKept' : 'tgCodesNotKept')],
+    actions: [
+      { value: 'retry', label: tr('tgCodesRetype'), key: '1' },
+      { value: 'back', label: tr('acctBack'), key: '0' },
+    ],
+  };
+}
+
+/** A login that was left when the app may have linked this computer already: only the person can look, on the phone. */
+export function leftPanel({ app, account, hasPendingCodes }: LoginEnded, tr: Translator): Panel<'back'> {
+  const path = UNLINK_PATHS[app];
+  return {
+    title: tr('acctFailTitle', { app, account: shown(account) }),
+    tone: 'warn',
+    body: [
+      tr('loginInterrupted'),
+      ...(hasPendingCodes ? [tr('tgCodesPending')] : []),
+      '',
+      tr('loginCheckDevices', { app: APP_NAMES[app] }),
+      ...(path === undefined ? [] : [`  ${tr(path)}`]),
+    ],
+    actions: [{ value: 'back', label: tr('acctBack'), key: '0' }],
   };
 }
 
@@ -189,8 +239,8 @@ function apiHashProblem(menu: MenuContext, answer: string): string {
 
 /**
  * The step of a Telegram login that is needed only once: where to get the api_id / api_hash, then both of them (the
- * api_hash hidden, a mask character per typed character) saved in the config file. True when the login may go ahead; an
- * empty answer goes back too.
+ * api_hash hidden, a mask character per typed character). They are saved once Telegram has accepted them. True when the
+ * login may go ahead; an empty answer goes back too.
  */
 async function telegramKeysAsked(menu: MenuContext): Promise<boolean> {
   for (const key of ['telegramIntro', 'telegramStep1', 'telegramStep2', 'telegramStep3'] as const) menu.say(t(menu, key));
@@ -210,14 +260,21 @@ async function telegramKeysAsked(menu: MenuContext): Promise<boolean> {
     apiHash = parseTelegramApiHash(answer);
     if (apiHash === undefined) menu.say(apiHashProblem(menu, answer));
   }
-  try {
-    menu.host.saveTelegramCredentials(apiId, apiHash);
-  } catch (error) {
-    menu.say(t(menu, 'telegramSaveFailed', { reason: errorText(menu, error) }));
-    return false;
-  }
-  menu.say(t(menu, 'telegramCredentialsSaved'));
+  menu.telegramCodes = { apiId, apiHash };
+  menu.say(t(menu, 'tgCodesTaken'));
   return true;
+}
+
+/** Telegram has accepted the codes that were typed: save them. What to say when that does not work. */
+function saveTelegramCodes(menu: MenuContext): string | undefined {
+  if (menu.telegramCodes === undefined) return undefined;
+  try {
+    menu.host.saveTelegramCredentials(menu.telegramCodes.apiId, menu.telegramCodes.apiHash);
+  } catch (error) {
+    return t(menu, 'telegramSaveFailed', { reason: errorText(menu, error) });
+  }
+  delete menu.telegramCodes;
+  return undefined;
 }
 
 /** WhatsApp's pairing code needs the number of the account being linked; `undefined` when the user goes back. */
@@ -289,17 +346,25 @@ async function roomForQr(menu: MenuContext, app: QrApp): Promise<LoginMethod | u
 async function chooseMethod(menu: MenuContext, app: 'telegram' | 'whatsapp', title: string): Promise<LoginMethod | undefined> {
   for (;;) {
     const picked = await showPanel(menu, methodPanel({ app, title, need: windowNeed(menu, app) }, menu.ui, translator(menu.lang)));
+    if (picked?.value === 'codes') {
+      // Going back from there leads here again, with the codes as they were.
+      await telegramKeysAsked(menu);
+      continue;
+    }
     if (picked?.value !== 'qr') return picked?.value;
     const method = await roomForQr(menu, app);
     if (method !== undefined) return method;
   }
 }
 
-/** Everything the user has to answer before the login of `app` runs: the account and the options of the command. `undefined`: they went back. */
-async function askLogin(menu: MenuContext, cfg: Config, app: App, params: LoginParams): Promise<{ account: string; options: string[] } | undefined> {
+/**
+ * Everything the user has to answer before the login of `app` runs: the account and the options of the command. `undefined`:
+ * they went back. `asksCodes`: Telegram did not accept the two codes there are.
+ */
+async function askLogin(menu: MenuContext, cfg: Config, app: App, params: LoginParams, asksCodes: boolean): Promise<{ account: string; options: string[] } | undefined> {
   const { say, ui } = menu;
   const accounts = menu.data.accountViews().filter((account) => account.app === app);
-  const needsKeys = app === 'telegram' && !telegramKeysSaved(menu, cfg);
+  const needsKeys = app === 'telegram' && (asksCodes || (menu.telegramCodes === undefined && !telegramKeysSaved(menu, cfg)));
   const steps = 1 + (params.account === undefined ? 1 : 0) + (needsKeys ? 1 : 0);
   let step = 0;
   const nextStep = (title: string): string => {
@@ -347,37 +412,76 @@ async function askLogin(menu: MenuContext, cfg: Config, app: App, params: LoginP
   return { account, options: [] };
 }
 
+/** Run the login. It can be left at any time, and the screen says how. `mayBeLinked`: the app may have linked this computer, whatever came of it. */
+async function runLogin(menu: MenuContext, app: App, account: string, options: string[]): Promise<CommandResult & { mayBeLinked: boolean }> {
+  const { io } = menu.host;
+  const stop = isInteractive(io) ? new AbortController() : undefined;
+  let isShown = false;
+  if (stop !== undefined) menu.say(`\n${menu.ui.dim(t(menu, canSelect(io, menu.ui) ? 'acctLeaveHint' : 'acctLeaveHintPlain'))}`);
+  const result = await withLeaveKeys(io.input, () => stop?.abort(), () =>
+    runCommand(menu, ['login', app, '--account', account, ...options, '--lang', menu.lang], undefined, {
+      ...(stop === undefined ? {} : { stop }),
+      ...(app === 'telegram' && menu.telegramCodes !== undefined ? { options: menu.telegramCodes } : {}),
+      onShown: () => {
+        isShown = true;
+      },
+    }),
+  );
+  // With a code or a password that was typed nothing is shown first: leaving while the app checks it can be too late as well.
+  const isTyped = app === 'matrix' || options.includes('code');
+  return { ...result, mayBeLinked: LISTS_DEVICES.includes(app) && (isShown || (isTyped && stop?.signal.aborted === true)) };
+}
+
 /**
  * Log an account in: the app, a name, and what that app asks for. Opened from the accounts, from the main menu, and from a
  * screen that needs an account first. Nothing is kept of a login that did not finish.
  */
 export async function loginScreen(menu: MenuContext, params: LoginParams): Promise<Nav> {
-  const cfg = configOrReport(menu);
-  if (cfg === undefined) return back;
   const tr = translator(menu.lang);
-  const app = params.app ?? (await showPanel(menu, appsPanel(menu.data.accountViews(), menu.ui, tr)))?.value;
-  if (app === undefined) return back;
   // Going back leads to the list of the apps when the app was chosen there, else to whoever opened the login.
   const leave = params.app === undefined ? replace(go('login', params)) : back;
+  let { app } = params;
+  let known = params;
+  let asksCodes = false;
+  for (;;) {
+    const cfg = configOrReport(menu);
+    if (cfg === undefined) return back;
+    app ??= (await showPanel(menu, appsPanel(menu.data.accountViews(), menu.ui, tr)))?.value;
+    if (app === undefined) return back;
+    const login = await askLogin(menu, cfg, app, known, asksCodes);
+    if (login === undefined) return leave;
+    const { account, options } = login;
+    const { code, error, errorKey, mayBeLinked } = await runLogin(menu, app, account, options);
+    if (code === 0) return finished(menu, cfg, app, account, params);
 
-  const login = await askLogin(menu, cfg, app, params);
-  if (login === undefined) return leave;
-  const { account, options } = login;
-  const { code, error } = await runCommand(menu, ['login', app, '--account', account, ...options, '--lang', menu.lang]);
-  if (code === 130) return leave;
-  if (code !== 0) {
-    const picked = await showPanel(menu, failedPanel({ app, account, error }, tr));
+    asksCodes = errorKey === 'telegramErrApiId';
+    const typed = menu.telegramCodes !== undefined;
+    const ended: LoginEnded = { app, account, hasPendingCodes: app === 'telegram' && typed };
+    if (code === 130) {
+      if (mayBeLinked) await showPanel(menu, leftPanel(ended, tr));
+      else if (ended.hasPendingCodes) menu.say(t(menu, 'tgCodesPending'));
+      return leave;
+    }
+    if (asksCodes) delete menu.telegramCodes;
+    const panel = asksCodes ? refusedPanel({ typed, hasSaved: telegramKeysSaved(menu, cfg) }, tr) : failedPanel({ ...ended, error }, tr);
+    if ((await showPanel(menu, panel))?.value !== 'retry') return back;
     // The account was named and its old login given up already: that is not asked again.
-    return picked?.value === 'retry' ? replace(go('login', { ...params, app, account, replaceSession: true })) : back;
+    known = { ...params, app, account, replaceSession: true };
   }
+}
 
+/** The login worked: what the account can do now, or on to what needed it. */
+async function finished(menu: MenuContext, cfg: Config, app: App, account: string, params: LoginParams): Promise<Nav> {
+  const tr = translator(menu.lang);
+  const warning = app === 'telegram' ? saveTelegramCodes(menu) : undefined;
   if (params.then !== undefined) {
     menu.say(`${t(menu, 'loginDone', { app, account: shown(account) })} ${t(menu, 'acctDoneThen')}`);
+    if (warning !== undefined) menu.say(menu.ui.yellow(`${menu.ui.icons.warn} ${warning}`));
     return replace(params.then);
   }
   const view = menu.data.accountViews().find((candidate) => candidate.app === app && candidate.name === account);
   const { dailyCap, enabled } = cfg.apps[app];
-  const done: LoginDone = { app, account, restEndsAt: view?.restEndsAt, roomToday: view?.roomToday ?? dailyCap, enabled };
+  const done: LoginDone = { app, account, restEndsAt: view?.restEndsAt, roomToday: view?.roomToday ?? dailyCap, enabled, warning };
   const next = await showPanel(menu, donePanel(done, menu.ui, tr, menu.now()));
   if (next?.value === 'check') return replace(go('check'));
   if (next?.value === 'add') return replace(go('login', {}));

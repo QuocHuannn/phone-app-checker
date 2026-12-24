@@ -24,7 +24,8 @@
     "cli",
     "typescript",
     "nodejs",
-    "macos"
+    "macos",
+    "windows"
   ],
   "type": "module",
   "bin": {
@@ -39,6 +40,8 @@
     "smoke": "node --disable-warning=ExperimentalWarning tests/smoke/cli-smoke.ts",
     "release:build": "bash scripts/build-release.sh",
     "release:verify": "bash scripts/verify-release.sh",
+    "release:build:windows": "node scripts/build-release-windows.mjs",
+    "release:verify:windows": "node --disable-warning=ExperimentalWarning scripts/verify-release-windows.mjs",
     "licenses": "node scripts/generate-third-party-licenses.mjs",
     "licenses:check": "node scripts/generate-third-party-licenses.mjs --check",
     "bench": "node --disable-warning=ExperimentalWarning bench/run.ts",

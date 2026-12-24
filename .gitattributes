@@ -3,6 +3,7 @@
 *.sh text eol=lf
 # cmd.exe can misread a script with Unix line endings.
 *.cmd text eol=crlf
+release/windows/*.txt text eol=crlf
 release/phone-app-checker text eol=lf
 *.awk text eol=lf
 

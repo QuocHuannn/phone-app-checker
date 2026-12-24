@@ -11,5 +11,5 @@
     "rootDir": ".",
     "outDir": "build/js"
   },
-  "include": ["src/**/*.ts", "bin/**/*.js"]
+  "include": ["src/**/*.ts", "bin/**/*.js", "release/windows/*"]
 }

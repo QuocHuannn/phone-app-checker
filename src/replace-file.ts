@@ -34,7 +34,8 @@ export function isOpenInSpreadsheet(path: string): boolean {
   return existsSync(join(folder, `~$${name}`)) || existsSync(join(folder, `.~lock.${name}#`)) || (IS_WINDOWS && isLocked(path));
 }
 
-function renameWithRetry(from: string, to: string): void {
+/** Rename, although a virus scanner or a sync client may hold the file, or something in the folder, for a moment (Windows). */
+export function renameWithRetry(from: string, to: string): void {
   for (const delay of [...RETRY_DELAYS_MS, undefined]) {
     try {
       renameSync(from, to);

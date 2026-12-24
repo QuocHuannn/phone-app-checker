@@ -19,5 +19,5 @@
       "zca-js": ["./node_modules/zca-js/dist/index.d.ts"]
     }
   },
-  "include": ["src/**/*.ts", "tests/**/*.ts"]
+  "include": ["src/**/*.ts", "release/windows/*.ts", "tests/**/*.ts"]
 }

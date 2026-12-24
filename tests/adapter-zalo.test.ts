@@ -8,6 +8,7 @@ import { qrMatrix } from '../src/qr.ts';
 import { qrPng } from './helpers/png.ts';
 import type * as ZcaJs from 'zca-js';
 import { zaloAdapter } from '../src/adapters/zalo.ts';
+import { PromptCancelled } from '../src/prompt.ts';
 import { AccountBanned, RateLimited, type AdapterContext, type PhoneNumber } from '../src/types.ts';
 
 // Test double for the zca-js client only; ZaloApiError and the QR event enum are real.
@@ -399,5 +400,51 @@ describe('zalo login()', () => {
       expect(logs.join('\n')).not.toContain('The QR picture was opened'); // stdout is not a terminal here
       expect(existsSync(join(dir, 'login-qr.png'))).toBe(false);
     });
+  });
+});
+
+describe('leaving a zalo login', () => {
+  const gotInfo = { type: LoginQRCallbackEventType.GotLoginInfo, data: { cookie: CREDENTIALS.cookie, imei: CREDENTIALS.imei, userAgent: CREDENTIALS.userAgent } };
+
+  it('while the code waits to be scanned ends the login of the library, and a scan after that is not saved', async () => {
+    const stop = new AbortController();
+    const abort = vi.fn();
+    const scan = Promise.withResolvers<void>();
+    let late: Promise<void> | undefined;
+    const image = qrPng(qrMatrix('https://zalo.me/qr/abc'), { scale: 5, margin: 4, colorType: 2, depth: 8 }).toString('base64');
+    fake.loginQR = async (_options, callback) => {
+      callback({ type: LoginQRCallbackEventType.QRCodeGenerated, data: { image }, actions: { abort, retry() {}, saveToFile: async () => {} } });
+      late = scan.promise.then(() => callback(gotInfo));
+      await late;
+      return {};
+    };
+    const left = expect(zaloAdapter.login({ ...ctx(), signal: stop.signal })).rejects.toBeInstanceOf(PromptCancelled);
+    await vi.waitFor(() => expect(logs.length).toBeGreaterThan(1));
+    stop.abort();
+    stop.abort();
+    await left;
+    expect(abort).toHaveBeenCalledOnce();
+    scan.resolve();
+    await late;
+    expect(existsSync(join(dir, 'credentials.json'))).toBe(false);
+
+    // Whatever the library still wants to ask for does not go out either.
+    const sent = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      init?.signal?.throwIfAborted();
+      return new Response();
+    });
+    await expect(fake.options?.polyfill?.('https://id.zalo.me/account/authen/qr/waiting-scan')).rejects.toThrow();
+    sent.mockRestore();
+  });
+
+  it('just as the login comes through saves nothing', async () => {
+    const stop = new AbortController();
+    fake.loginQR = async (_options, callback) => {
+      callback(gotInfo);
+      stop.abort();
+      return {};
+    };
+    await expect(zaloAdapter.login({ ...ctx(), signal: stop.signal })).rejects.toBeInstanceOf(PromptCancelled);
+    expect(existsSync(join(dir, 'credentials.json'))).toBe(false);
   });
 });

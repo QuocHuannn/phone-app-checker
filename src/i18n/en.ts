@@ -40,7 +40,7 @@ export const en = {
   commandError: ({ error }: { error: string }) => `Error: ${error}`,
   commandFailed: ({ code }: { code: number }) => `The command did not succeed (code ${code}). You are still in the menu.`,
   configUnreadable: ({ reason }: { reason: string }) => `Cannot read the configuration: ${reason}`,
-  configFixHint: ({ file }: { file: string }) => `Open ${file} to fix it, then run phone-app-checker doctor to check the details.`,
+  configFixHint: ({ file }: { file: string }) => `Open ${file} and correct it, then try again.`,
 
   // 1 - check a CSV.
   checkNoAccounts: 'No account is logged in yet, so nothing can be checked.',
@@ -93,7 +93,6 @@ export const en = {
   telegramApiHashLooksLikeId: 'That looks like the api_id (the short number). The api_hash is the long 32-character code shown below it.',
   telegramApiHashLength: ({ count }: { count: number }) =>
     `The api_hash you typed has ${count} characters; it needs exactly 32 (0-9 and a-f). Copy it again, with nothing before or after it.`,
-  telegramCredentialsSaved: 'Your api_id and api_hash are saved. You will not be asked for them again.',
   telegramSaveFailed: ({ reason }: { reason: string }) => `Could not save the api_id / api_hash: ${reason}`,
   telegramLinked: ({ who }: { who: string }) => `Telegram account linked: ${who}.`,
 
@@ -208,6 +207,7 @@ export const en = {
   matrixErrLimited: ({ reason }: { reason: string }) => `The Matrix identity server is limiting lookups on this account for now (${reason}).`,
   spinConnecting: 'Connecting to Telegram...',
   spinWaitingScan: 'Waiting for you to scan the code...',
+  spinWaitingLeave: 'Waiting for you to scan the code (Esc or b: stop and go back)',
 
   // Rich terminal screens: hints, empty states, final box.
   keyHintNavigate: '↑↓ move',
@@ -985,6 +985,18 @@ export const en = {
   acctDoneThen: 'Now back to what you were doing.',
   acctFailTitle: ({ app, account }: { app: string; account: string }) => `The ${app} account "${account}" is not logged in`,
   acctFailNothing: 'Nothing new was saved.',
+  acctLeaveHint: 'To stop this login and go back, press Esc or b.',
+  acctLeaveHintPlain: 'To stop this login and go back, press Ctrl+C.',
+  tgCodesTaken: 'Got both codes. They are saved as soon as Telegram accepts them.',
+  tgChangeCodes: 'Change the two Telegram codes (api_id and api_hash)',
+  tgChangeCodesWhy: 'For when the saved codes were typed wrong or no longer work. All your Telegram accounts share them. The old codes stay until Telegram accepts the new ones.',
+  tgCodesRefusedTitle: 'Telegram does not accept this api_id and api_hash',
+  tgCodesRefusedWhy: 'Most often one of them was mistyped or not copied whole. Open https://my.telegram.org/apps again and copy both codes once more.',
+  tgCodesNotKept: 'The codes you typed were not saved.',
+  tgCodesOldKept: 'The codes you typed were not saved. The ones saved before are unchanged.',
+  tgCodesOldRefused: 'These are the saved codes. They stay until Telegram accepts new ones.',
+  tgCodesPending: 'The two Telegram codes you typed are not saved yet. They are only remembered until you quit the program.',
+  tgCodesRetype: 'Type the two codes again',
   acctFailRetry: 'Try again',
   // #endregion accounts
 

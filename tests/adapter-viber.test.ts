@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as AdbModule from '../src/android/adb.ts';
 import { viberAdapter } from '../src/adapters/viber.ts';
 import { AdbError, shQuote } from '../src/android/adb.ts';
+import { PromptCancelled } from '../src/prompt.ts';
 import { AccountBanned, RateLimited, type AdapterContext, type PhoneNumber } from '../src/types.ts';
 
 interface RawContact {
@@ -30,6 +31,8 @@ const device = vi.hoisted(() => ({
   onSync: undefined as undefined | ((numbers: string[], users: Set<string>) => void),
   connectError: undefined as unknown,
   pingError: undefined as unknown,
+  /** The first question to the phone is answered once this is resolved. */
+  answers: undefined as undefined | Promise<void>,
   /** content delete does nothing (contacts provider refuses). */
   stuckDelete: false,
   /** Phone data rows are accepted by the provider but not stored. */
@@ -65,6 +68,7 @@ vi.mock('../src/android/adb.ts', async (importOriginal) => {
       return new FakeAdb();
     }
     async packageInfo() {
+      await device.answers;
       return { installed: true, versionName: '25.1.0' };
     }
     async ensureRoot() {
@@ -199,6 +203,7 @@ beforeEach(() => {
   device.syncs = true;
   device.connectError = undefined;
   device.pingError = undefined;
+  device.answers = undefined;
   device.stuckDelete = false;
   device.dropPhoneRows = false;
   device.launched = 0;
@@ -492,5 +497,20 @@ describe('viber snapshot consistency', () => {
     const error = await viberAdapter.open(ctx()).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(RateLimited);
     expect((error as RateLimited).retryAfterMs).toBe(2424);
+  });
+});
+
+describe('leaving a viber login', () => {
+  it('while the phone is asked saves nothing, whatever the phone answers afterwards', async () => {
+    const stop = new AbortController();
+    const phone = Promise.withResolvers<void>();
+    device.answers = phone.promise;
+    const left = expect(viberAdapter.login({ ...ctx(), signal: stop.signal })).rejects.toBeInstanceOf(PromptCancelled);
+    stop.abort();
+    stop.abort();
+    await left;
+    phone.resolve();
+    await vi.waitFor(() => expect(device.fileSetCalls.length).toBeGreaterThan(0));
+    await vi.waitFor(() => expect(readdirSync(dir)).toEqual(['host-viber.db']));
   });
 });

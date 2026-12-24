@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CONNECTION_CONFIG, DisconnectReason, type BinaryNode } from 'baileys';
 import type * as Baileys from 'baileys';
 import { whatsappAdapter } from '../src/adapters/whatsapp.ts';
+import { PromptCancelled } from '../src/prompt.ts';
 import { QrScreen } from '../src/qr.ts';
 import { AccountBanned, RateLimited, type AdapterContext, type PhoneNumber } from '../src/types.ts';
 
@@ -869,5 +870,67 @@ describe('whatsapp credential file modes', () => {
     const session = await whatsappAdapter.open(ctx());
     await session.close();
     expect(statSync(file).mode & 0o777).toBe(0o600);
+  });
+});
+
+describe('leaving a whatsapp login', () => {
+  const start = (stop: AbortController, more: Partial<AdapterContext> = {}): Promise<unknown> =>
+    whatsappAdapter.login({ ...ctx(), signal: stop.signal, loginChoice: { method: 'qr' }, ...more }).then(() => 'logged in', (error: unknown) => error);
+
+  it.each([
+    ['QR code', { method: 'qr' }],
+    ['pairing code', { method: 'code', phone: '+84901234567' }],
+  ] as const)('while the %s waits closes the connection and leaves nothing behind', async (_name, loginChoice) => {
+    const stop = new AbortController();
+    fake.creds = {};
+    fake.script = (sock) => {
+      writeFileSync(join(dir, 'creds.json'), '{"half":true}');
+      sock.emit('connection.update', { qr: 'qr-data' });
+      setTimeout(() => {
+        stop.abort();
+        stop.abort();
+      }, 0);
+    };
+    expect(await start(stop, { loginChoice })).toBeInstanceOf(PromptCancelled);
+    expect(fake.sockets).toHaveLength(1);
+    expect(lastSocket().ended).toBe(true);
+    // The phone finishes linking a moment too late.
+    lastSocket().emit('creds.update', { account: { id: 'late' } });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(fake.saved).toBe(0);
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it('between two connections does not open another one', async () => {
+    const stop = new AbortController();
+    fake.creds = {};
+    fake.script = (sock) => {
+      sock.emit('connection.update', disconnect(DisconnectReason.connectionClosed));
+      setTimeout(() => stop.abort(), 20);
+    };
+    expect(await start(stop)).toBeInstanceOf(PromptCancelled);
+    expect(fake.sockets).toHaveLength(1);
+  });
+
+  it('keeps a saved login that was only being checked', async () => {
+    const stop = new AbortController();
+    writeFileSync(join(dir, 'creds.json'), 'saved');
+    fake.script = () => stop.abort();
+    expect(await start(stop)).toBeInstanceOf(PromptCancelled);
+    expect(readdirSync(dir)).toEqual(['creds.json']);
+  });
+
+  it('just after the connection opened, the login is complete', async () => {
+    const stop = new AbortController();
+    fake.creds = {};
+    fake.script = (sock) => {
+      fake.creds.account = { id: 'linked' };
+      sock.emit('creds.update', {});
+      sock.emit('connection.update', { isNewLogin: true, connection: 'open' });
+      stop.abort();
+      sock.emit('creds.update', {});
+    };
+    expect(await start(stop)).toBe('logged in');
+    expect(fake.saved).toBe(2);
   });
 });

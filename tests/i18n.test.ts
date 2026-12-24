@@ -86,7 +86,6 @@ describe('catalogs', () => {
 
     it('keeps the technical tokens that users must still recognise', () => {
       const tokens: Record<string, string[]> = {
-        configFixHint: ['doctor'],
         // The keys of the main menu, which the texts send people to.
         homeBlocked: ['3'],
         homeLoggedOut: ['3'],
@@ -117,7 +116,12 @@ describe('catalogs', () => {
         telegramApiHashPrompt: ['api_hash', '0-9', 'a-f', '32', 'Esc'],
         telegramApiHashInvalid: ['api_hash', '32', '0-9', 'a-f', 'my.telegram.org/apps'],
         telegramSaveFailed: ['api_id / api_hash'],
-        telegramCredentialsSaved: ['api_id', 'api_hash'],
+        tgChangeCodes: ['api_id', 'api_hash'],
+        tgCodesRefusedTitle: ['api_id', 'api_hash'],
+        tgCodesRefusedWhy: ['https://my.telegram.org/apps'],
+        acctLeaveHint: ['Esc', 'b'],
+        acctLeaveHintPlain: ['Ctrl+C'],
+        spinWaitingLeave: ['Esc', 'b'],
         hintTelegramQr: ['Telegram'],
         whatsappMethodCode: ['8'],
         whatsappPhonePrompt: ['+84901234567'],

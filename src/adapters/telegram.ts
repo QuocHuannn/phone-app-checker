@@ -14,6 +14,8 @@ import {
   type Session,
 } from '../types.ts';
 import { askHidden, askVisible } from '../prompt.ts';
+import { UserError } from '../user-error.ts';
+import { assertNotStopped, untilStopped } from './login-stop.ts';
 import { translator, type Translator } from '../i18n/index.ts';
 import { QrScreen } from '../qr.ts';
 import { createUi, formatDuration, Spinner } from '../ui.ts';
@@ -215,7 +217,8 @@ export function friendlyLoginError(err: unknown, say: Translator): unknown {
       return fail(say('telegramErrPasswordInvalid'));
     case 'API_ID_INVALID':
     case 'API_ID_PUBLISHED_FLOOD':
-      return fail(say('telegramErrApiId'));
+      // By its key the menu knows that it has to ask for the two codes again.
+      return new UserError('telegramErrApiId', [], { message: say('telegramErrApiId'), cause: err });
     case 'PHONE_NUMBER_BANNED':
     case 'USER_DEACTIVATED':
     case 'USER_DEACTIVATED_BAN':
@@ -352,6 +355,7 @@ async function loginWithQr(
   try {
     return await client.start({
       qrCodeHandler: (url) => {
+        if (ctx.signal?.aborted === true) return;
         onAnswer();
         count += 1;
         if (count === 1) ctx.log(`${say('telegramQrTitle')}\n  ${say('telegramQrSteps')}`);
@@ -375,7 +379,7 @@ export const telegramAdapter: Adapter = {
   async login(ctx) {
     const say = translator(ctx.lang);
     const client = createClient(ctx);
-    const screen = new QrScreen({ lang: ctx.lang, write: ctx.log, waiting: say('spinWaitingScan') });
+    const screen = new QrScreen({ lang: ctx.lang, write: ctx.log, waiting: say(ctx.signal === undefined ? 'spinWaitingScan' : 'spinWaitingLeave') });
     // "Connecting..." until Telegram answers with the first QR code or asks for something; never written to a pipe or a log.
     const connecting = new Spinner(process.stderr, createUi(process.stderr, process.env), say('spinConnecting')).start();
     const guard = new SilenceGuard();
@@ -385,6 +389,8 @@ export const telegramAdapter: Adapter = {
       guard.pause();
     };
     const ask = async (prompt: () => Promise<string>): Promise<string> => {
+      // No question once the person has left.
+      assertNotStopped(ctx.signal);
       onAnswer();
       const answer = await prompt();
       guard.expectAnswer();
@@ -404,15 +410,15 @@ export const telegramAdapter: Adapter = {
       let user: User | undefined;
       try {
         if (ctx.loginChoice?.method === 'qr') {
-          user = await guard.watch(() => loginWithQr(client, ctx, screen, password, invalidCodeCallback, onAnswer));
+          user = await guard.watch(() => untilStopped(ctx.signal, loginWithQr(client, ctx, screen, password, invalidCodeCallback, onAnswer)));
         } else {
           user = await guard.watch(() =>
-            client.start({
+            untilStopped(ctx.signal, client.start({
               phone: () => ask(() => askVisible(say('telegramPhonePrompt'))),
               code: () => ask(() => askHidden(say('telegramCodePrompt'))),
               password,
               invalidCodeCallback,
-            }),
+            })),
           );
         }
       } catch (error) {

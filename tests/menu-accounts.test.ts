@@ -5,13 +5,14 @@ import { setImmediate as tick } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.ts';
 import { saveTelegramCredentials } from '../src/config-write.ts';
-import { LANGS, translate, translator, type Lang } from '../src/i18n/index.ts';
+import { CATALOGS, LANGS, translate, translator, type Lang } from '../src/i18n/index.ts';
 import { accountsPanel, accountsScreen, explainReason, removalPanel, removedPanel, restPanel } from '../src/menu/accounts.ts';
-import type { CommandResult, MenuContext, MenuHost } from '../src/menu/context.ts';
+import type { CommandResult, LoginRun, MenuContext, MenuHost } from '../src/menu/context.ts';
 import { hostData, type AccountView } from '../src/menu/data.ts';
-import { appsPanel, donePanel, failedPanel, freeName, loginScreen, methodPanel, qrRoomPanel } from '../src/menu/login.ts';
+import { appsPanel, donePanel, failedPanel, freeName, leftPanel, loginScreen, methodPanel, qrRoomPanel, refusedPanel } from '../src/menu/login.ts';
 import { go, type Nav, type Target } from '../src/menu/nav.ts';
 import { panelLines, type Panel, type PanelView } from '../src/menu/widgets.ts';
+import { withoutCommands } from '../src/menu/wording.ts';
 import { TELEGRAM_APPS_URL } from '../src/open-url.ts';
 import { PromptCancelled, type PromptIo } from '../src/prompt.ts';
 import { localDay, Store, type AccountState } from '../src/store.ts';
@@ -70,9 +71,34 @@ describe('explainReason', () => {
     expect(explainReason('matrix', of('matrixErrTerms', name))).toEqual({ trouble: 'newTerms' });
   });
 
-  it('passes on what nobody knows', () => {
+  it('passes on what nobody knows, without a command to type', () => {
+    expect(explainReason('zalo', 'Zalo said no. Log in again: login zalo --account shop')).toEqual({ trouble: 'unknown', said: 'Zalo said no. Log in again.' });
     expect(explainReason('telegram', 'USER_DEACTIVATED_BAN')).toEqual({ trouble: 'unknown', said: 'USER_DEACTIVATED_BAN' });
     expect(explainReason('viber', 'Viber database is gone')).toEqual({ trouble: 'signedOut', said: 'Viber database is gone' });
+  });
+});
+
+describe('a message without the commands in it', () => {
+  it('has none left in anything an app can answer to a login, in any language', () => {
+    const args = new Proxy({}, { get: () => 'x1' });
+    for (const lang of LANGS) {
+      const messages = Object.entries(CATALOGS[lang]).filter(([key]) => /^(telegram|whatsapp|zalo|line|viber|threema|matrix)/.test(key) && key !== 'whatsappErrPhoneMissing');
+      expect(messages.length).toBeGreaterThan(100);
+      for (const [key, message] of messages) {
+        const whole = typeof message === 'string' ? message : (message as (values: object) => string)(args);
+        const said = withoutCommands(whole);
+        expect(said, `${lang} ${key}`).not.toMatch(/--[a-z]|: login |phone-app-checker (login|doctor)/);
+        // What stays is still a sentence, and a message without a command is untouched.
+        expect(said, `${lang} ${key}`).not.toMatch(/\(\s*\)| \.$|\.\.$| {2}\S*$/);
+        if (!/--[a-z]/.test(whole)) expect(said).toBe(whole);
+      }
+    }
+  });
+
+  it('reads naturally', () => {
+    expect(withoutCommands(translate('vi', 'whatsappQrFailedHint'))).toBe('Mã QR không được? Hãy đăng nhập lại và chọn liên kết bằng số điện thoại.');
+    expect(withoutCommands(translate('vi', 'telegramErrSession', { account: 'tg1', code: 'X' }))).toBe('Telegram đã kết thúc phiên đăng nhập này (X). Hãy đăng nhập lại.');
+    expect(withoutCommands(translate('zh', 'telegramErrSession', { account: 'tg1', code: 'X' }))).toBe('Telegram 已结束此次登录 (X)。请重新登录。');
   });
 });
 
@@ -144,7 +170,11 @@ describe('every panel of the accounts and the login', () => {
     methodPanel({ app: 'whatsapp', title: 'T', need }, ui, tr),
     qrRoomPanel({ need, columns: 60, rows: 18, typed: tr('whatsappMethodCode') }, tr),
     donePanel({ app: 'threema', account: 'threema1', restEndsAt: NOW + HOUR, roomToday: 9, enabled: false }, ui, tr, NOW),
-    failedPanel({ app: 'zalo', account: 'zalo1', error: tr('zaloErrLogin', { reason: 'E1' }) }, tr),
+    donePanel({ app: 'telegram', account: 'tg1', restEndsAt: undefined, roomToday: 9, enabled: true, warning: tr('telegramSaveFailed', { reason: 'E1' }) }, ui, tr, NOW),
+    failedPanel({ app: 'telegram', account: 'tg1', hasPendingCodes: true, error: tr('zaloErrLogin', { reason: 'E1' }) }, tr),
+    refusedPanel({ typed: true, hasSaved: true }, tr),
+    refusedPanel({ typed: false, hasSaved: true }, tr),
+    ...(['telegram', 'whatsapp', 'zalo', 'line', 'matrix'] as const).map((app) => leftPanel({ app, account: `${app}1`, hasPendingCodes: app === 'telegram' }, tr)),
   ];
 
   it.each([[80, 24], [60, 18]])('fits %d x %d in every language', (columns, rows) => {
@@ -188,8 +218,8 @@ describe('the panels one by one', () => {
   it('puts first the way that works in this window', () => {
     const labels = (app: 'telegram' | 'whatsapp', fits: boolean): string[] =>
       (methodPanel({ app, title: 'T', need: { columns: 56, rows: 33, fits } }, PLAIN_UI, viTr).actions ?? []).map(({ value }) => value);
-    expect(labels('telegram', true)).toEqual(['qr', 'code']);
-    expect(labels('telegram', false)).toEqual(['code', 'qr']);
+    expect(labels('telegram', true)).toEqual(['qr', 'code', 'codes']);
+    expect(labels('telegram', false)).toEqual(['code', 'qr', 'codes']);
     expect(labels('whatsapp', true)).toEqual(['code', 'qr']);
   });
 
@@ -213,6 +243,8 @@ interface Setup {
   lang?: Lang;
   env?: NodeJS.ProcessEnv;
   results?: CommandResult[];
+  /** Stands in for the login itself; without a result of its own the next of `results` counts. */
+  login?: (login: LoginRun) => Promise<CommandResult | void>;
   host?: Partial<MenuHost>;
   telegram?: Record<string, unknown>;
   apps?: Record<string, unknown>;
@@ -233,6 +265,7 @@ function screensOn(io: PromptIo, setup: Setup = {}) {
   const configFile = join(dir, 'config.json');
   writeFileSync(configFile, JSON.stringify({ configVersion: 3, dataDir: join(dir, 'data'), apps: { telegram: { options: setup.telegram ?? {} }, ...setup.apps } }), { mode: 0o600 });
   const runs: string[][] = [];
+  const given: LoginRun[] = [];
   const results = [...(setup.results ?? [])];
   const host: MenuHost = {
     io,
@@ -253,9 +286,10 @@ function screensOn(io: PromptIo, setup: Setup = {}) {
         store.close();
       }
     },
-    run: async (args) => {
+    run: async (args, _lang, _piped, login) => {
       runs.push(args);
-      const result = results.shift() ?? { code: 0 };
+      if (login !== undefined) given.push(login);
+      const result = (login === undefined ? undefined : await setup.login?.(login)) ?? results.shift() ?? { code: 0 };
       if (args[0] === 'login' && result.code === 0) mkdirSync(sessionDir(args[1] as App, args[3] as string), { recursive: true });
       return result;
     },
@@ -286,7 +320,7 @@ function screensOn(io: PromptIo, setup: Setup = {}) {
       if (nav.to !== 'back') path.push(nav);
     }
   };
-  return { visit, runs, options, configFile };
+  return { visit, runs, given, options, configFile };
 }
 
 /** Answer the screens line by line, without a terminal. */
@@ -460,7 +494,7 @@ describe('the login wizard', () => {
       for (const [n, title] of [[1, msg('loginStepAccount', { app: 'Telegram' })], [2, msg('tgStepKeys')], [3, msg('loginStepLink', { app: 'Telegram' })]] as const) {
         expect(screen).toContain(`${msg('stepLabel', { n, m: 3 })} - ${title}`);
       }
-      for (const key of ['telegramIntro', 'telegramStep1', 'telegramStep2', 'telegramStep3', 'telegramSecretNote', 'telegramApiIdInvalid', 'telegramApiHashInvalid', 'telegramCredentialsSaved'] as const) {
+      for (const key of ['telegramIntro', 'telegramStep1', 'telegramStep2', 'telegramStep3', 'telegramSecretNote', 'telegramApiIdInvalid', 'telegramApiHashInvalid', 'tgCodesTaken'] as const) {
         expect(screen).toContain(msg(key));
       }
       expect(options()).toEqual(KEYS);
@@ -478,14 +512,55 @@ describe('the login wizard', () => {
       expect(options()).toEqual({});
     });
 
-    it('says why the codes could not be saved, without the secret, and does not log in', async () => {
+    it('says why accepted codes could not be saved, without the secret, and remembers them for the next login', async () => {
       const saveCodes = (): void => {
         throw new Error('the config file is not valid JSON; fix it first');
       };
-      const { screen, runs } = await walk(go('login', {}), ['1', '', '1234567', HASH, 'b'], { host: { saveTelegramCredentials: saveCodes } });
-      expect(screen).toContain('Could not save the api_id / api_hash: the config file is not valid JSON');
+      const { screen, given } = await walk(go('login', {}), ['1', '', '1234567', HASH, '1', '2', '1', '', '1', '0'], { host: { saveTelegramCredentials: saveCodes } });
+      expect(screen).toContain('is logged in It is ready and can look up 200 numbers today. [!] Could not save the api_id / api_hash: the config file is not valid JSON');
       expect(screen).not.toContain(HASH);
-      expect(runs).toEqual([]);
+      expect(given.map(({ options }) => options)).toEqual([KEYS, KEYS]);
+    });
+
+    const REFUSED: CommandResult = { code: 1, error: 'API_ID_INVALID', errorKey: 'telegramErrApiId' };
+    const NEW_HASH = 'fedcba9876543210fedcba9876543210';
+
+    it('codes that Telegram refuses are never saved, and are asked again before the next try', async () => {
+      const saved: Record<string, unknown>[] = [];
+      const { screen, runs, given, options } = await walk(go('login', {}), ['1', '', '1234567', HASH, '1', '1', '7654321', NEW_HASH, '1', '0'], {
+        login: async () => {
+          saved.push(loadConfig(join(dir, 'config.json')).apps.telegram.options);
+          return saved.length === 1 ? REFUSED : undefined;
+        },
+      });
+      expect(screen).toContain('Telegram does not accept this api_id and api_hash');
+      expect(screen).toContain('The codes you typed were not saved. 1');
+      expect(saved).toEqual([{}, {}]);
+      expect(given.map((login) => login.options)).toEqual([KEYS, { apiId: 7654321, apiHash: NEW_HASH }]);
+      expect(runs[1]).toEqual(runs[0]);
+      expect(options()).toEqual({ apiId: 7654321, apiHash: NEW_HASH });
+    });
+
+    it('saved codes that are refused stay until new ones work', async () => {
+      const { screen, given, options } = await walk(go('login', {}), ['1', '', '1', '1', '7654321', NEW_HASH, '1', 'b'], { telegram: KEYS, results: [REFUSED, REFUSED] });
+      expect(given.map((login) => login.options)).toEqual([undefined, { apiId: 7654321, apiHash: NEW_HASH }]);
+      expect(screen).toContain('These are the saved codes. They stay until Telegram accepts new ones.');
+      expect(screen).toContain('The codes you typed were not saved. The ones saved before are unchanged.');
+      expect(options()).toEqual(KEYS);
+    });
+
+    it('saved codes can be changed where the way to log in is chosen; going back there keeps them', async () => {
+      const { given, options } = await walk(go('login', { app: 'telegram' }), ['', '3', 'b', '3', '7654321', NEW_HASH, '1', '0'], { telegram: KEYS });
+      expect(given.map((login) => login.options)).toEqual([{ apiId: 7654321, apiHash: NEW_HASH }]);
+      expect(options()).toEqual({ apiId: 7654321, apiHash: NEW_HASH });
+    });
+
+    it('a login that fails for another reason, or is left, says that the typed codes are only remembered, and does not ask them again', async () => {
+      const { screen, given, options } = await walk(go('login', { app: 'telegram' }), ['', '1234567', HASH, '1', '1', '1'], { results: [{ code: 1, error: 'Nobody scanned.' }, { code: 130 }] });
+      expect(screen).toContain('Nobody scanned. Nothing new was saved. The two Telegram codes you typed are not saved yet.');
+      expect(screen.split('They are only remembered until you quit the program.')).toHaveLength(3);
+      expect(given.map((login) => login.options)).toEqual([KEYS, KEYS]);
+      expect(options()).toEqual({});
     });
 
     it.each([
@@ -601,10 +676,38 @@ describe('the login wizard in a window', () => {
     await tty.send(HASH.slice(9));
     expect(tty.screen()).toContain('•'.repeat(10));
     await tty.send('\r');
-    await see('Your api_id and api_hash are saved.');
+    await see('Got both codes.');
     await see('Scan a QR code', '\u0003');
     await cancelled;
     expect(tty.screen()).not.toContain(HASH.slice(0, 10));
-    expect(options()).toEqual(KEYS);
+    expect(options()).toEqual({});
+  });
+
+  it('says how to leave a login that waits; the reminder to look at the phone comes only when the app may have linked this computer', async () => {
+    const left = { code: 130 };
+    for (const [app, isShown] of [['zalo', true], ['zalo', false], ['viber', true]] as const) {
+      const { visit, see } = open(140, 80, {
+        login: async ({ onShown }) => {
+          if (isShown) onShown?.();
+          return left;
+        },
+      });
+      const done = visit(go('login', { app }));
+      await see('Account name', '\r');
+      await see('To stop this login and go back, press Esc or b.');
+      if (app === 'zalo' && isShown) {
+        await see('Login interrupted; nothing was saved.');
+        await see('Zalo may already have linked this computer.');
+        await see('Zalo > Me > Settings', '0');
+      }
+      expect(await done).toEqual({ to: 'back' });
+    }
+  });
+
+  it('without single keys it is Ctrl+C that leaves a login, and without a terminal nothing is offered', async () => {
+    expect((await walk(go('login', { app: 'viber' }), ['', '0'], {}, true)).screen).toContain('To stop this login and go back, press Ctrl+C.');
+    const piped = await walk(go('login', { app: 'viber' }), ['', '0']);
+    expect(piped.screen).not.toContain('To stop this login');
+    expect(piped.given[0]?.stop).toBeUndefined();
   });
 });

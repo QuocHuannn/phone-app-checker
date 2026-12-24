@@ -27,7 +27,7 @@ export const zh = {
   commandError: ({ error }) => `错误: ${error}`,
   commandFailed: ({ code }) => `命令未成功 (代码 ${code})。你仍在菜单中。`,
   configUnreadable: ({ reason }) => `无法读取配置: ${reason}`,
-  configFixHint: ({ file }) => `请打开文件 ${file} 进行修改，然后运行 phone-app-checker doctor 查看详情。`,
+  configFixHint: ({ file }) => `请打开文件 ${file} 进行修改，然后重试。`,
 
   checkNoAccounts: '还没有已登录的账号，因此无法检查。',
   checkStarting: ({ apps }) => `开始使用以下应用检查: ${apps}。可能需要很长时间；按一次 Ctrl+C 可停止并保存结果。`,
@@ -71,7 +71,6 @@ export const zh = {
   telegramApiIdLooksLikeHash: '这看起来是 api_hash (较长的那串代码)。api_id 是它上方显示的较短数字。',
   telegramApiHashLooksLikeId: '这看起来是 api_id (较短的数字)。api_hash 是它下方显示的 32 位长代码。',
   telegramApiHashLength: ({ count }) => `你输入的 api_hash 有 ${count} 个字符; 必须正好是 32 个 (0-9 和 a-f)。请重新复制，前后不要有任何多余内容。`,
-  telegramCredentialsSaved: 'api_id 和 api_hash 已保存。以后不会再询问。',
   telegramSaveFailed: ({ reason }) => `无法保存 api_id / api_hash: ${reason}`,
   telegramLinked: ({ who }) => `已关联 Telegram 账号: ${who}。`,
 
@@ -157,6 +156,7 @@ export const zh = {
   matrixErrLimited: ({ reason }) => `Matrix 身份服务器目前正在限制此账号的查询 (${reason})。`,
   spinConnecting: '正在连接 Telegram...',
   spinWaitingScan: '正在等待你扫描二维码...',
+  spinWaitingLeave: '正在等待你扫描二维码 (Esc 或 b: 停止并返回)',
   keyHintNavigate: '↑↓ 移动',
   keyHintSelect: 'Enter 选择',
   keyHintBack: 'Esc 或 b 返回',
@@ -885,6 +885,18 @@ export const zh = {
   acctFailTitle: ({ app, account }) => `${app} 账号 "${account}" 未能登录`,
   acctFailNothing: '没有保存任何新内容。',
   acctFailRetry: '重试',
+  acctLeaveHint: '要停止登录并返回，请按 Esc 或 b。',
+  acctLeaveHintPlain: '要停止登录并返回，请按 Ctrl+C。',
+  tgCodesTaken: '已收到两个代码。Telegram 接受后就会保存。',
+  tgChangeCodes: '更换两个 Telegram 代码 (api_id 和 api_hash)',
+  tgChangeCodesWhy: '已保存的代码输错或不再有效时使用。你的所有 Telegram 账号共用这两个代码。在 Telegram 接受新代码之前，旧代码会保留。',
+  tgCodesRefusedTitle: 'Telegram 不接受这组 api_id 和 api_hash',
+  tgCodesRefusedWhy: '通常是输错或没有复制完整。请重新打开 https://my.telegram.org/apps，再次复制两个代码。',
+  tgCodesNotKept: '你输入的代码没有保存。',
+  tgCodesOldKept: '你输入的代码没有保存。之前保存的代码没有变化。',
+  tgCodesOldRefused: '这是已保存的代码。在 Telegram 接受新代码之前，它们会保留。',
+  tgCodesPending: '你输入的两个 Telegram 代码尚未保存。程序只会记住它们到你退出为止。',
+  tgCodesRetype: '重新输入两个代码',
   // #endregion accounts
 
   // #region settings

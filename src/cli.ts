@@ -24,13 +24,15 @@ import { describePlan } from './commands/plan.ts';
 import { formatDoctor, runDoctor } from './doctor.ts';
 import { countsOf, openRunHistory, stampOf, type RunEntry } from './history.ts';
 import { bootstrapHome, ensureHomeDirectory, packageVersion } from './home.ts';
-import { LANG_ENV, resolveLang, translate, translator, type Lang, type Translator } from './i18n/index.ts';
+import { LANG_ENV, resolveLang, translate, translator, type Lang, type MessageKey, type Translator } from './i18n/index.ts';
 import { LANG_FILE, readLanguageFile, writeLanguageFile } from './i18n/store.ts';
 import { describeColumnNumbers, describeConsent, numbersToCheck, safeLabel, type ParsedInput } from './csv.ts';
 import { readPhoneFile } from './input.ts';
 import { describeInput, isFinished, jobMaxAge, jobProgress, jobToContinue, movedPart, type ListPart } from './job.ts';
 import { acquireLifecycleShared, acquireRunLock, lifecycleDir, type RunLock } from './lock.ts';
 import { isInteractive, runMenu, type CommandResult, type MenuHost } from './menu.ts';
+import type { LoginRun } from './menu/context.ts';
+import { withoutCommands } from './menu/wording.ts';
 import { reportBox } from './menu/closing.ts';
 import { keepAwake } from './keep-awake.ts';
 import { notifyCheckEnded, watchDisabledAccounts, type CheckOutcome } from './notify.ts';
@@ -125,6 +127,8 @@ export interface CliDeps {
   onAnswers?: (answers: SingleAnswer[]) => void;
   /** The commands run from the menu: it shows the result, so the command prints neither box nor banner, nor the tables of a trial or a single number. */
   embedded?: boolean;
+  /** For a login that was started from the menu. */
+  login?: LoginRun;
   /** Absent: a check runs without them. The program's entry points pass `RUN_SERVICES`. */
   services?: RunServices;
 }
@@ -585,7 +589,12 @@ export function createProgram(deps: CliDeps = {}): Command {
         const discardNewDir = () => {
           if (isNew) rmSync(accountDir, { recursive: true, force: true });
         };
-        const onInterrupt = () => {
+        const { stop, options: tried, onShown } = deps.login ?? {};
+        const onInterrupt = (signal: NodeJS.Signals) => {
+          if (signal === 'SIGINT' && stop !== undefined) {
+            stop.abort();
+            return;
+          }
           discardNewDir();
           const lang = loginLanguage(options.lang);
           log(translate(lang, 'loginInterrupted'));
@@ -601,10 +610,17 @@ export function createProgram(deps: CliDeps = {}): Command {
             account: options.account,
             accountDir,
             pacing: cfg.apps[app],
-            options: cfg.apps[app].options,
+            options: { ...cfg.apps[app].options, ...tried },
             // Login output carries no customer numbers but does carry QR codes, URLs and pairing
             // codes the operator must read verbatim, so it is deliberately not phone-redacted.
-            log,
+            log:
+              deps.embedded === true
+                ? (message) => {
+                    onShown?.();
+                    log(withoutCommands(message));
+                  }
+                : log,
+            ...(stop === undefined ? {} : { signal: stop.signal }),
             lang: loginLanguage(options.lang),
             loginChoice: { method: options.method, phone: options.phone },
           });
@@ -1060,7 +1076,7 @@ export function createProgram(deps: CliDeps = {}): Command {
 }
 
 /** Run one command line; never throws. `error` (terminal-safe) carries the message of a failure: in `lang` for the menu, else that of the command line. */
-async function execute(argv: string[], deps: CliDeps, lang?: Lang): Promise<{ code: number; error?: string }> {
+async function execute(argv: string[], deps: CliDeps, lang?: Lang): Promise<Pick<CommandResult, 'code' | 'error' | 'errorKey'>> {
   try {
     await createProgram(deps).parseAsync(argv, { from: 'node' });
     return { code: process.exitCode === undefined ? 0 : Number(process.exitCode) };
@@ -1068,8 +1084,8 @@ async function execute(argv: string[], deps: CliDeps, lang?: Lang): Promise<{ co
     // Ctrl+C, Esc or `b` at a question of the command: the person asked for it, so it is not a failure.
     if (error instanceof PromptCancelled) return { code: 130 };
     // Messages can quote customer-controlled text (a CSV title or record): no escape sequences or bidi controls reach the terminal.
-    const text = lang !== undefined ? userMessage(error, lang) : error instanceof Error ? error.message : String(error);
-    return { code: 1, error: redactPhones(terminalSafe(text, 4000, true)) };
+    const text = lang !== undefined ? withoutCommands(userMessage(error, lang)) : error instanceof Error ? error.message : String(error);
+    return { code: 1, error: redactPhones(terminalSafe(text, 4000, true)), ...(error instanceof UserError ? { errorKey: error.key as MessageKey } : {}) };
   }
 }
 
@@ -1158,7 +1174,7 @@ export function menuHost(io: PromptIo, deps: CliDeps, flags: { langFlag?: string
     openUrl: (url) => openUrl(url),
     // Absent where nothing could be opened, so that no screen offers it.
     ...(canOpenFiles() ? { openFile: (path: string) => openFile(path), revealPath: (path: string) => revealPath(path) } : {}),
-    run: async (args, lang, piped) => {
+    run: async (args, lang, piped, login) => {
       menuLang = lang;
       // A previous action's exit code must not leak into this one, nor into the menu's own exit code.
       process.exitCode = undefined;
@@ -1173,6 +1189,7 @@ export function menuHost(io: PromptIo, deps: CliDeps, flags: { langFlag?: string
         ...(piped === undefined ? {} : { terminal: { input: Readable.from([`${piped}\n`]), output: io.output } }),
         quietFirstRun: true,
         embedded: true,
+        ...(login === undefined ? {} : { login }),
         onReport: (info) => {
           report = info;
           deps.onReport?.(info);

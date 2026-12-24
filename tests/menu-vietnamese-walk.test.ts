@@ -430,7 +430,7 @@ describe('whole journeys in Vietnamese', () => {
   /** What each app asks for after its name, up to the login itself. */
   const HASH = '0123456789abcdef0123456789abcdef';
   const FIRST_STEPS: Record<App, { answers: readonly string[]; shows: MessageKey[] }> = {
-    telegram: { answers: [HASH, '12345', '12345', HASH, '2'], shows: ['telegramIntro', 'telegramApiIdLooksLikeHash', 'telegramApiHashLooksLikeId', 'telegramCredentialsSaved', 'telegramMethodIntro'] },
+    telegram: { answers: [HASH, '12345', '12345', HASH, '2'], shows: ['telegramIntro', 'telegramApiIdLooksLikeHash', 'telegramApiHashLooksLikeId', 'tgCodesTaken', 'telegramMethodIntro'] },
     whatsapp: { answers: ['1', '12', '0901234567'], shows: ['whatsappMethodIntro', 'whatsappPhoneInvalid'] },
     zalo: { answers: [], shows: ['acctNeedPhone'] },
     viber: { answers: [], shows: ['hintViber'] },

@@ -23,6 +23,11 @@ Install over 0.3.0 with the new `install.sh`; config, sessions and results are k
 
 ### Added
 
+**Windows (beta)**
+
+- **A zip for Windows 10 and 11 (x64)**, `phone-app-checker-<version>-windows-x64.zip`: extract it and double-click *Phone App Checker*. No Node.js and no administrator rights needed; an icon on the Desktop if you want. The menu starts in Vietnamese until you choose a language. Unblock the zip before you extract it, because the program is not signed. **Not tried on a real Windows PC yet**, only on GitHub's Windows Server: see the [guide](docs/install-windows.vi.md) (Vietnamese) and [what is open](docs/windows-checks.md).
+- On Windows a result that is open in Excel is left alone and the new one goes beside it, and closing the window during a check saves the answers it has.
+
 **Lists and results**
 
 - **Excel.** `check`, `report`, `trial` and the menu read `.xlsx` files, also with a title above the table, several sheets (`--sheet`) or numbers that lost their first 0. With `--out` ending in `.xlsx`, the result keeps every row and column of your list, adds one column per app, and has a sheet with the people found on each app and a summary.

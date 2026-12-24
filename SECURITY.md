@@ -23,7 +23,7 @@ You will get an acknowledgement as soon as a maintainer can look at it; this is 
 ## What is in scope
 
 - Leaking or mishandling of secrets and personal data by the tool: login sessions, `api_id` / `api_hash`, checked phone numbers (logs, reports, temp files, file modes, symlink / path handling, cloud-synced folders).
-- Command or SQL injection, path traversal, or unsafe archive/installer behaviour in the macOS release scripts (`install.sh`, `uninstall.sh`, `build-release.sh`, `verify-release.sh`).
+- Command or SQL injection, path traversal, or unsafe archive/installer behaviour in the macOS release scripts (`install.sh`, `uninstall.sh`, `build-release.sh`, `verify-release.sh`) or in the launchers and the install step of the Windows zip (`release/windows/`).
 - Terminal-escape or spreadsheet-formula injection through a malicious CSV.
 - A tampered or mis-built release archive.
 
@@ -31,7 +31,7 @@ Out of scope: vulnerabilities in third-party libraries that are already public a
 
 ## Handling session files and keys
 
-The data folder (`./data`, or `~/Library/Application Support/phone-app-checker` for the packaged app) contains **live login sessions** of your checking accounts: anyone who holds them can act as those accounts. The tool creates them with owner-only permissions (directories 700, files 600) and refuses cloud-synced folders. After an upgrade it also contains a private copy of the older results database (`checker.db.v<N>.bak`, mode 600) with every checked number in it. You should:
+The data folder (`./data`, or `~/Library/Application Support/phone-app-checker` for the packaged app, `%LOCALAPPDATA%\phone-app-checker` on Windows) contains **live login sessions** of your checking accounts: anyone who holds them can act as those accounts. The tool creates them with owner-only permissions (directories 700, files 600; on Windows, beta, the access rights of your user profile, which let an administrator of the computer in) and refuses cloud-synced folders. After an upgrade it also contains a private copy of the older results database (`checker.db.v<N>.bak`, mode 600) with every checked number in it. You should:
 
 - never commit, upload, share or back up `data/` or `checker.config.json` to a synced or shared location;
 - treat `api_hash` like a password;

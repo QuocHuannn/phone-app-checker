@@ -165,6 +165,28 @@ describe('installing', () => {
     expect(existsSync(installTreeRoot())).toBe(false);
   });
 
+  it.each([
+    ['app', install],
+    ['app', uninstall],
+    ['app/bin', install],
+    ['app/bin', uninstall],
+  ])('deletes a link in place of %s, never what it leads to (%o)', async (part, work) => {
+    await install(host);
+    const checkout = join(root, 'checkout');
+    for (const file of ['.git/HEAD', 'src/mine.ts', 'bin/phone-app-checker.js', 'bin/mine.js']) {
+      mkdirSync(dirname(join(checkout, file)), { recursive: true });
+      writeFileSync(join(checkout, file), 'mine');
+    }
+    const before = readdirSync(checkout, { recursive: true }).sort();
+    const link = join(installTreeRoot(), VERSION, part);
+    rmSync(link, { recursive: true });
+    symlinkSync(part === 'app' ? checkout : join(checkout, 'bin'), link, 'junction');
+
+    await work(host);
+    expect(readdirSync(checkout, { recursive: true }).sort()).toEqual(before);
+    expect(existsSync(join(installTreeRoot(), VERSION))).toBe(false);
+  });
+
   it('a copy that does not start leaves the version in use as it was', async () => {
     await install(host);
     await expect(install({ ...host, source: program('0.0.0') })).rejects.toThrow(/says that it is version 0\.0\.0/);

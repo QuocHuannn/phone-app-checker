@@ -106,13 +106,24 @@ async function isRunning(folder: string): Promise<boolean> {
   return true;
 }
 
-/** Delete the program in `folder`, the folder of a version, and that folder when nothing else is in it. */
+const isLink = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() === true;
+
+/**
+ * Delete the program in `folder`, the folder of a version, and that folder when nothing else is in it. A link in place of
+ * one of its folders is deleted itself: what it leads to may be anything, and is never even listed.
+ */
 async function removeVersion(folder: string): Promise<void> {
+  // Not a version of ours, see `versionsIn`.
+  if (isLink(folder)) return;
   // node.exe first: should it be running after all, the rest is still there for it.
   for (const name of PROGRAM.filter((part) => part !== 'app')) await remove(join(folder, name));
   const app = join(folder, 'app');
   const bin = dirname(join(folder, ENTRY));
   for (const [parent, keep] of [[app, 'bin'], [bin, basename(ENTRY)]] as const) {
+    if (isLink(parent)) {
+      await remove(parent);
+      break;
+    }
     if (!existsSync(parent)) continue;
     for (const name of readdirSync(parent)) if (name !== keep) await remove(join(parent, name));
   }

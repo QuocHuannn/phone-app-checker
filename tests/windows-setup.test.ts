@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -163,6 +163,34 @@ describe('installing', () => {
     }
     await uninstall(host);
     expect(existsSync(installTreeRoot())).toBe(false);
+  });
+
+  it.each([['install', install], ['uninstall', uninstall]])('%s deletes the copy of node.exe that an earlier uninstallation left, and nothing else', async (_name, work) => {
+    if (work === uninstall) await install(host);
+    const temporary = join(root, 'temp');
+    mkdirSync(temporary);
+    for (const name of ['TEMP', 'TMP', 'TMPDIR']) vi.stubEnv(name, temporary);
+    const mine = join(root, 'mine');
+    const folder = (path: string, files: string[], hoursOld = 2): void => {
+      mkdirSync(path);
+      for (const file of files) writeFileSync(join(path, file), 'x');
+      const then = new Date(Date.now() - hoursOld * 3_600_000);
+      utimesSync(path, then, then);
+    };
+    folder(join(temporary, 'phone-app-checker-1234512345'), ['node.exe']);
+    folder(join(temporary, 'phone-app-checker-7'), []);
+    folder(join(temporary, 'phone-app-checker-11'), ['node.exe'], 0);
+    folder(join(temporary, 'phone-app-checker-22'), ['node.exe', 'mine.txt']);
+    folder(join(temporary, 'phone-app-checker-33'), ['mine.txt']);
+    folder(join(temporary, 'phone-app-checker-notes'), ['node.exe']);
+    folder(mine, ['node.exe']);
+    symlinkSync(mine, join(temporary, 'phone-app-checker-44'), 'junction');
+    const files = (): string[] => readdirSync(temporary, { recursive: true }).map(String).filter((name) => !name.includes('44')).sort();
+    const kept = files().filter((name) => !/1234512345|-7/.test(name));
+
+    await work(host);
+    expect(files()).toEqual(kept);
+    expect(existsSync(join(temporary, 'phone-app-checker-44', 'node.exe'))).toBe(true);
   });
 
   it.each([

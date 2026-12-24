@@ -16,9 +16,14 @@ rem Windows deletes neither a program that is running nor the folder a window is
 set "PAC_WORK=%TEMP%\phone-app-checker-%RANDOM%%RANDOM%"
 mkdir "%PAC_WORK%" || goto no_copy
 cd /d "%TEMP%"
-copy /b "%PAC_HERE%runtime\node.exe" "%PAC_WORK%\node.exe" >nul || goto no_copy
+copy /b "%PAC_HERE%runtime\node.exe" "%PAC_WORK%\node.exe" >nul || goto no_room
 rem See "Phone App Checker.cmd" for the first part of this line. It is read as a whole before this file is deleted.
-goto #_undefined_# 2>nul || title Phone App Checker & "%PAC_WORK%\node.exe" "%PAC_HERE%app\release\windows\setup.js" uninstall && (rmdir /s /q "%PAC_WORK%" & "%SystemRoot%\System32\cmd.exe" /d /c exit 0) || (rmdir /s /q "%PAC_WORK%" & pause & "%SystemRoot%\System32\cmd.exe" /d /c exit 1)
+rem Windows or a virus scanner may hold node.exe for a moment after it has ended, so the copy is deleted in up to ten tries.
+rem "ping" is the pause of a second between them: "timeout" refuses to run when nobody is at the keyboard. The loop has
+rem parentheses of its own, or all that follows on the line would be a part of it.
+goto #_undefined_# 2>nul || title Phone App Checker & "%PAC_WORK%\node.exe" "%PAC_HERE%app\release\windows\setup.js" uninstall && ((for /l %%N in (1,1,10) do @(if exist "%PAC_WORK%" (rmdir /s /q "%PAC_WORK%" 2>nul & if exist "%PAC_WORK%" "%SystemRoot%\System32\ping.exe" -n 2 127.0.0.1 >nul))) & "%SystemRoot%\System32\cmd.exe" /d /c exit 0) || ((for /l %%N in (1,1,10) do @(if exist "%PAC_WORK%" (rmdir /s /q "%PAC_WORK%" 2>nul & if exist "%PAC_WORK%" "%SystemRoot%\System32\ping.exe" -n 2 127.0.0.1 >nul))) & pause & "%SystemRoot%\System32\cmd.exe" /d /c exit 1)
+:no_room
+rmdir /s /q "%PAC_WORK%"
 :no_copy
 echo.
 echo   Khong ghi duoc vao thu muc tam cua Windows. O dia co the da day.

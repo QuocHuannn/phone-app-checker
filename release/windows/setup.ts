@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
-import { closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, rmdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { cp, rm } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -104,6 +105,37 @@ async function isRunning(folder: string): Promise<boolean> {
     }
   }
   return true;
+}
+
+/** The folder in the temporary folder of Windows from which `Go cai dat.cmd` runs its copy of node.exe. */
+const WORK_NAME = /^phone-app-checker-\d{1,10}$/;
+const WORK_IS_OLD_MS = 60 * 60_000;
+
+/**
+ * Delete what an earlier uninstallation could not: its window was closed too soon, or something held the copy of node.exe.
+ * Only a folder with that name and nothing but that file in it, and not a new one, which may be at work right now.
+ */
+function removeOldWork(): void {
+  const temporary = tmpdir();
+  let names: string[];
+  try {
+    names = readdirSync(temporary).filter((name) => WORK_NAME.test(name));
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    const folder = join(temporary, name);
+    try {
+      const stat = lstatSync(folder);
+      if (!stat.isDirectory() || Date.now() - stat.mtimeMs < WORK_IS_OLD_MS) continue;
+      const files = readdirSync(folder, { withFileTypes: true });
+      if (!files.every((file) => file.isFile() && file.name === 'node.exe')) continue;
+      for (const file of files) unlinkSync(join(folder, file.name));
+      rmdirSync(folder);
+    } catch {
+      // Still in use: the next time.
+    }
+  }
 }
 
 const isLink = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() === true;
@@ -288,6 +320,7 @@ export async function install(host: SetupHost): Promise<void> {
     copyFileSync(join(folder, 'app', 'docs', 'assets', 'favicon.ico'), join(base, PICTURE));
     writePrivateFileAtomic(join(base, CURRENT), `${name}\r\n`);
     await removeOtherVersions(base, name, host);
+    removeOldWork();
     const icon = await putIcon(base, folder, host);
     say(`Đã cài đặt Phone App Checker ${packageVersion()}. / Installed.`);
     say(
@@ -405,6 +438,7 @@ export async function uninstall(host: SetupHost): Promise<void> {
     } else {
       say('\nChương trình chưa được cài vào máy. Để bỏ nó, chỉ cần xóa thư mục đã giải nén.\nThe program is not installed. To get rid of it, delete the extracted folder.');
     }
+    removeOldWork();
     if (data.state === 'none') return;
     if (data.state !== 'ours' || !isDeleting) {
       say(`Dữ liệu vẫn được giữ ở: / The data is still in:\n  ${data.path}`);

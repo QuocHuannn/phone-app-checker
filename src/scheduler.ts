@@ -8,6 +8,7 @@ import {
   AccountBanned,
   RateLimited,
   redactPhones,
+  terminalSafe,
   type Adapter,
   type App,
   type CheckStatus,
@@ -229,11 +230,13 @@ interface InFlight {
   /** `failure` came from our own database, not from the platform: it ends the run. */
   storeFailed: boolean;
   answers: Map<string, CheckStatus>;
+  /** The run was interrupted before the batch was sent: it goes back to its queue, and nothing is charged. */
+  unsent: boolean;
   /** Set when the grace window ran out: a late return is ignored. */
   abandoned: boolean;
 }
 
-/** A batch that failed with an unexpected error, waiting behind the fresh numbers for a retry. */
+/** A batch that failed with an unexpected error or was throttled, waiting behind the fresh numbers for a retry. */
 interface RetryBatch {
   numbers: PhoneNumber[];
   failures: number;
@@ -245,14 +248,22 @@ function isCheckStatus(value: unknown): value is CheckStatus {
   return value === 'yes' || value === 'not_found' || value === 'unknown';
 }
 
+/**
+ * Text from an adapter for the screen, the run log and the database. A server can put anything in an error code,
+ * escape sequences included. Phone numbers are masked last, so that none hides behind a character that is removed.
+ */
+function safeText(text: string): string {
+  return redactPhones(terminalSafe(text, 500));
+}
+
 function describeError(error: unknown): string {
-  return redactPhones(error instanceof Error ? error.message : String(error));
+  return safeText(error instanceof Error ? error.message : String(error));
 }
 
 /**
  * Numbers that still need a check for one app: in scope and without a fresh yes/not_found. Least recently tried
- * first: never-tried numbers in input order, then the others by their last attempt. In input order, numbers that
- * stay `unknown` or go stale would use up every day's cap before the rest of a long list is reached.
+ * first: never-tried numbers in input order, then the others by their last attempt, answered or not. In input order,
+ * numbers that stay `unknown`, go stale or are always throttled would use up every day's cap before the rest of a long list is reached.
  */
 export function selectPending(
   options: Pick<SchedulerOptions, 'store' | 'numbers' | 'maxAgeMs' | 'inScope'> & { stored?: Map<string, StoredResult> },
@@ -267,8 +278,9 @@ export function selectPending(
   for (const number of options.numbers) {
     const result = stored.get(number.e164);
     if (!inScope(app, number) || isFresh(result, now, options.maxAgeMs)) continue;
-    if (result === undefined) pending.push(number);
-    else tried.push({ number, at: unanswered.get(number.e164) ?? result.checkedAt });
+    const at = unanswered.get(number.e164) ?? result?.checkedAt;
+    if (at === undefined) pending.push(number);
+    else tried.push({ number, at });
   }
   tried.sort((a, b) => a.at - b.at);
   for (const { number } of tried) pending.push(number);
@@ -385,7 +397,7 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
   );
   detail(tr('schToCheck', { numbers: needed.length, accounts: names.length }));
 
-  // Batches that failed with an unexpected error wait here (behind all fresh numbers) for a retry.
+  // Batches that failed with an unexpected error, or were throttled, wait here (behind all fresh numbers) for a retry.
   const retries: RetryBatch[] = [];
   // Numbers whose batch failed in an earlier run and were never answered since go last and alone:
   // a number the platform keeps rejecting would otherwise sit at the head of every run, fail the
@@ -494,7 +506,7 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
       accountDir: options.accountDir(app, name),
       pacing,
       options: pacing.options,
-      log: (message) => log(`${name}: ${redactPhones(message)}`),
+      log: (message) => log(`${name}: ${safeText(message)}`),
       lang: options.lang,
     });
     try {
@@ -567,7 +579,7 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
   };
 
   /**
-   * Store the whole batch as used and the earliest next start before anything is sent. The platform counts a
+   * Store the whole batch as used and sent, and the earliest next start, before anything is sent. The platform counts a
    * lookup when it arrives, so a crash or a force-quit in the middle must not leave it uncounted here.
    */
   const charge = (job: InFlight): void => {
@@ -575,7 +587,10 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
     const state = refreshDay(store.getAccount(app, job.name), t);
     const next = { ...state, usedToday: state.usedToday + job.batch.length, nextAllowedAt: t + pacing.minIntervalMs };
     try {
-      store.saveAccount(next);
+      store.transaction(() => {
+        store.saveAccount(next);
+        store.recordSent(app, job.batch.map((n) => n.e164), t);
+      });
     } catch (error) {
       job.storeFailed = true;
       throw error;
@@ -595,12 +610,16 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
         await closeSession(name, session);
         return;
       }
-      charge(job);
-      for (const n of batch) attempted.add(n.e164);
-      const { checkMs } = callLimits(app, pacing, batch.length);
-      const result = await within(session.check(batch), checkMs, `no answer within ${formatDuration(checkMs)}`);
-      if (!(result instanceof Map)) throw new TypeError('the adapter returned no result map');
-      job.answers = result;
+      // Ctrl-C while the session was opening: the batch goes back unsent.
+      if (signal?.aborted) job.unsent = true;
+      else {
+        charge(job);
+        for (const n of batch) attempted.add(n.e164);
+        const { checkMs } = callLimits(app, pacing, batch.length);
+        const result = await within(session.check(batch), checkMs, `no answer within ${formatDuration(checkMs)}`);
+        if (!(result instanceof Map)) throw new TypeError('the adapter returned no result map');
+        job.answers = result;
+      }
     } catch (error) {
       // `failed` rather than `failure !== undefined`: a rejected promise may carry no reason at all.
       job.failed = true;
@@ -628,6 +647,7 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
       failed: false,
       failure: undefined,
       storeFailed: false,
+      unsent: false,
       answers: new Map(),
       abandoned: false,
     };
@@ -636,12 +656,23 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
     void runJob(job);
   };
 
+  /** Put a whole batch back in front of the queue it came from. */
+  const requeue = ({ batch, retry }: InFlight): void => {
+    if (retry !== undefined) retries.unshift(retry);
+    else pending.unshift(...batch);
+  };
+
   /** Commit one finished batch: store the outcome, requeue what was not answered, close a session that failed. */
   const complete = async (job: InFlight): Promise<void> => {
     if (job.storeFailed) throw job.failure;
     const { slot, name, batch, retry } = job;
     jobs.delete(job);
     slot.busy = false;
+    if (job.unsent) {
+      requeue(job);
+      progress();
+      return;
+    }
     const finished = job.finishedAt;
     const wanted = new Set(batch.map((n) => n.e164));
     let answers = job.answers;
@@ -752,12 +783,16 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
         summary.results.set(e164, { status, checkedAt: finished });
       }
     }
-    // What was not answered goes back to the queue it came from, in front, so the next batch repeats it.
-    if (retry !== undefined) {
-      settle(retry.numbers, answers);
-      if (!handedToRetries && retry.numbers.length > 0) retries.unshift(retry);
-    } else if (!handedToRetries && answers.size < batch.length) {
-      pending.unshift(...batch.filter((n) => !answers.has(n.e164)));
+    // What was not answered goes back to the queue it came from, in front, so the next batch repeats it. After a
+    // throttled lookup it goes behind everything else instead, failed batches included: if it is this batch that the
+    // platform always throttles, a run that waits for days must still get to the rest.
+    const throttled = job.checked && job.failure instanceof RateLimited;
+    if (retry !== undefined) settle(retry.numbers, answers);
+    const left = retry?.numbers ?? batch.filter((n) => !answers.has(n.e164));
+    if (!handedToRetries && left.length > 0) {
+      if (throttled) retries.push(retry ?? { numbers: left, failures: 0, cooldowns: [] });
+      else if (retry !== undefined) retries.unshift(retry);
+      else pending.unshift(...left);
     }
     summary.answered += answers.size;
     for (const [e164, status] of answers) {
@@ -778,10 +813,9 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
   const abandon = (job: InFlight): void => {
     job.abandoned = true;
     jobs.delete(job);
-    const { slot, name, batch, retry } = job;
+    const { slot, name, batch } = job;
     slot.busy = false;
-    if (retry !== undefined) retries.unshift(retry);
-    else pending.unshift(...batch);
+    requeue(job);
     // Still opening its session: nothing was sent.
     if (!job.checked) return;
     // Charged when it was sent; the platform may be working on it until now, so the pause counts from now.

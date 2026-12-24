@@ -375,6 +375,21 @@ describe('time limits on adapter calls', () => {
     expect(open({})).toBeGreaterThan(MINUTE);
   });
 
+  it('Ctrl-C while the session is opening sends nothing, charges nothing and blames nobody', async () => {
+    const stop = new AbortController();
+    const r = rig({
+      open: async () => {
+        stop.abort();
+        await r.clock.sleep(SECOND);
+      },
+    });
+    expect(await r.run(4, { signal: stop.signal })).toMatchObject({ stopped: 'aborted', attempted: 0, errors: 0, remaining: 4 });
+    expect(r.lookups).toEqual([]);
+    expect(r.closed).toEqual(['a']);
+    expect(r.account()).toMatchObject({ usedToday: 0, nextAllowedAt: 0, cooldownUntil: 0 });
+    expect(r.store.unansweredSince('telegram').size).toBe(0);
+  });
+
   it('a session still opening when Ctrl-C runs out of patience sends nothing afterwards', async () => {
     const stop = new AbortController();
     const slow = Promise.withResolvers<void>();
@@ -549,6 +564,53 @@ describe('a long list, run once a day up to the daily cap', () => {
     expect(await triedAfter(r, 5, 3 * DAY - HOUR)).toBe(total);
   });
 
+  it('tries every number, although the batch with the first one is always throttled', async () => {
+    const first = numbers(1)[0]!.e164;
+    const r = rig({
+      pacing: { batchSize: 10, dailyCap: 20 },
+      check: (batch) => (batch.some((n) => n.e164 === first) ? Promise.reject(new RateLimited('slow down', HOUR)) : yes(batch)),
+    });
+    expect(await triedAfter(r, 7)).toBe(total);
+    // An attempt is not an answer.
+    expect(r.store.getResult(first, 'telegram')).toBeUndefined();
+    expect(r.store.unansweredSince('telegram').has(first)).toBe(true);
+    expect(r.store.unansweredSince('telegram').has(numbers(20)[19]!.e164)).toBe(false);
+  });
+
+  it('one run that waits gets to every other number too, those that failed before included', async () => {
+    const first = numbers(1)[0]!.e164;
+    const stop = new AbortController();
+    const r = rig({
+      pacing: { batchSize: 10, dailyCap: 20 },
+      check: (batch) => (batch.some((n) => n.e164 === first) ? Promise.reject(new RateLimited('slow down', HOUR)) : yes(batch)),
+    });
+    r.store.recordFailedChecks('telegram', numbers(total).slice(95).map((n) => n.e164), NOON - DAY);
+    const summary = await r.run(total, {
+      signal: stop.signal,
+      sleep: (ms, signal) => {
+        if (r.clock.now() > NOON + 14 * DAY) stop.abort();
+        return r.clock.sleep(ms, signal);
+      },
+    });
+    // Only the ten numbers of the batch that is always throttled are left.
+    expect(summary).toMatchObject({ stopped: 'aborted', answered: 90, remaining: 10 });
+    expect(r.lookups.slice(1, 9).flatMap((lookup) => lookup.e164s)).not.toContain(first);
+  });
+
+  it('starts the next run with other numbers after a crash inside a lookup', async () => {
+    const asked = Promise.withResolvers<void>();
+    const crashed = rig({ check: () => {
+      asked.resolve();
+      return never();
+    } });
+    void crashed.start(6);
+    await asked.promise;
+    const next = rig({ store: crashed.store, start: NOON + DAY });
+    await next.run(6);
+    expect(next.lookups.flatMap((lookup) => lookup.e164s)).toEqual([2, 3, 4, 5, 0, 1].map((i) => numbers(6)[i]!.e164));
+    expect(next.store.unansweredSince('telegram').size).toBe(0);
+  });
+
   it('tries every number, although old answers in front cannot be refreshed', async () => {
     const r = rig({ app: 'whatsapp', pacing: { batchSize: 10, dailyCap: 30 }, check });
     // What an upgrade from 0.3.0 leaves: every answer marked for a re-check, the silent numbers with the oldest ones.
@@ -587,6 +649,25 @@ describe('accounts that are out', () => {
   });
 });
 
+describe('text from a server', () => {
+  const HOSTILE = `M_BAD\u001b[2J\u001b]0;title\u0007\u202e\r\nfor +8490\u001b[0m1234567 ${'x'.repeat(2000)}`;
+
+  it.each([
+    ['an error', () => new Error(HOSTILE)],
+    ['a ban', () => new AccountBanned(HOSTILE)],
+  ])('in %s reaches the log and the database as one plain, bounded, masked line', async (_name, error) => {
+    const r = rig({ check: () => Promise.reject(error()) });
+    await r.run(1, { wait: false });
+    const texts = [...r.logs, r.account().disabledReason ?? ''];
+    expect(texts.join('')).toContain('M_BAD');
+    for (const text of texts) {
+      expect(text).not.toMatch(/[\p{Cc}\p{Cf}]/u);
+      expect(text).not.toMatch(/1234567|title/);
+      expect(text.length).toBeLessThan(700);
+    }
+  });
+});
+
 describe('adapter log lines', () => {
   it('reach the log with every phone number masked', async () => {
     const logs: string[] = [];
@@ -603,7 +684,7 @@ describe('adapter log lines', () => {
         app,
         async login() {},
         async open(ctx) {
-          ctx.log('restored the session of +84901234567');
+          ctx.log('restored\u001b[2J the session of +84901234567');
           return {
             async check(batch) {
               ctx.log('could not delete the contact 0912 345 678');
@@ -618,7 +699,7 @@ describe('adapter log lines', () => {
       log: (message) => logs.push(message),
     });
     const text = logs.join('\n');
-    expect(text).toContain('telegram: a: restored the session of +8490****567');
+    expect(text).toContain('telegram: a: restored  the session of +8490****567');
     expect(text).toContain('telegram: a: could not delete the contact 09123****678');
     expect(text).not.toMatch(/901234567|0912 345 678|0912345678/);
   });

@@ -1,18 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_APPS, type Config } from '../src/config.ts';
-import { describeRun, runChecks, type AppRunSummary } from '../src/scheduler.ts';
+import { callLimits, describeRun, runChecks, type AppRunSummary } from '../src/scheduler.ts';
 import { localDay, Store } from '../src/store.ts';
 import { AccountBanned, RateLimited, type Adapter, type CheckStatus, type PhoneNumber } from '../src/types.ts';
 import { Prng } from './helpers/prng.ts';
 import { VirtualClock } from './helpers/virtual-clock.ts';
 
 /*
- * Property: whatever the platform, the accounts and the person at the keyboard do, for every account
- *   (a) two lookups in a row start at least `minIntervalMs` apart,
+ * Property, for one app, on a clock that only moves forward and with a pacing configuration that does not change.
+ * Whatever the platform and the person at the keyboard do, for every account
+ *   (a) a lookup starts at least `minIntervalMs` after the last one started, and, unless the process was killed in
+ *       between, at least that long after the last one ended or was given up on (time limit, Ctrl-C),
  *   (b) the numbers sent in one local day never exceed `dailyCap`,
+ *   (c) nothing is sent after a ban or after Ctrl-C,
  * and after every run that was not killed
- *   (c) every number is either answered or counted as unfinished.
- * The oracle sits in the adapter double: it counts what a platform would count and reads no scheduler state.
+ *   (d) every number is either answered or counted as unfinished.
+ * Jitter, throttle rests, clock changes and the order of the numbers have tests of their own. The oracle sits in the
+ * adapter double: it counts what a platform would count and reads no scheduler state.
  */
 
 const SECOND = 1000;
@@ -21,7 +25,8 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const MAX_AGE = 30 * DAY;
 const START = new Date(2026, 9, 8, 21, 0, 0).getTime();
-const SCENARIOS = 150;
+const GRACE = 2 * MINUTE;
+const SCENARIOS = 250;
 
 const never = <T>() => new Promise<T>(() => {});
 const conclusive = (status: string | undefined) => status === 'yes' || status === 'not_found';
@@ -32,6 +37,7 @@ interface Seen {
   throttles: number;
   errors: number;
   hangs: number;
+  abandoned: number;
   openFailures: number;
   kills: number;
   aborts: number;
@@ -43,6 +49,8 @@ interface Seen {
 interface Ledger {
   lastStart: number;
   lastEnd: number;
+  /** Set while a lookup hangs: when it started and how many numbers it has. */
+  hung: { at: number; limit: number } | undefined;
   sentOn: Map<string, number>;
   banned: boolean;
 }
@@ -67,7 +75,7 @@ async function scenario(seed: number, seen: Seen): Promise<string[]> {
   // Numbers a platform always rejects, and an account that may never open.
   const poison = new Set(numbers.filter(() => prng.chance(0.1)).map((n) => n.e164));
   const broken = prng.chance(0.2) ? prng.pick(accounts) : undefined;
-  const ledgers = new Map(accounts.map((name): [string, Ledger] => [name, { lastStart: -Infinity, lastEnd: -Infinity, sentOn: new Map(), banned: false }]));
+  const ledgers = new Map(accounts.map((name): [string, Ledger] => [name, { lastStart: -Infinity, lastEnd: -Infinity, hung: undefined, sentOn: new Map(), banned: false }]));
   const violations: string[] = [];
   let at = START;
 
@@ -75,6 +83,8 @@ async function scenario(seed: number, seen: Seen): Promise<string[]> {
     // Every process has a clock of its own: once one is killed, nothing it was waiting for ever happens.
     const clock = new VirtualClock(at);
     const stop = new AbortController();
+    let stoppedAt = Infinity;
+    stop.signal.addEventListener('abort', () => (stoppedAt = clock.now()));
     const killed = Promise.withResolvers<never>();
     const kill = <T>(): Promise<T> => {
       seen.kills += 1;
@@ -88,6 +98,7 @@ async function scenario(seed: number, seen: Seen): Promise<string[]> {
       app: 'telegram',
       async login() {},
       async open({ account }) {
+        if (prng.chance(0.03)) stop.abort();
         await clock.sleep(prng.range(0, 20) * SECOND);
         const roll = prng.next();
         if (account === broken || roll < 0.08) {
@@ -101,12 +112,16 @@ async function scenario(seed: number, seen: Seen): Promise<string[]> {
           async check(batch) {
             const ledger = ledgers.get(account)!;
             const start = clock.now();
+            // Still running, so the hung lookup before this one was ended by its time limit.
+            if (ledger.hung !== undefined) ledger.lastEnd = ledger.hung.at + ledger.hung.limit;
+            ledger.hung = undefined;
             const day = localDay(start);
             const sent = (ledger.sentOn.get(day) ?? 0) + batch.length;
             const where = `seed ${seed}, account ${account}`;
             if (start - ledger.lastStart < pacing.minIntervalMs) violations.push(`${where}: a lookup ${start - ledger.lastStart} ms after the last one`);
             if (start - ledger.lastEnd < pacing.minIntervalMs) violations.push(`${where}: a lookup ${start - ledger.lastEnd} ms after the last one ended`);
             if (sent > pacing.dailyCap) violations.push(`${where}: ${sent} numbers on ${day}, the cap is ${pacing.dailyCap}`);
+            if (stop.signal.aborted) violations.push(`${where}: a lookup after Ctrl-C`);
             if (ledger.banned) violations.push(`${where}: used after its ban`);
             ledger.lastStart = start;
             ledger.sentOn.set(day, sent);
@@ -117,6 +132,12 @@ async function scenario(seed: number, seen: Seen): Promise<string[]> {
             if (outcome < 0.04) return kill();
             if (outcome < 0.07) {
               seen.hangs += 1;
+              ledger.hung = { at: start, limit: callLimits('telegram', config.apps.telegram, batch.length).checkMs };
+              // Whoever watches a run that hangs tends to press Ctrl-C.
+              if (prng.chance(0.5)) {
+                seen.aborts += 1;
+                void clock.sleep(prng.range(1, 60) * SECOND).then(() => stop.abort());
+              }
               return never();
             }
             if (outcome < 0.1) {
@@ -172,12 +193,22 @@ async function scenario(seed: number, seen: Seen): Promise<string[]> {
         sleep: (ms, signal) => (prng.chance(0.0005) ? kill() : clock.sleep(ms, signal)),
         callTimer: clock.sleep,
         // Longer than any lookup that answers, so that after Ctrl-C only the ones that hang are given up on.
-        closeTimeoutMs: 2 * MINUTE,
+        closeTimeoutMs: GRACE,
         random: () => prng.next(),
       });
       [summary] = await clock.drive(Promise.race([running, killed.promise]));
     } catch (error) {
       if ((error as Error).message !== 'killed') throw error;
+    }
+    for (const ledger of ledgers.values()) {
+      if (ledger.hung === undefined) continue;
+      if (summary !== undefined) {
+        const limit = ledger.hung.at + ledger.hung.limit;
+        const givenUp = stoppedAt + GRACE;
+        if (pacing.maxParallelAccounts > 1 && givenUp < limit) seen.abandoned += 1;
+        ledger.lastEnd = pacing.maxParallelAccounts > 1 ? Math.min(limit, givenUp) : limit;
+      }
+      ledger.hung = undefined;
     }
     if (summary !== undefined) {
       const unfinished = needed.filter((n) => !answered.has(n.e164));
@@ -200,7 +231,7 @@ async function scenario(seed: number, seen: Seen): Promise<string[]> {
 
 describe('no account is ever asked too soon or too often', () => {
   it(`holds over ${SCENARIOS} random scenarios with errors, throttles, bans, hung calls, Ctrl-C, kills and restarts`, async () => {
-    const seen: Seen = { lookups: 0, throttles: 0, errors: 0, hangs: 0, openFailures: 0, kills: 0, aborts: 0, parked: 0, capped: 0 };
+    const seen: Seen = { lookups: 0, throttles: 0, errors: 0, hangs: 0, abandoned: 0, openFailures: 0, kills: 0, aborts: 0, parked: 0, capped: 0 };
     const violations: string[] = [];
     for (let seed = 1; seed <= SCENARIOS; seed += 1) violations.push(...(await scenario(seed, seen)));
     expect(violations.slice(0, 20), `${violations.length} violations`).toEqual([]);

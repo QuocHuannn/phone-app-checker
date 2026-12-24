@@ -88,6 +88,27 @@ export function windowsProgram(...parts: string[]): string {
   return join(process.env.SystemRoot || 'C:\\Windows', ...parts);
 }
 
+export interface PowerShellCall {
+  command: string;
+  args: string[];
+  env: NodeJS.ProcessEnv;
+}
+
+/**
+ * How to run `script` in the PowerShell that comes with Windows. The script is always a fixed text of ours; `values` reach it
+ * as variables of its environment, so that nothing in them can become code. It is no file, so the rules about script files
+ * do not matter and are not touched.
+ */
+export function powershellCall(script: string, values: Record<string, string> = {}): PowerShellCall {
+  const home = windowsProgram('System32', 'WindowsPowerShell', 'v1.0');
+  return {
+    command: join(home, 'powershell.exe'),
+    args: ['-NoProfile', '-NonInteractive', '-Command', script],
+    // Its own modules only: it would look for commands in those of the user too, which can take long.
+    env: { ...process.env, PSModulePath: join(home, 'Modules'), ...values },
+  };
+}
+
 /** Windows ends a program 5 s after its window was closed, whatever it is doing. What still has to be saved needs some of that. */
 const WINDOW_CLOSED_LIMIT_MS = 3_000;
 

@@ -35,7 +35,7 @@ import type { LoginRun } from './menu/context.ts';
 import { withoutCommands } from './menu/wording.ts';
 import { reportBox } from './menu/closing.ts';
 import { keepAwake } from './keep-awake.ts';
-import { notifyCheckEnded, watchDisabledAccounts, type CheckOutcome } from './notify.ts';
+import { notificationsShown, notifyCheckEnded, watchDisabledAccounts, type CheckOutcome } from './notify.ts';
 import { canOpenFiles, openFile, openUrl, revealPath } from './open-url.ts';
 import { checkOutcome, rebuildOutcome, type RunOutcome } from './outcome.ts';
 import { planRun, storedWithoutConsent, withEmptyStore } from './plan.ts';
@@ -1290,7 +1290,7 @@ export async function exitWhenFlushed(
   streams: readonly { write(text: string, callback: () => void): unknown }[] = [process.stdout, process.stderr],
   exit: (code: number) => void = (value) => process.exit(value),
 ): Promise<void> {
-  await Promise.all(streams.map((stream) => new Promise<void>((resolve) => stream.write('', () => resolve()))));
+  await Promise.all([...streams.map((stream) => new Promise<void>((resolve) => stream.write('', () => resolve()))), notificationsShown()]);
   exit(code);
 }
 

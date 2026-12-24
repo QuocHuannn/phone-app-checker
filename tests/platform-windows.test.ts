@@ -9,6 +9,8 @@ import { assertAccountName, DISCARDED_LOGIN, ensureAccountDir, listAccountNames,
 import { groupsLetIn, runDoctor } from '../src/doctor.ts';
 import { bootstrapHome } from '../src/home.ts';
 import { readPhoneFile } from '../src/input.ts';
+import { isRunning } from '../src/job.ts';
+import { keepAwake } from '../src/keep-awake.ts';
 import { acquireRunLock, LOCK_FILE } from '../src/lock.ts';
 import { revealPath } from '../src/open-url.ts';
 import { assertSafeAppRoot, syncedFolderOf } from '../src/paths.ts';
@@ -269,6 +271,7 @@ describe.runIf(WINDOWS)('on a real Windows', () => {
     const { hold, pid } = JSON.parse(content) as { hold: string; pid: number };
     expect(() => openSync(hold, constants.O_RDONLY)).toThrow(/EBUSY/);
     expect(() => acquireRunLock(dir)).toThrow(/already running/);
+    expect(isRunning({ state: 'running', pid }, dir)).toBe(true);
     lock.release();
     expect(existsSync(hold)).toBe(false);
     expect(readdirSync(dir)).toEqual([]);
@@ -277,8 +280,27 @@ describe.runIf(WINDOWS)('on a real Windows', () => {
     expect(pid).toBe(process.pid);
     writeFileSync(join(dir, LOCK_FILE), content);
     writeFileSync(hold, '');
+    expect(isRunning({ state: 'running', pid }, dir)).toBe(false);
     acquireRunLock(dir).release();
     expect(existsSync(hold)).toBe(false);
+  });
+
+  // Only an administrator may see who keeps the computer awake; the one of a hosted runner is.
+  it.runIf(process.env.CI === 'true')('a check keeps the computer awake, until it ends or its process is killed', async () => {
+    const isHeld = (): boolean => /powershell\.exe/i.test(execFileSync(windowsProgram('System32', 'powercfg.exe'), ['/requests'], { encoding: 'utf8', windowsHide: true }));
+    const becomes = (held: boolean) => expect.poll(isHeld, { timeout: 30_000, interval: 500 }).toBe(held);
+    expect(isHeld()).toBe(false);
+    const stop = keepAwake();
+    await becomes(true);
+    stop();
+    await becomes(false);
+
+    const script = `import { keepAwake } from ${JSON.stringify(new URL('../src/keep-awake.ts', import.meta.url).href)}; keepAwake(); setTimeout(() => {}, 60_000);`;
+    const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--input-type=module', '-e', script], { stdio: 'inherit', windowsHide: true });
+    helpers.push(child);
+    await becomes(true);
+    child.kill();
+    await becomes(false);
   });
 
   it('a database next to a second process: both write, and neither loses the other one\'s answers', () => {

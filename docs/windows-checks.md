@@ -33,7 +33,7 @@ The runner is Windows **Server** without the protections of a normal PC, so a gr
 | W4 | No other machine code |
 | W5 | Longest path at most 135 characters, possible names, Windows line endings; no launcher uses `call` with a path or `%~dp0` outside its subroutine |
 | W6 | Extracted into a path with blanks and Vietnamese letters, every file marked as from the internet |
-| W7 | No Node.js on `PATH`, hostile `NODE_*` variables; the message when started inside the zip; a folder named `50% ^ & ! (Giảm) 100%`, by path and typed in Command Prompt, also installing and uninstalling; nothing starts without a place for the data |
+| W7 | No Node.js on `PATH`, hostile `NODE_*` variables; the message when started inside the zip; folders named `50% ^ & ! (Giảm) 100%` and `R&D`, by path and typed in Command Prompt, also installing and uninstalling; nothing starts without a place for the data |
 | W8 | First start creates the settings and proposes Vietnamese; a saved English stays |
 | W9 | The program folder is read-only |
 | W10 | `--version` |
@@ -75,5 +75,5 @@ Look at these on the same occasion: the picture of the icon, a double-click on i
 - **The mark of the internet is never removed** by the program. The guide asks the user to unblock the zip.
 - **A launcher finds itself in a subroutine** (`call :here`), before it changes the folder. `%~dp0` elsewhere follows the current folder when the name was typed in quotes, and `call` with a path reads `%` and `^` twice. So each launcher sets its variables itself, and nothing goes on without a place for the data.
 - **Only what is provably ours is deleted**, by name and place. An installation folder that is a link, or that holds the extracted zip, is refused.
-- **"Is it running?"** is asked by opening `node.exe` for writing, which Windows refuses while it runs. W16 and W17 prove it.
+- **"Is it running?"** is asked by opening `node.exe` for writing, which Windows refuses while it runs. W16 and W17 have to prove it.
 - **An installation puts each version into its own folder** and switches with one small file, because Windows cannot replace a program that is running.

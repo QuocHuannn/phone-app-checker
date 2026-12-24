@@ -140,7 +140,9 @@ Lần đầu bản mới mở dữ liệu của bạn, nó có thể nâng cấp
 3. Bấm đúp **Go cai dat** trong thư mục đã giải nén. Nếu đã xóa thư mục đó, hãy mở `%LOCALAPPDATA%\Programs\phone-app-checker`; ở đó cũng có file này.
 4. Chương trình hỏi có xóa luôn dữ liệu không. Gõ `XOA` rồi nhấn Enter để xóa; chỉ nhấn Enter để giữ lại.
 
-File của bạn, như danh sách và kết quả, không bị xóa, kể cả khi bạn để nhầm trong thư mục của chương trình hay thư mục dữ liệu: chương trình cho biết chúng nằm ở đâu.
+File của bạn, như danh sách và kết quả, không bị xóa, kể cả khi bạn để nhầm ngay trong thư mục của chương trình hay thư mục dữ liệu: chương trình cho biết chúng nằm ở đâu.
+
+**Trừ các file nằm trong những thư mục con của riêng chương trình**: `app` và `runtime` (bị xóa khi cập nhật hoặc gỡ cài đặt), và `data\sessions` (bị xóa khi bạn gõ `XOA`). Đừng để file của bạn ở đó.
 
 ## 9. Sự cố thường gặp
 

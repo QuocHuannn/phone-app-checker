@@ -4,7 +4,7 @@ import { stringify } from 'csv-stringify/sync';
 import { stringify as createCsvStringifier } from 'csv-stringify';
 import { APP_SCOPE } from './adapters/index.ts';
 import type { InputEntry } from './csv.ts';
-import { assertWritableFolder } from './platform.ts';
+import { assertWritableFolder, isPossibleFileName } from './platform.ts';
 import { replaceFile, writeAll } from './replace-file.ts';
 import { safeStat } from './safe-stat.ts';
 import { isFresh } from './scheduler.ts';
@@ -312,7 +312,7 @@ export function isPriorReport(path: string): boolean {
 }
 
 /** Why a path cannot take the report. `foreign` and `symlink` give way to `force`; the others never do. */
-export type ReportTargetProblem = 'input' | 'data' | 'symlink' | 'not_a_file' | 'foreign' | 'no_folder' | 'read_only_folder';
+export type ReportTargetProblem = 'input' | 'data' | 'symlink' | 'not_a_file' | 'foreign' | 'no_folder' | 'read_only_folder' | 'bad_name';
 
 const TARGET_TEXT = {
   input: 'reportIsInput',
@@ -322,6 +322,7 @@ const TARGET_TEXT = {
   foreign: 'errFileTaken',
   no_folder: 'errFolderGone',
   read_only_folder: 'reportFolderReadOnly',
+  bad_name: 'errFileName',
 } as const satisfies Record<ReportTargetProblem, string>;
 
 /** A refused report path: `path`, or its folder when that is what is wrong. The message is for the command line; `problem` lets a screen offer a way out. */
@@ -336,10 +337,13 @@ export class ReportTargetError extends UserError<(typeof TARGET_TEXT)[ReportTarg
 }
 
 /**
- * Refuse a report path whose folder is missing or not writable. Asked before a check starts: the report is written at the
+ * Refuse a report path whose folder is missing or not writable, or with a name that Windows cannot give a file. Asked before a check starts: the report is written at the
  * very end, which can be days later.
  */
 export function checkReportFolder(path: string): void {
+  if (!isPossibleFileName(basename(path))) {
+    throw new ReportTargetError('bad_name', path, `--out ${path}: Windows cannot give a file this name; leave out < > : " | ? * and choose another one`);
+  }
   const folder = dirname(resolve(path));
   if (safeStat(folder)?.isDirectory() !== true) {
     throw new ReportTargetError('no_folder', folder, `--out ${path}: the folder ${folder} does not exist; create it first or choose another place`);

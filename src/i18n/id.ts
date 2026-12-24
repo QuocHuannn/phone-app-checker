@@ -1221,6 +1221,7 @@ export const id = {
   errDiskFull: 'Disk penuh. Kosongkan sebagian ruang, lalu coba lagi.',
   errNoAccess: ({ path }) => `Komputer ini tidak mengizinkan program memakai ${path}. Periksa apakah Anda boleh membuka dan mengubahnya, lalu coba lagi.`,
   errFileBusy: ({ path }) => `File ${path} sedang terbuka di program lain. Tutup di sana, lalu coba lagi.`,
+  errFileName: 'Windows tidak mengizinkan nama file ini. Hilangkan karakter < > : " | ? * lalu coba lagi.',
   errNetwork: 'Tidak ada sambungan ke aplikasi. Periksa koneksi internet, lalu coba lagi.',
   errSystem: ({ code }) => `Komputer ini menolak sesuatu yang diperlukan program (${code}). Coba lagi; jika terus terjadi, mintalah bantuan orang yang mengurus komputer ini.`,
   errAppLoad: ({ app }) => `Bagian program untuk ${app} tidak dapat dijalankan. Pasang ulang program ini, lalu coba lagi.`,

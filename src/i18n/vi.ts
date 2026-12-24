@@ -1220,6 +1220,7 @@ export const vi = {
   errDiskFull: 'Ổ đĩa đã đầy. Hãy dọn bớt rồi thử lại.',
   errNoAccess: ({ path }) => `Máy không cho chương trình dùng ${path}. Hãy kiểm tra xem bạn có quyền mở và sửa không rồi thử lại.`,
   errFileBusy: ({ path }) => `File ${path} đang mở ở chương trình khác. Hãy đóng file ở đó rồi thử lại.`,
+  errFileName: 'Windows không cho đặt tên file như vậy. Hãy bỏ các ký tự < > : " | ? * rồi thử lại.',
   errNetwork: 'Không kết nối được với app. Hãy kiểm tra mạng rồi thử lại.',
   errSystem: ({ code }) => `Máy từ chối một việc mà chương trình cần làm (${code}). Hãy thử lại; nếu vẫn bị, hãy nhờ người phụ trách máy tính xem giúp.`,
   errAppLoad: ({ app }) => `Không khởi động được phần dành cho ${app}. Hãy cài lại chương trình rồi thử lại.`,

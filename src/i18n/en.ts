@@ -1312,6 +1312,7 @@ export const en = {
   errDiskFull: 'The disk is full. Free some space, then try again.',
   errNoAccess: ({ path }: { path: string }) => `This computer does not let the program use ${path}. Check that you may open and change it, then try again.`,
   errFileBusy: ({ path }: { path: string }) => `The file ${path} is open in another program. Close it there, then try again.`,
+  errFileName: 'Windows does not allow this file name. Leave out these characters: < > : " | ? *. Then try again.',
   errNetwork: 'There is no connection to the app. Check the internet connection, then try again.',
   errSystem: ({ code }: { code: string }) => `This computer refused something the program needs (${code}). Try again; if it keeps happening, ask whoever looks after this computer.`,
   errAppLoad: ({ app }: { app: string }) => `The part of the program for ${app} could not be started. Install the program again, then try again.`,

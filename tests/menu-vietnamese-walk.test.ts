@@ -238,7 +238,8 @@ describe('the menu in Vietnamese', () => {
     const change: Partial<MenuHost> = { openFile: async (path) => (rmSync(path), true) };
     expectVietnamese(await visit('trial', { answers: ['1', template, '1', '2'], change }), 'trialOpened', 'fileNotFound');
     expectVietnamese(await visit('trial', { answers: ['1', join(dir, 'gone', 'mau.csv')] }), 'trialNotSaved');
-    mkdirSync(join(dir, 'closed'), { mode: 0o500 });
+    mkdirSync(join(dir, 'closed'));
+    deny(join(dir, 'closed'), 'changes');
     expectVietnamese(await visit('trial', { answers: ['1', join(dir, 'closed', 'mau.csv')] }), 'trialNotSaved');
   });
 

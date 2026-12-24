@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { main } from '../src/cli.ts';
 import { loadConfig } from '../src/config.ts';
@@ -17,6 +18,7 @@ import { REPORT_HEADER, reportLine } from './helpers/report-rows.ts';
 import { homeEnv, useHome } from './helpers/home-env.ts';
 import { expectMode } from './helpers/modes.ts';
 import { allow, deny } from './helpers/permissions.ts';
+import { dropped } from './helpers/dropped.ts';
 
 const REPO = resolve(import.meta.dirname, '..');
 const CSV = ['name,phone', 'An,0901234567', 'Binh,+65 9123 4567', ''].join('\n');
@@ -269,9 +271,7 @@ describe('1 - check a list', () => {
   it('accepts a dragged path: quoted, escaped spaces, file:// and ~', async () => {
     const spaced = join(work, 'My Customers (1).csv');
     writeFileSync(spaced, CSV);
-    const escaped = spaced.replace(/[ ()]/g, (c) => `\\${c}`);
-    const fileUrl = `file://${encodeURI(spaced)}`;
-    for (const typed of [`${escaped} `, `'${spaced}' `, `"${spaced}"`, fileUrl]) {
+    for (const typed of [dropped(spaced), `'${spaced}' `, `"${spaced}"`, pathToFileURL(spaced).href]) {
       const f = fixture(['1', typed, '1', '0'], { accounts: { telegram: ['a'] } });
       await runMenu(f.host);
       expect(f.runs[0]?.at(-1)).toBe(spaced);
@@ -300,7 +300,8 @@ describe('1 - check a list', () => {
     const screen = f.flat();
     expect(screen.replaceAll(' ', '')).toContain(`File not found: ${join(work, 'nope.csv')}`.replaceAll(' ', ''));
     expect(screen.replaceAll(' ', '')).toContain(`This is not a file: ${work}`.replaceAll(' ', ''));
-    if (!readable) expect(screen.replaceAll(' ', '')).toContain('Cannot read the file (no permission):'.replaceAll(' ', ''));
+    // Windows says so only when the file is read.
+    if (!readable) expect(screen).toMatch(process.platform === 'win32' ? /cannot be read\./ : /Cannot read the file \(no permission\):/);
     expect(f.runs).toEqual([]);
     expect(screen).toContain('Goodbye.');
   });
@@ -545,7 +546,7 @@ describe('paths that cannot even be looked at', () => {
     const f = fixture(['1', PASTED, CSV_PATH(), '5', PASTED, '', '1', '0'], { accounts: { telegram: ['a'] } });
     expect(await runMenu(f.host)).toBe(0);
     expect(f.flat()).toContain('File not found:');
-    expect(f.flat()).toContain('This cannot be used as a result file:');
+    expect(f.flat()).toContain(process.platform === 'win32' ? 'Windows does not allow this file name.' : 'This cannot be used as a result file:');
     expect(f.runs).toHaveLength(1);
   });
 

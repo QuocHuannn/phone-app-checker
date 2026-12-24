@@ -1178,6 +1178,7 @@ export const zh = {
   errDiskFull: '磁盘已满。请清理一些空间，然后重试。',
   errNoAccess: ({ path }) => `这台电脑不允许程序使用 ${path}。请检查你是否有权打开和修改它，然后重试。`,
   errFileBusy: ({ path }) => `文件 ${path} 正在其他程序中打开。请先在那里关闭，然后重试。`,
+  errFileName: 'Windows 不允许使用这个文件名。请去掉 < > : " | ? * 这些字符，然后重试。',
   errNetwork: '无法连接到应用。请检查网络连接，然后重试。',
   errSystem: ({ code }) => `这台电脑拒绝了程序需要的一项操作 (${code})。请重试; 如果一直这样，请让负责这台电脑的人帮忙。`,
   errAppLoad: ({ app }) => `无法启动程序中用于 ${app} 的部分。请重新安装本程序，然后重试。`,

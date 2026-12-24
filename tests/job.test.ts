@@ -168,7 +168,7 @@ describe('the record of a run', () => {
     expect(runs()[0]?.input).toMatchObject({ column: 1 });
     writeFileSync(list, 'Hotline 0283 822 1234,n\n0912345678,x\n');
     await check('--column', '1');
-    expect(readFileSync(join(data, 'runs.json'), 'utf8')).not.toContain('822');
+    expect(readFileSync(join(data, 'runs.json'), 'utf8')).not.toMatch(/Hotline|0283|822 1234/);
   });
 
   it('left running by a process that is gone is an interrupted run', async () => {

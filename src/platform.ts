@@ -65,6 +65,19 @@ export function assertWritableFolder(dir: string): void {
   unlinkSync(probe);
 }
 
+const WINDOWS_DEVICE = /^(?:con|prn|aux|nul|com\d|lpt\d)$/i;
+
+/** Whether Windows keeps this name, with or without an ending, for a device. */
+export const isDeviceName = (name: string): boolean => WINDOWS_DEVICE.test(name.split('.', 1)[0] ?? '');
+
+/**
+ * Whether Windows can give a file this name. It refuses most of the others, but `a: b.xlsx` it takes: that is a part of a
+ * file `a` which no program shows, and the content would seem to be lost.
+ */
+export function isPossibleFileName(name: string, platform: NodeJS.Platform = process.platform): boolean {
+  return platform !== 'win32' || (name.length <= 255 && !/[<>:"/\\|?*\u0000-\u001f]|[. ]$/.test(name) && !isDeviceName(name));
+}
+
 /** Where Windows programs keep what belongs to one user of this computer. */
 export function localAppData(env: NodeJS.ProcessEnv = process.env): string {
   return env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local');

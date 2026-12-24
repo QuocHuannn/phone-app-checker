@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { StringDecoder } from 'node:string_decoder';
-import { windowsProgram } from '../../src/platform.ts';
+import { POWERSHELL, POWERSHELL_ENV } from './powershell.ts';
 import type { PtyDriver } from './pty.ts';
 
 /**
@@ -92,9 +92,9 @@ export const windowsPty: PtyDriver = {
   available: () => process.platform === 'win32',
   start: ({ command, args, env, cwd, columns, rows }) => {
     const encoded = Buffer.from(BRIDGE, 'utf16le').toString('base64');
-    const child = spawn(windowsProgram('System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], {
+    const child = spawn(POWERSHELL, ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], {
       // The program inherits these too; the paths in a command line of a test hold no quotes.
-      env: { ...env, PTY_COMMAND: [command, ...args].map((part) => `"${part}"`).join(' '), PTY_FOLDER: cwd, PTY_COLUMNS: String(columns), PTY_ROWS: String(rows) },
+      env: { ...env, ...POWERSHELL_ENV, PTY_COMMAND: [command, ...args].map((part) => `"${part}"`).join(' '), PTY_FOLDER: cwd, PTY_COLUMNS: String(columns), PTY_ROWS: String(rows) },
       cwd,
       stdio: ['pipe', 'pipe', 'inherit'],
       windowsHide: true,

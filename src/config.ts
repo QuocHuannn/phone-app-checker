@@ -2,7 +2,7 @@ import { chmodSync, closeSync, constants, existsSync, fchmodSync, fsyncSync, mkd
 import { createRequire } from 'node:module';
 import type { isSupportedCountry } from 'libphonenumber-js/max';
 import { join, resolve } from 'node:path';
-import { IS_WINDOWS, openNoFollow } from './platform.ts';
+import { IS_WINDOWS, isDeviceName, openNoFollow } from './platform.ts';
 import { writePrivateFileAtomic } from './private-file.ts';
 import type { MessageArgs, MessageKey } from './i18n/index.ts';
 import type { App, PacingSettings } from './types.ts';
@@ -426,8 +426,6 @@ export function loadConfig(path?: string, home?: string, onUpgrade: (backup: str
 /** Account names become directory names, so keep them to a safe alphabet. */
 const ACCOUNT_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
 
-/** Names of devices, which Windows does not give to folders. */
-const WINDOWS_DEVICE = /^(?:con|prn|aux|nul|com\d|lpt\d)$/i;
 
 export function assertAccountName(name: string): void {
   if (!ACCOUNT_NAME_PATTERN.test(name)) {
@@ -435,7 +433,7 @@ export function assertAccountName(name: string): void {
       message: `Invalid account name "${name}": use 1-32 letters, digits, "-" or "_", starting with a letter or digit`,
     });
   }
-  if (IS_WINDOWS && WINDOWS_DEVICE.test(name)) {
+  if (IS_WINDOWS && isDeviceName(name)) {
     throw new UserError('accountNameDevice', [{ name }], { message: `Invalid account name "${name}": Windows keeps this name for a device; choose another one` });
   }
 }

@@ -12,13 +12,14 @@ import { readPhoneFile } from '../src/input.ts';
 import { acquireRunLock, LOCK_FILE } from '../src/lock.ts';
 import { revealPath } from '../src/open-url.ts';
 import { assertSafeAppRoot, syncedFolderOf } from '../src/paths.ts';
-import { assertWritableFolder, localAppData, openNoFollow, windowsProgram } from '../src/platform.ts';
+import { assertWritableFolder, isPossibleFileName, localAppData, openNoFollow, windowsProgram } from '../src/platform.ts';
 import { isOpenInSpreadsheet } from '../src/replace-file.ts';
 import { checkReportFolder, checkReportTarget, writeReport } from '../src/report.ts';
 import { Store } from '../src/store.ts';
 import { createUi } from '../src/ui.ts';
 import { userMessage } from '../src/user-error.ts';
 import { allow, deny } from './helpers/permissions.ts';
+import { POWERSHELL, POWERSHELL_ENV } from './helpers/powershell.ts';
 import { reportRows } from './helpers/report-rows.ts';
 import { writeTestWorkbook } from './helpers/workbook.ts';
 
@@ -36,7 +37,7 @@ beforeEach(() => {
 afterEach(async () => {
   vi.unstubAllEnvs();
   for (const helper of helpers.splice(0)) {
-    if (helper.exitCode !== null) continue;
+    if (helper.exitCode !== null || helper.signalCode !== null) continue;
     const gone = new Promise((resolve) => helper.once('exit', resolve));
     helper.kill();
     await gone;
@@ -63,6 +64,16 @@ describe('the terminal tier and its icons', () => {
     const full = createUi(TTY, { TERM: 'xterm-256color' }, 'neutral', 'darwin').icons;
     expect(createUi(TTY, { WT_SESSION: 'a-b-c' }, 'neutral', 'win32').icons).toEqual(full);
     expect(createUi(TTY, { TERM_PROGRAM: 'vscode' }, 'neutral', 'win32').icons).toEqual(full);
+  });
+});
+
+describe('the name of a result', () => {
+  it('is refused where Windows would not make the file, or hide the content in a part of another one', () => {
+    for (const name of ['kết quả: tháng 12.xlsx', 'a?.csv', 'a|b.csv', '24/12.xlsx', 'nul.xlsx', 'COM1', 'a.xlsx.', `${'x'.repeat(300)}.csv`]) {
+      expect(isPossibleFileName(name, 'win32'), name).toBe(false);
+      expect(isPossibleFileName(name, 'darwin'), name).toBe(true);
+    }
+    for (const name of ['kết quả tháng 12 (mới), 100%.xlsx', 'console.csv', '.hidden', 'a.b.c.xlsx']) expect(isPossibleFileName(name, 'win32'), name).toBe(true);
   });
 });
 
@@ -110,8 +121,8 @@ describe.runIf(WINDOWS)('on a real Windows', () => {
   /** A program that keeps `path` open the way Excel does: others may read it, not write, rename or delete it. */
   async function openLikeExcel(path: string, share: 'Read' | 'None' = 'Read', ms = 60_000): Promise<ChildProcess> {
     const script = `$f = [IO.File]::Open($env:HELD, 'Open', 'ReadWrite', '${share}'); [Console]::Out.WriteLine('open'); Start-Sleep -Milliseconds ${ms}; $f.Close()`;
-    const child = spawn(windowsProgram('System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', script], {
-      env: { ...process.env, HELD: path },
+    const child = spawn(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', script], {
+      env: { ...process.env, ...POWERSHELL_ENV, HELD: path },
       stdio: ['ignore', 'pipe', 'inherit'],
       windowsHide: true,
     });
@@ -205,6 +216,12 @@ describe.runIf(WINDOWS)('on a real Windows', () => {
     }
     expect(() => assertWritableFolder(locked)).not.toThrow();
     expect(readdirSync(locked)).toEqual([]);
+  });
+
+  it('a check does not start with a result name that Windows cannot give a file', () => {
+    const refusal = (() => { try { checkReportFolder(join(dir, 'kết quả: tháng 12.xlsx')); return undefined; } catch (error) { return error; } })();
+    expect(userMessage(refusal, 'vi')).toContain('Hãy bỏ các ký tự < > : " | ? *');
+    expect(readdirSync(dir)).toEqual([]);
   });
 
   it('a report that is open in Excel is kept, and the new one goes beside it', async () => {
@@ -323,7 +340,7 @@ describe.runIf(WINDOWS)('on a real Windows', () => {
         Start-Sleep -Milliseconds 250
       }
       exit 1`;
-    const shown = execFileSync(windowsProgram('System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true });
+    const shown = execFileSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true, env: { ...process.env, ...POWERSHELL_ENV } });
     expect(shown.trim()).toBe(folder);
   });
 

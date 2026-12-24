@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { windowsProgram } from '../../src/platform.ts';
+import { POWERSHELL, POWERSHELL_ENV } from './powershell.ts';
 
 /*
  * What a person does to a console window of Windows. `child.kill()` is no stand-in there: whatever the signal, it ends the
@@ -17,8 +17,6 @@ Add-Type -Namespace Native -Name Console -MemberDefinition @'
 [DllImport("user32.dll", SetLastError = true)] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
 '@
 `;
-
-const POWERSHELL = windowsProgram('System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 
 /** Joins the console of the process `$target`, as only a process that shares it may touch it. */
 const ATTACH = `${NATIVE}$ignored = [Native.Console]::FreeConsole()
@@ -42,7 +40,7 @@ $ignored = [Native.Console]::FreeConsole()
 function powershell(script: string, env: Record<string, string>): ChildProcess {
   const encoded = Buffer.from(script, 'utf16le').toString('base64');
   return spawn(POWERSHELL, ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], {
-    env: { ...process.env, ...env },
+    env: { ...process.env, ...POWERSHELL_ENV, ...env },
     stdio: ['ignore', 'pipe', 'inherit'],
     windowsHide: true,
   });

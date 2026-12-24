@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '../src/config.ts';
 import { saveTelegramCredentials } from '../src/config-write.ts';
@@ -11,6 +11,7 @@ import { displayWidth, stripAnsi } from '../src/ui.ts';
 import { fakeTty, type FakeTty } from './helpers/fake-tty.ts';
 import { wayTo } from './helpers/menu-io.ts';
 import { screenGrid } from './helpers/screen-grid.ts';
+import { dropped } from './helpers/dropped.ts';
 
 const ESC = '\u001b';
 const UP = `${ESC}[A`;
@@ -435,19 +436,20 @@ describe('the file step: recent files, preview, app checklist', () => {
 
   it('a file dropped on the list is taken as the file, whatever letters its path has; one that is not there is explained', async () => {
     seed('a.csv');
-    const dropped = join(work, 'clear 1.csv');
-    writeFileSync(dropped, CSV);
+    const file = join(work, 'clear 1.csv');
+    const gone = resolve('/nowhere/b.csv');
+    writeFileSync(file, CSV);
     const tty = fakeTty({ columns: 100 });
     const { host, runs } = build(tty.io, { accounts: { telegram: ['x'] } });
     const done = runMenu(host);
     let at = await answer(tty, 'q quit', '1');
-    at = await answer(tty, 'Choose your phone list', `${dropped.replaceAll(' ', '\\ ')} `, at);
+    at = await answer(tty, 'Choose your phone list', dropped(file), at);
     // The list waits a moment for the rest of a long path.
     await vi.waitFor(() => expect(view(tty).slice(at)).toContain('List clear 1.csv'));
     at = await answer(tty, PLAN, 'b', at);
-    at = await answer(tty, 'Choose your phone list', '/nowhere/b.csv', at);
-    await vi.waitFor(() => expect(view(tty).slice(at)).toContain('File not found: /nowhere/b.csv'));
-    at = await answer(tty, 'File not found: /nowhere/b.csv', ESC, at);
+    at = await answer(tty, 'Choose your phone list', gone, at);
+    await vi.waitFor(() => expect(view(tty).slice(at)).toContain(`File not found: ${gone}`));
+    at = await answer(tty, `File not found: ${gone}`, ESC, at);
     await quitFrom(tty, at);
     await done;
     expect(runs).toEqual([]);

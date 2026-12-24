@@ -51,7 +51,8 @@ describe.skipIf(!systemPty.available())('one number in a real terminal, Vietname
     await play([{ see: vi('oneAnother'), press: 'esc' }, { see: '-> back' }]);
     expect(await exited).toBe(0);
     expect(said()).not.toMatch(/Error|undefined/);
-    expect(readdirSync(dir).filter((name) => name !== 'Library')).toEqual(['app']);
+    // Beside the app folder only the note that a command is running, where each system keeps such things.
+    expect(readdirSync(dir).filter((name) => !['Library', '.local', 'AppData'].includes(name))).toEqual(['app']);
     expect(existsSync(join(dir, 'app', 'data', 'runs.json'))).toBe(false);
     expect(existsSync(join(dir, 'network.log'))).toBe(false);
   });

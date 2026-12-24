@@ -1222,6 +1222,7 @@ export const ms = {
   errDiskFull: 'Cakera penuh. Kosongkan sedikit ruang, kemudian cuba lagi.',
   errNoAccess: ({ path }) => `Komputer ini tidak membenarkan program menggunakan ${path}. Semak sama ada anda dibenarkan membuka dan mengubahnya, kemudian cuba lagi.`,
   errFileBusy: ({ path }) => `Fail ${path} sedang dibuka dalam program lain. Tutup di sana, kemudian cuba lagi.`,
+  errFileName: 'Windows tidak membenarkan nama fail ini. Buang aksara < > : " | ? * kemudian cuba lagi.',
   errNetwork: 'Tiada sambungan ke aplikasi. Semak sambungan internet, kemudian cuba lagi.',
   errSystem: ({ code }) => `Komputer ini menolak sesuatu yang diperlukan oleh program (${code}). Cuba lagi; jika terus berlaku, minta bantuan orang yang menjaga komputer ini.`,
   errAppLoad: ({ app }) => `Bahagian program untuk ${app} tidak dapat dimulakan. Pasang semula program ini, kemudian cuba lagi.`,

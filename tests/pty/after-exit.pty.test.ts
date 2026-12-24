@@ -34,8 +34,8 @@ describe.skipIf(!systemPty.available())('the terminal after the program', () => 
       columns: 80,
       rows: 24,
     });
-    // One letter at a time: a terminal that is still in raw mode would give the first one at once.
-    await terminal.play([...steps, { see: 'shell>', type: 'a' }, { see: 'shell> a', after: 300, type: 'b', press: 'enter' }, { see: 'read "ab"' }]);
+    // One letter at a time: a terminal that is still in raw mode would give the first one at once. Only the letter is new then.
+    await terminal.play([...steps, { see: 'shell>', type: 'a' }, { see: 'a', after: 300, type: 'b', press: 'enter' }, { see: 'read "ab"' }]);
     expect(await terminal.exited).toBe(0);
   });
 });

@@ -5,7 +5,9 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createProgram } from '../src/cli.ts';
 import {
+  acquireLifecycleExclusive,
   acquireLifecycleShared,
+  CommandsRunningError,
   LIFECYCLE_BARRIER,
   LIFECYCLE_DIR_NAME,
   LIFECYCLE_SHARED,
@@ -70,6 +72,37 @@ describe('lifecycleDir', () => {
   });
 });
 
+describe('acquireLifecycleExclusive', () => {
+  it('keeps commands out until released, and gives up while one runs without leaving a barrier', async () => {
+    const command = acquireLifecycleShared(lc);
+    await expect(acquireLifecycleExclusive(lc, { waitMs: 0 })).rejects.toBeInstanceOf(CommandsRunningError);
+    expect(existsSync(barrier)).toBe(false);
+    command.release();
+    const hold = await acquireLifecycleExclusive(lc, { waitMs: 0 });
+    expect(() => acquireLifecycleShared(lc)).toThrow(/in progress/);
+    await expect(acquireLifecycleExclusive(lc)).rejects.toThrow(/in progress/);
+    hold.release();
+    acquireLifecycleShared(lc).release();
+  });
+
+  it('waits for a command that is about to end, and clears what a crashed one left', async () => {
+    const command = acquireLifecycleShared(lc);
+    writeFileSync(join(lc, LIFECYCLE_SHARED, `${deadPid()}.0123456789abcdef`), '{}');
+    // On Windows the number of a crashed command may belong to somebody else by now.
+    if (process.platform === 'win32') writeFileSync(join(lc, LIFECYCLE_SHARED, `${livePid()}.0123456789abcdef`), '{}');
+    setTimeout(() => command.release(), 100);
+    const hold = await acquireLifecycleExclusive(lc);
+    expect(registrations()).toEqual([]);
+    hold.release();
+  });
+
+  it('never breaks the barrier of an interrupted installation', async () => {
+    writeBarrier(deadPid());
+    await expect(acquireLifecycleExclusive(lc)).rejects.toThrow(/interrupted/);
+    expect(existsSync(barrier)).toBe(true);
+  });
+});
+
 describe('acquireLifecycleShared', () => {
   it('registers <pid>.<token> for the duration of the hold, idempotent release, no leaked exit handler', () => {
     const before = process.listenerCount('exit');
@@ -77,7 +110,10 @@ describe('acquireLifecycleShared', () => {
     const [name] = registrations();
     expect(registrations()).toHaveLength(1);
     expect(name).toMatch(new RegExp(`^${process.pid}\\.[0-9a-f]{16}$`));
-    expect(JSON.parse(readFileSync(join(lc, LIFECYCLE_SHARED, name ?? ''), 'utf8')).pid).toBe(process.pid);
+    const read = (): string => readFileSync(join(lc, LIFECYCLE_SHARED, name ?? ''), 'utf8');
+    // On Windows nobody else can open it: that, not the process number, shows that the command still runs.
+    if (process.platform === 'win32') expect(read).toThrow(/EBUSY/);
+    else expect(JSON.parse(read()).pid).toBe(process.pid);
     expect(process.listenerCount('exit')).toBe(before + 1);
     hold.release();
     hold.release();

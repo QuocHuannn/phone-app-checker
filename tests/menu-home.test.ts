@@ -253,6 +253,12 @@ describe('in the menu', () => {
       expect(screen).toContain(WELCOME);
     });
 
+    it('a launcher can say which language to propose; the question still comes', async () => {
+      const screen = await walk(['b', '0', '0'], { env: { LANG: 'en_US.UTF-8', PHONE_APP_CHECKER_DEFAULT_LANG: 'vi' } });
+      expect(screen).toContain(QUESTION);
+      expect(saved).toEqual(['vi']);
+    });
+
     it('leaving at the question means that it was not answered: it comes again', async () => {
       const terminal = scriptedTerminal([]);
       expect(await runMenu(hostOf(terminal.io))).toBe(0);

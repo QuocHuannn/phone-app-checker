@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { closeSync, constants, linkSync, mkdirSync, openSync, readFileSync, rmSync, unlinkSync, writeSync } from 'node:fs';
+import { closeSync, constants, linkSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, unlinkSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { userHomeDir } from './paths.ts';
@@ -338,18 +338,19 @@ function publishRunLock(
 }
 
 // ---------------------------------------------------------------------------------------------
-// Lifecycle exclusion: install.sh / uninstall.sh (maintenance) versus every CLI command.
+// Lifecycle exclusion: installing and uninstalling (maintenance) versus every CLI command.
 //
 // One directory per user, outside every tree that install, reinstall or purge replaces, so it works
 // for any PHONE_APP_CHECKER_HOME, --config or external dataDir:
 //   <dir>/shared/<pid>.<token>   one file per running command (shared hold)
-//   <dir>/maintenance.lock       exclusive barrier published by install.sh / uninstall.sh
+//   <dir>/maintenance.lock       exclusive barrier published by whoever installs or uninstalls
 // A command registers its file FIRST and only then looks for the barrier; maintenance publishes the
 // barrier FIRST and only then looks for registered commands. Both sides write before they read, so
 // they cannot miss each other. Registrations of dead processes are ignored by maintenance (and
 // deleted there). A barrier whose owner died is never broken: everything fails closed until a
 // person has checked that nothing runs and removed it (see barrierError).
-// release/install.sh and release/uninstall.sh implement the maintenance side of the same protocol.
+// release/install.sh and release/uninstall.sh implement the maintenance side of the same protocol;
+// on Windows that side is `acquireLifecycleExclusive`, used by release/windows/setup.ts.
 // ---------------------------------------------------------------------------------------------
 
 export const LIFECYCLE_DIR_NAME = 'phone-app-checker-lifecycle';
@@ -398,6 +399,29 @@ function barrierError(barrier: string, owner: number, alive: boolean): Error {
 }
 
 /**
+ * Publish the registration `mine`. Returns what ends it. On Windows the file stays open for nobody else as long as the command
+ * runs, for the same reason as the file of `takeHold`: its process number alone proves nothing after a crash.
+ */
+function register(mine: string, content: string): () => void {
+  if (!IS_WINDOWS) {
+    if (!tryPublish(mine, content)) throw new Error(`Could not register as ${mine}`);
+    return () => unlinkSync(mine);
+  }
+  const fd = openSync(mine, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | EXCLUSIVE_OPEN, 0o600);
+  try {
+    writeFully(fd, content);
+  } catch (error) {
+    closeSync(fd);
+    unlinkSync(mine);
+    throw error;
+  }
+  return () => {
+    closeSync(fd);
+    unlinkSync(mine);
+  };
+}
+
+/**
  * Register this process as a running command. Throws when maintenance holds (or abandoned) the
  * barrier; the caller must do so BEFORE it creates, reads or writes anything of the app.
  */
@@ -408,10 +432,11 @@ export function acquireLifecycleShared(dir: string, options: LifecycleOptions = 
   const mine = join(shared, `${pid}.${randomBytes(8).toString('hex')}`);
 
   // A finishing uninstall may remove the (then empty) directories between mkdir and publish: retry.
+  let unregister: () => void;
   for (let attempt = 0; ; attempt++) {
     mkdirSync(shared, { recursive: true, mode: 0o700 });
     try {
-      if (!tryPublish(mine, newToken(pid))) throw new Error(`Could not register in ${shared}`);
+      unregister = register(mine, newToken(pid));
       break;
     } catch (error) {
       if (errorCode(error) !== 'ENOENT' || attempt >= 3) throw error;
@@ -424,7 +449,7 @@ export function acquireLifecycleShared(dir: string, options: LifecycleOptions = 
     released = true;
     process.off('exit', release);
     try {
-      unlinkSync(mine);
+      unregister();
     } catch {
       // Already removed (a finished maintenance run cleans registrations of dead processes).
     }
@@ -440,4 +465,60 @@ export function acquireLifecycleShared(dir: string, options: LifecycleOptions = 
   }
   process.on('exit', release);
   return { release };
+}
+
+/** Commands were still running when somebody wanted to install or uninstall. */
+export class CommandsRunningError extends Error {
+  /** Their registrations. */
+  readonly files: readonly string[];
+  constructor(files: readonly string[]) {
+    super(`A phone-app-checker command is running (${files.join(', ')}).`);
+    this.name = 'CommandsRunningError';
+    this.files = files;
+  }
+}
+
+/** Registrations of commands that still run; those of ended ones are deleted, they hold nothing. */
+function runningCommands(shared: string, isAlive: (pid: number) => boolean): string[] {
+  return readdirSync(shared).flatMap((name) => {
+    const pid = Number(/^(\d+)\./.exec(name)?.[1]);
+    if (!(pid > 0)) return [];
+    const file = join(shared, name);
+    if (isAlive(pid) && (!IS_WINDOWS || isHeld(file))) return [file];
+    rmSync(file, { force: true });
+    return [];
+  });
+}
+
+/**
+ * Keep every command from starting while the program is installed or removed. Throws when another installation holds or
+ * abandoned the barrier, and `CommandsRunningError` when a command still runs after `waitMs`. Released on exit as well.
+ */
+export async function acquireLifecycleExclusive(dir: string, { pid = process.pid, isAlive = processExists, waitMs = 3_000 }: LifecycleOptions & { waitMs?: number } = {}): Promise<LifecycleHold> {
+  const barrier = join(dir, LIFECYCLE_BARRIER);
+  const shared = join(dir, LIFECYCLE_SHARED);
+  mkdirSync(shared, { recursive: true, mode: 0o700 });
+  const mine = newToken(pid);
+  if (!tryPublish(barrier, mine)) {
+    const owner = readLockPid(barrier) ?? -1;
+    throw barrierError(barrier, owner, owner > 0 && isAlive(owner));
+  }
+  const release = (): void => {
+    process.off('exit', release);
+    // Only a barrier that is still ours.
+    if (readText(barrier) === mine) rmSync(barrier, { force: true });
+  };
+  process.on('exit', release);
+  const deadline = Date.now() + waitMs;
+  try {
+    for (;;) {
+      const files = runningCommands(shared, isAlive);
+      if (files.length === 0) return { release };
+      if (Date.now() >= deadline) throw new CommandsRunningError(files);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+  } catch (error) {
+    release();
+    throw error;
+  }
 }

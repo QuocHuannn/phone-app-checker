@@ -1,5 +1,5 @@
 import { accessSync, constants, statSync, type Stats } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, posix, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Config } from '../config.ts';
 import { describeColumnNumbers, PhoneColumnError, safeLabel, type ParsedInput } from '../csv.ts';
@@ -23,27 +23,30 @@ export interface ChosenInput extends InputChoice {
  * Turn what a terminal gives for a dragged-in or pasted file into an absolute path: bracketed-paste
  * markers and surrounding whitespace dropped, one pair of quotes removed, shell backslash escapes
  * (`My\ File\ \(1\).csv`) undone, `file://` URLs decoded, `~` expanded, relative paths resolved
- * against `cwd`. `undefined` for an empty answer.
+ * against `cwd`. `undefined` for an empty answer. In a Windows path the backslash separates folders and
+ * escapes nothing; its terminals put double quotes around a path with blanks, and no path has one in it.
  */
-export function normalizeDroppedPath(raw: string, homeDir: string, cwd: string): string | undefined {
+export function normalizeDroppedPath(raw: string, homeDir: string, cwd: string, platform: NodeJS.Platform = process.platform): string | undefined {
+  const windows = platform === 'win32';
+  const paths = windows ? win32 : posix;
   let text = raw.replace(/\[20[01]~/g, '').trim();
   if (text === '') return undefined;
   const quote = text[0];
   if (text.length >= 2 && (quote === "'" || quote === '"') && text.endsWith(quote)) {
     text = text.slice(1, -1);
-    if (quote === '"') text = text.replace(/\\(["\\$`])/g, '$1');
-  } else {
+    if (quote === '"' && !windows) text = text.replace(/\\(["\\$`])/g, '$1');
+  } else if (!windows) {
     text = text.replace(/\\(.)/gs, '$1');
   }
   if (/^file:\/\//i.test(text)) {
     try {
-      text = fileURLToPath(text);
+      text = fileURLToPath(text, { windows });
     } catch {
       // Not a valid file URL: leave it, the existence check reports it.
     }
   }
-  if (text === '~' || text.startsWith('~/')) text = join(homeDir, text.slice(1));
-  return resolve(cwd, text);
+  if (text === '~' || text.startsWith('~/') || (windows && text.startsWith('~\\'))) text = paths.join(homeDir, text.slice(1));
+  return paths.resolve(cwd, text);
 }
 
 /** Why `path` cannot be used as the input CSV, or `undefined` when it is a readable regular file. */
@@ -53,7 +56,7 @@ function inputProblem(menu: MenuContext, path: string): string | undefined {
     stat = statSync(path, { throwIfNoEntry: false });
   } catch (error) {
     // A folder on the way may not be entered; anything else (a pasted text far too long for a path) is no file at all.
-    if ((error as NodeJS.ErrnoException).code === 'EACCES') return t(menu, 'fileNoPermission', { path: shown(path) });
+    if (['EACCES', 'EPERM'].includes((error as NodeJS.ErrnoException).code ?? '')) return t(menu, 'fileNoPermission', { path: shown(path) });
   }
   if (stat === undefined) return t(menu, 'fileNotFound', { path: shown(path) });
   if (!stat.isFile()) return t(menu, 'notAFile', { path: shown(path) });

@@ -117,7 +117,23 @@ describe('normalizeDroppedPath', () => {
     ['blanks only', '   \t ', undefined],
   ];
   it.each(cases)('%s', (_name, input, expected) => {
-    expect(normalizeDroppedPath(input, home, cwd)).toBe(expected);
+    expect(normalizeDroppedPath(input, home, cwd, 'darwin')).toBe(expected);
+  });
+
+  const windows: [string, string, string | undefined][] = [
+    ['plain absolute', 'C:\\Users\\An\\danh-sach.xlsx', 'C:\\Users\\An\\danh-sach.xlsx'],
+    ['quoted, because of a blank', '"C:\\Khách hàng\\danh sách (1).xlsx" ', 'C:\\Khách hàng\\danh sách (1).xlsx'],
+    ['network path', '\\\\server\\chung\\a.xlsx', '\\\\server\\chung\\a.xlsx'],
+    ['quoted network path', '"\\\\server\\chung\\a b.xlsx"', '\\\\server\\chung\\a b.xlsx'],
+    ['folder that starts with $', '"C:\\$du lieu\\a b.xlsx"', 'C:\\$du lieu\\a b.xlsx'],
+    ['file URL', 'file:///C:/Kh%C3%A1ch%20h%C3%A0ng/a.csv', 'C:\\Khách hàng\\a.csv'],
+    ['home', '~\\Downloads\\a.csv', 'C:\\Users\\An\\Downloads\\a.csv'],
+    ['relative', 'sub/a.csv', 'D:\\work\\sub\\a.csv'],
+    ['bracketed paste markers', '\u001b[200~C:\\a.csv\u001b[201~', 'C:\\a.csv'],
+    ['empty', ' ', undefined],
+  ];
+  it.each(windows)('Windows: %s', (_name, input, expected) => {
+    expect(normalizeDroppedPath(input, 'C:\\Users\\An', 'D:\\work', 'win32')).toBe(expected);
   });
 });
 

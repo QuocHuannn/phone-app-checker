@@ -192,6 +192,9 @@ export function isRunning(run: Pick<RunEntry, 'state' | 'pid'>, dataDir: string)
   }
 }
 
+/** Whether two runs were about one list: the same path, or a copy or a file with a new name, which keep size and date. */
+const sameList = (a: RunEntry, b: RunEntry): boolean =>
+  (a.csv === b.csv || (a.input !== undefined && a.input.size === b.input?.size && a.input.mtimeMs === b.input.mtimeMs)) && a.input?.sheet === b.input?.sheet;
 const sameApps = (a: readonly App[], b: readonly App[]): boolean => a.length === b.length && a.every((app) => b.includes(app));
 const sameChoices = (a: RunInput | undefined, b: RunInput | undefined): boolean =>
   a?.sheet === b?.sheet && a?.column === b?.column && a?.consentColumn === b?.consentColumn;
@@ -217,7 +220,7 @@ export function unfinishedRun(dataDir: string, hasAccount: (app: App) => boolean
   const runs = openRunHistory(dataDir)?.list() ?? [];
   for (const [n, run] of runs.entries()) {
     if (run.id === undefined || run.state === 'finished' || isRunning(run, dataDir)) continue;
-    const newer = runs.slice(0, n).filter((other) => other.csv === run.csv && other.input?.sheet === run.input?.sheet);
+    const newer = runs.slice(0, n).filter((other) => sameList(other, run));
     if (newer.some((other) => !sameChoices(other.input, run.input) || run.input?.consentYesMarks !== undefined)) continue;
     const own = run.apps.filter((app) => !newer.some((other) => other.apps.includes(app)));
     if (own.length === 0) continue;

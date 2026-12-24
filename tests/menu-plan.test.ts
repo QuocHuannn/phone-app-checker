@@ -13,7 +13,8 @@ import { consentColumnPanel, consentLookingColumn, phoneColumnPanel, unclearPane
 import type { MenuContext } from '../src/menu/context.ts';
 import { hostData, type CheckPlan, type HostData, type Job } from '../src/menu/data.ts';
 import { appsPanel, outlook, planPanel, rebuildPanel, type PlanView } from '../src/menu/plan.ts';
-import { back, go, replace, type ScreenParams } from '../src/menu/nav.ts';
+import { back, go, replace, type Nav, type ScreenParams } from '../src/menu/nav.ts';
+import { rebuildScreen } from '../src/menu/rebuild.ts';
 import { panelLines } from '../src/menu/widgets.ts';
 import type { AppPlan } from '../src/plan.ts';
 import { localDay, Store, type AccountState } from '../src/store.ts';
@@ -359,7 +360,12 @@ describe('the check screen', () => {
   }
 
   /** Answer the questions of the screen, on a terminal without single keys. */
-  async function visit(answers: string[], params?: ScreenParams['check'], data: (real: HostData) => Partial<HostData> = () => ({})) {
+  async function visit(
+    answers: string[],
+    params?: ScreenParams['check'],
+    data: (real: HostData) => Partial<HostData> = () => ({}),
+    open: (menu: MenuContext) => Promise<Nav> = (menu) => checkScreen(menu, params),
+  ) {
     const terminal = scriptedTerminal(answers);
     const host = menuHost(
       terminal.io,
@@ -404,7 +410,7 @@ describe('the check screen', () => {
       themeMode: 'auto',
       themeOverride: false,
     };
-    const nav = await checkScreen(menu, params);
+    const nav = await open(menu);
     expect(terminal.remaining()).toEqual([]);
     return { nav, screen: terminal.screen(), flat: terminal.screen().replace(/\s+/g, ' '), lastJob: await real.lastJob() };
   }
@@ -481,6 +487,15 @@ describe('the check screen', () => {
       const { flat } = await visit([renamed, 'b', 'b'], { job });
       expect(flat).toContain('Which column says who agreed?');
       expect(asked).not.toContain(NO);
+    });
+
+    it('a rebuild of the earlier check asks for it again as well, before it shows the answers of everybody', async () => {
+      await renameAfterCheck('3', undefined);
+      const run = openRunHistory(dataDir)?.list().find((entry) => entry.csv === csv);
+      const list = { input: { path: csv, column: '2', consentColumn: '3' }, source: run?.input };
+      const { flat } = await visit([renamed, 'b', 'b'], undefined, undefined, (menu) => rebuildScreen(menu, { list }));
+      expect(flat).toContain('Which column says who agreed?');
+      expect(flat).not.toContain('the result shows the answers of everybody in the list');
     });
   });
 

@@ -16,7 +16,7 @@ It uses [`zca-js`](https://github.com/RFS-ADRENO/zca-js), an **unofficial** clie
 phone-app-checker login zalo --account <name>
 ```
 
-1. The adapter draws the login QR **in the terminal** (explicit black-on-white colours, readable on dark and light themes). zca-js delivers the QR only as a PNG (`data.image`); `src/qr-png.ts` reads the module grid out of that picture and redraws it, so no file is written. If the window is too small for the code you get an "enlarge the window / Cmd+minus" message and the code appears once it fits.
+1. The adapter draws the login QR **in the terminal** (explicit black-on-white colours, readable on dark and light themes). zca-js delivers the QR only as a PNG (`data.image`); `src/qr-png.ts` reads the module grid out of that picture and redraws it, so no file is written. If the window is too small for the code the program says how big it has to be, and the code appears once it fits.
 2. In the Zalo mobile app tap the QR scanner icon, scan the code, then confirm on the phone. The terminal says `QR code scanned` when Zalo reports the scan.
 3. An expired QR (about 100 s) is replaced by a new one, marked `New QR code (#n)`, up to 3 times, then the login ends with an error; a declined login aborts.
 4. Only when the picture cannot be read as a QR does the adapter fall back to the old behaviour: it saves `login-qr.png` in the account's private directory (mode `600`), prints its path and, on a macOS terminal, opens it. That file is deleted when login finishes (success or failure).

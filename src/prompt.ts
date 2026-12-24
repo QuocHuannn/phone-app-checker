@@ -49,6 +49,8 @@ const ESC_WAIT_MS = 50;
 export function askVisible(question: string, io: PromptIo = defaultIo()): Promise<string> {
   const { promise, resolve, reject } = Promise.withResolvers<string>();
   const { input, output } = io;
+  // Closed between two questions: readline would wait for an end that has already come.
+  if (input.readableEnded) return Promise.reject(new PromptCancelled());
   const rl = createInterface({ input, output, terminal: input.isTTY === true, escapeCodeTimeout: ESC_WAIT_MS });
   let ended = false;
   let read = '';

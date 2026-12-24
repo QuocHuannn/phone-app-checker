@@ -7,8 +7,8 @@
   </picture>
 </h1>
 
-**Find out which messaging apps a phone number is registered on: Telegram, WhatsApp, Zalo, Viber, LINE, Threema, Matrix.**
-Local command-line tool. CSV in, CSV report out. No messages are ever sent.
+**Find out which messaging apps the people on your list use: Telegram, WhatsApp, Zalo, Viber, LINE, Threema, Matrix.**
+Excel in, Excel out. Runs on your own computer, and never sends a message.
 
 [![CI](https://github.com/QuocHuannn/phone-app-checker/actions/workflows/ci.yml/badge.svg)](https://github.com/QuocHuannn/phone-app-checker/actions/workflows/ci.yml)
 [![License: GPL v3+](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
@@ -18,12 +18,47 @@ Local command-line tool. CSV in, CSV report out. No messages are ever sent.
 
 </div>
 
-phone-app-checker reads a CSV of phone numbers, normalises them to E.164, and asks each enabled messaging app whether the number has an account. It writes one `report.csv` row per number with one status column per app, and prints a summary. It runs entirely on your machine with accounts that **you** log in, paces its requests per account (batch sizes, daily caps, cooldowns), resumes after an interruption, and stores nothing about a person except the number, the status and the time.
+You give phone-app-checker an Excel or CSV list of phone numbers of people who agreed to be checked. It asks each messaging app whether the number has an account, through accounts that **you** log in, and gives your list back with one more column per app. A menu in your language leads you through it; there are also commands for scripts. It keeps to daily limits and pauses so that your accounts are less likely to be blocked, goes on another day where it stopped, and stores nothing about a person except the number, the answers and their times.
+
+```text
+╭─ What this check will do ────────────────────────────────────────────────────
+│ List      customers.xlsx, sheet "December"
+│ Phone     "Phone"
+│ Consent   "Agreed", 10 rows not looked up
+│ Numbers   61 rows: 50 different numbers, 0 repeated, 1 wrong, 10 without
+│           consent
+│ Result    customers-result.xlsx (and .csv)
+│ ⚠ 4 rows are unclear, so not looked up: "call back".
+│ APP            TO ASK   SAVED   MOST A DAY   EARLIEST FINISH
+│ [x] telegram       50       0          200   about 2 min
+│ [x] zalo           50       0           30   about 2 days
+│ ⚠ Today zalo can only be asked about 30, the other 20 on later days.
+│ Only look up people who agreed to it.
+╰──────────────────────────────────────────────────────────────────────────────
+❯ Start, and stop at today's limit
+```
+
+```text
+╭─ ⚠ Today: 80 of 100 checks done ─────────────────────────────────────────────
+│ APP       YES  NOT FOUND  STILL MISSING  WHY
+│ telegram   28         22              0
+│ zalo       16         14             20  daily limit reached, more tomorrow
+│
+│ The rest is remembered. From 25 Dec 00:00, press C in the main menu to go on;
+│ finished numbers are not asked again.
+│ Not looked up, of 61 rows: 1 with a wrong number, 10 without consent.
+│ "Not found" can also mean that the person hides their number from search.
+│ Result file: /Users/an/phone-checks/customers-result.xlsx (with a .csv
+│ copy beside it)
+╰──────────────────────────────────────────────────────────────────────────────
+```
+
+These are the real screens before and after a check, with made-up numbers and made-up answers instead of real apps.
 
 > [!WARNING]
 > **Responsible use: read before you run it.**
 >
-> - **Consent only.** Use it only for numbers of people who agreed to be contacted or checked. The tool cannot verify consent. Looking up whether a number has an account is processing of personal data: **check your local law** before you start (examples: Vietnam PDPL Law 91/2025/QH15, GDPR, Singapore and Malaysia PDPA, Indonesia PDP Law, Australia Privacy Act, New Zealand Privacy Act, Korea PIPA, US state privacy laws). This is not legal advice.
+> - **Consent only.** Use it only for numbers of people who agreed to be contacted or checked. The tool cannot verify consent; if your list has a column that says who agreed, name it and nobody else is looked up. Looking up whether a number has an account is processing of personal data: **check your local law** before you start (examples: Vietnam PDPL Law 91/2025/QH15, GDPR, Singapore and Malaysia PDPA, Indonesia PDP Law, Australia Privacy Act, New Zealand Privacy Act, Korea PIPA, US state privacy laws). This is not legal advice.
 > - **Platform terms and bans.** Telegram, WhatsApp, Zalo and LINE are reached through unofficial clients, and Viber by driving the real app. That very probably violates each platform's terms of service, and the accounts and SIMs you use **can be restricted or permanently banned**. Use dedicated, disposable accounts; never a personal or business-critical number. Threema and Matrix use official lookup interfaces, but their terms still apply to you.
 > - **Threema and Matrix send a hash of the number to a third party.** A Threema lookup sends an HMAC of the number to Threema's Gateway; a Matrix lookup sends a salted hash of the number to an identity server. The Threema key is public, so its hash is a pseudonym, not protection. Treat both as disclosing the number to that operator. Both apps are **disabled by default**.
 > - **Not affiliated.** Independent project; not affiliated with, endorsed by or sponsored by Telegram, WhatsApp/Meta, Zalo/VNG, Viber/Rakuten, LINE/LY Corporation, Threema or the Matrix.org Foundation.
@@ -40,14 +75,22 @@ phone-app-checker reads a CSV of phone numbers, normalises them to E.164, and as
 | App | Method | Limits and caveats | Confidence |
 | --- | --- | --- | --- |
 | **Telegram** | A logged-in user account (MTProto via [mtcute](https://github.com/mtcute/mtcute)) looks up one number at a time, at least 3 seconds apart, without touching your contacts. Needs your own free `api_id` / `api_hash`. | `not_found` can be a privacy setting. Throttling shows as `FLOOD_WAIT`; `PEER_FLOOD` disables the account. Default cap 200 numbers/day/account. | Tests with doubles only; **not verified live** |
-| **WhatsApp** | Linked device of a dedicated account ([Baileys](https://github.com/WhiskeySockets/Baileys) v7, a release candidate) asks WhatsApp's contact-discovery service which numbers are registered. Pairing code (recommended) or QR. | No setting hides a user from this lookup, so `not_found` is fairly reliable, but aggressive lookups get numbers banned. Only explicit answers are stored; a number WhatsApp does not answer for stays `unknown`. Accounts that WhatsApp asks for a passkey cannot be linked. Default cap 300/day/account. | Linked with a pairing code and a few lookups answered correctly on a real account (0.1.0); the way answers are read has changed since and is **not confirmed live**. **No 20-number known-answer trial yet** |
+| **WhatsApp** | Linked device of a dedicated account ([Baileys](https://github.com/WhiskeySockets/Baileys) v7) asks WhatsApp's contact-discovery service which numbers are registered. Pairing code (recommended) or QR. | No setting hides a user from this lookup, so `not_found` is fairly reliable, but aggressive lookups get numbers banned. Only explicit answers are stored; a number WhatsApp does not answer for stays `unknown`. Accounts that WhatsApp asks for a passkey cannot be linked. Default cap 300/day/account. | Linked with a pairing code and a few lookups answered correctly on a real account (0.1.0); the way answers are read has changed since and is **not confirmed live**. **No 20-number known-answer trial yet** |
 | **Zalo** | Logged-in session ([zca-js](https://github.com/RFS-ADRENO/zca-js)); finds a user by phone number. QR login in the terminal. | **Vietnam (+84) numbers only**; others are `skipped`. `not_found` covers "no account" and "hidden from phone search". Default cap 30/day/account, an **estimate** from one user's report of a search lock; Zalo publishes no limit. When Zalo says there were too many searches, the account rests for 24 hours. | QR login reached credentials-saved once on the maintainer's machine; **lookups not verified live** |
 | **Viber** | No lookup API exists. Injects contacts on an Android emulator / rooted phone, lets Viber sync, reads which ones Viber marked registered from its own database using SQL **you** supply. | Slow (batches ~30 min apart), needs `adb`, root and a manual schema spike per Viber version. Always one batch at a time. Disabled by default. | Tests against a simulated device only; **not verified live** |
 | **LINE** | Logged-in secondary device ([linejs](https://github.com/evex-dev/linejs)); read-only phone lookup. QR or e-mail/password login. | Phone search is meaningful **only in HK / JP / KR / TW / TH**; elsewhere `not_found` is close to no information. LINE's encrypted gateway has refused unofficial clients since November 2026, so the tool uses LINE's ordinary HTTPS address; whether that works is **not confirmed**. Disabled by default. Default cap 50/day/account. | Tests with doubles only; **not verified live** |
 | **Threema** | The official [Threema Gateway](https://gateway.threema.ch) `lookup/phone_hash` call, over plain HTTPS: no unofficial client, no new dependency. Needs a Threema Gateway ID and API secret (Gateway is a paid service; whether lookups use credits is not verified). | Finds only people who **linked a phone number** to their Threema ID, so `not_found` mostly means "not linked". The hash key is public: the number is effectively disclosed to Threema. Disabled by default. Default cap 100/day. | Tests against stubbed HTTP responses only; **not verified live** |
 | **Matrix** | The Matrix [identity-service](https://spec.matrix.org/v1.19/identity-service-api/) 3PID lookup (salted SHA-256 of the number), over plain HTTPS: no `matrix-js-sdk`, no new dependency. Needs a Matrix account to obtain an identity-server token. | Finds only people who **linked their phone number to an identity server**, which many servers no longer keep; current coverage is unknown. The number's hash goes to the identity server. Disabled by default. Default cap 100/day. | Tests against stubbed HTTP responses only; **not verified live** |
 
-Also: phone-column auto-detection (header names or content), delimiter and encoding sniffing (including Excel's UTF-16 export), de-duplication, result cache (`maxAgeDays`), several accounts per app with opt-in parallel accounts (`maxParallelAccounts`), resumable runs (Ctrl-C finishes the batch and writes the report), a live per-account run dashboard, masked phone numbers in logs, private file permissions, spreadsheet-formula neutralisation, an interactive menu in six languages with recent files, a CSV preview, run history and theme preferences, versioned config with automatic migration, and an offline `doctor` self-check.
+Also:
+
+- **Lists:** Excel (`.xlsx`) and CSV in any usual encoding; finds the sheet and the phone column, asks when it cannot tell, and warns about columns with somebody else's numbers; optional consent column.
+- **Before a check:** a plan with what each app has to be asked, how long it takes and what does not fit into today.
+- **Results:** a workbook with all your rows and columns, one column per app and one sheet per app with the people found, and a CSV for other programs. Cells that a spreadsheet would run as a formula are made harmless.
+- **Accounts:** several per app; what each can still do today; a rest after a throttle, which is kept.
+- **Trial run** with people whose apps you know, before you trust an answer.
+- **Personal data:** erase one person, clear old results, masked numbers in logs, private file permissions.
+- **Six menu languages**, and a `doctor` command that checks the installation offline.
 
 ## Quick start
 
@@ -62,9 +105,9 @@ tar -xzf phone-app-checker-0.3.0-macos-arm64.tar.gz
 bash phone-app-checker-0.3.0-macos-arm64/install.sh
 ```
 
-Open a **new** Terminal window and run `phone-app-checker`. The archive carries its own official Node.js runtime and precompiled JavaScript, installs under `~/Applications/phone-app-checker`, and keeps config, sessions and results in `~/Library/Application Support/phone-app-checker`. The archive is not signed or notarised; `install.sh` clears the download quarantine flag. Step-by-step guide for non-developers: [docs/install-macos.md](docs/install-macos.md) (Vietnamese: [docs/install-macos.vi.md](docs/install-macos.vi.md)). Uninstall: `~/Applications/phone-app-checker/current/uninstall.sh` (add `--purge-data` to delete data as well).
+Then double-click **Phone App Checker.command** in the *Applications* folder of your home folder (`~/Applications`), or open a **new** Terminal window and run `phone-app-checker`. The archive carries its own official Node.js runtime and precompiled JavaScript, installs under `~/Applications/phone-app-checker`, and keeps config, sessions and results in `~/Library/Application Support/phone-app-checker`. The archive is not signed or notarised; `install.sh` clears the download quarantine flag. Step-by-step guide for non-developers: [docs/install-macos.md](docs/install-macos.md) (Vietnamese: [docs/install-macos.vi.md](docs/install-macos.vi.md)). Uninstall: `~/Applications/phone-app-checker/current/uninstall.sh` (add `--purge-data` to delete data as well).
 
-**Upgrading:** run the new `install.sh`; it keeps your config, sessions and results. From **0.3.0** to the next release (see [Unreleased](CHANGELOG.md#unreleased)), the results database is upgraded to schema 4 after a private copy, `checker.db.v3.bak`, is written next to it; **0.3.0 cannot open the upgraded database**, so put the copy back if you return to 0.3.0. WhatsApp `not_found` answers from earlier versions are asked again, because some of them may only mean that WhatsApp did not answer. The Zalo default cap is now 30, but an existing config keeps its own value: lower it yourself if it says 100. From **0.2.0**, the first start also adds `"theme": "auto"` and bumps `configVersion` to 3 in `checker.config.json`, keeping `checker.config.json.v2.bak` (mode 600); **0.2.0 cannot read the upgraded config** — restore both backups if you go back. From **0.1.0** the backups are `checker.config.json.v1.bak` and `checker.db.v2.bak`. See [Configuration](#configuration) and the [CHANGELOG](CHANGELOG.md#030---2026-10-12).
+**Upgrading:** run the new `install.sh`; it keeps your config, sessions and results. From **0.3.0** to the next release (see [Unreleased](CHANGELOG.md#unreleased)), the results database is upgraded to schema 4 after a private copy, `checker.db.v3.bak`, is written next to it; **0.3.0 cannot open the upgraded database**, so put the copy back if you return to 0.3.0. WhatsApp `not_found` answers from earlier versions are asked again, because some of them may only mean that WhatsApp did not answer. The Zalo default cap is now 30, but an existing config keeps its own value: lower it yourself if it says 100. The menu has new keys, stops at today's limit by default, and saves an Excel result beside your list. From **0.2.0**, the first start also adds `"theme": "auto"` and bumps `configVersion` to 3 in `checker.config.json`, keeping `checker.config.json.v2.bak` (mode 600); **0.2.0 cannot read the upgraded config** — restore both backups if you go back. From **0.1.0** the backups are `checker.config.json.v1.bak` and `checker.db.v2.bak`. See [Configuration](#configuration) and the [CHANGELOG](CHANGELOG.md#030---2026-10-12).
 
 ### Option B: from source (Node.js >= 22.18)
 
@@ -75,71 +118,50 @@ npm ci                                                  # the LINE client comes 
 cp checker.config.example.json checker.config.json      # optional; git-ignored
 npm run cli -- doctor                                   # offline readiness check
 npm run cli -- login whatsapp --account wa1 --method code --phone +84901234567
-npm run cli -- check customers.csv --apps whatsapp --out report.csv
+npm run cli -- check customers.xlsx --apps whatsapp --dry-run                 # what it would do; asks nobody
+npm run cli -- check customers.xlsx --apps whatsapp --out customers-result.xlsx
 ```
 
 Replace `npm run cli --` with `phone-app-checker` if you installed the macOS archive or ran `npm link`. Run `phone-app-checker` with no arguments in a terminal for the [interactive menu](#interactive-menu). A source checkout runs the TypeScript directly; `npm run build` compiles it to `build/js/`, which is what the macOS archive ships.
 
-### First run, safely
+### Your first check
 
-1. `doctor` (offline): runtime, config, data folder and each adapter's prerequisites. Green does **not** prove an account works. `doctor --deep` also loads every adapter module (slower).
-2. Log in a **dedicated** account per app ([setup guides](#per-app-setup)).
-3. Check a small file of ~20 numbers whose answers you already know. Compare. Only then run the real list.
-4. Watch `phone-app-checker accounts` (it shows the time each batch took) and raise `batchSize` / `dailyCap` slowly.
+1. **Log in an account** that you keep for this work only: `3` in the menu. The [setup guides](#per-app-setup) have the details for each app.
+2. **Try it** with about 20 people whose apps you know: `5`. The program prepares the Excel file and tells you which answers are wrong.
+3. **Check your list:** `1`, then drop the Excel or CSV file on the window. Read the plan: is it the right phone column, and the right consent column?
+4. **Start.** The check stops at today's limit. Press `C` tomorrow to go on.
+5. **Open the result** with `O`. It is a new file next to your list; your own file is not changed.
 
 ## Interactive menu
 
-With no arguments in a terminal the tool opens a numbered, arrow-key menu (a plain numbered tier when colours or raw mode are unavailable). The sample below is the real output at 80 x 24 with two accounts logged in:
+Run `phone-app-checker` with nothing after it. This is the main menu at 80 x 24, with two accounts and a check that is not finished:
 
 ```text
-╭─ Phone App Checker 0.3.0 ─────────────────────────────────────────────
-│ Accounts ready:
-│ ✔ telegram 1 account · ✔ whatsapp 1 account · ○ zalo none
-│ ○ viber none · ○ line none · ○ threema none · ○ matrix none
-╰───────────────────────────────────────────────────────────────────────
-
-❯ 1 Check a CSV file
-  2 Log in an app account
-  3 View logged-in accounts
-  4 Rebuild the latest report
-  5 View run history
-  6 Guide / warnings
-  7 Settings
+╭─ Phone App Checker ──────────────────────────────────────────────────────────
+│ ✔ telegram   tg1     140 of 200 numbers left today
+│ ◷ zalo       zalo1   today's limit is used up, goes on from 25 Dec 00:00
+│
+│ ○ no account yet: whatsapp, viber, line, threema, matrix
+╰──────────────────────────────────────────────────────────────────────────────
+❯ C Continue customers.xlsx (30 checks left)
+  1 Check a new file (Excel or CSV)
+  2 Check one number
+  3 Accounts
+  4 Saved results and history
+  5 Trial run with numbers you know the answers for
+  6 Personal data: erase a person, clear old results
+  7 Settings: apps, limits, language, colours
+  H Guide
   L Language / Ngôn ngữ / Bahasa / 언어 / 语言: English
   0 Quit
-↑↓ move · Enter select · q quit · 1-7, L, 0
 ```
 
-- **One back key.** `b` goes back on every prompt (Esc and `q` do the same in lists); Enter takes the default shown in the prompt.
-- **Check a CSV file.** Drag the file from Finder into the window, or pick one of the **last 5 files** you used. The menu then shows a **preview** (detected phone column, row counts, usable and unusable numbers, countries, and the columns by number) and asks you to confirm before anything runs; type a column's number to use that one instead. The customer's phone column is preferred over one titled for a referrer, a store or staff, and when several columns hold phone numbers the menu, `check` and `report` name the others: make sure it is the column of the people who agreed. A checklist (Space ticks) chooses the apps. The suggested report is `<name of the list>-report.csv` next to the list; an earlier report of the same list is updated without a question (every number in it is in the list, and it was not made from another file or phone column), any other existing file only after a yes. "Clear the list and stop remembering files" is offered in the picker (`c`) and under item 7 (Settings); the list is a private file (mode 600) in the data folder.
-- **QR login.** The menu checks the window size **before** it starts a QR login and tells you how many columns x rows the code needs, with a pairing-code alternative where the app has one.
-- **Accounts view.** The home screen and this list show the real state: `✔ telegram 1 account`, `◷ telegram resting until 16:32`, `✖ zalo disabled`. `r` on a resting account explains why it rests and asks before ending the rest (default no); on a disabled one it suggests logging in again. `l` goes to login.
-- **Run history.** Item 5 lists the last 20 runs, newest first; Enter re-shows that run's own summary from the counts saved with it and `o` reveals the report. When the report has changed since, the screen says so; when it is gone, the summary is still shown and the run's log is offered instead. Runs are recorded in `runs.json` in the data folder (mode 600, written atomically).
-- **Settings.** Item 7 toggles the theme (`auto` / `dark` / `light` / `high-contrast`, saved to `checker.config.json`; session-only without an app home, e.g. a source checkout), changes the menu language, clears and stops the recent-files list, and shows the config and data paths.
-- **First run.** With no account logged in and no results database yet, a one-time welcome box points at the guide (item 6).
-- **Run dashboard.** While a check runs, a live panel shows one row per account (state, done, per-status counts, last batch time), rate, ETA and a cooldown countdown in local time, plus the path of the run log:
+- **Keys.** Arrows and Enter, or the key in front of a line. `Esc` or `b` goes back everywhere. Ctrl+C stops a check and saves what is done.
+- **First start.** The program asks for your language once, then offers the first login or the guide. `L` changes the language later. Indonesian, Malay, Korean and Chinese are first drafts that no native speaker has reviewed.
+- **Accounts** (`3`) shows what is wrong with an account in words, and what to do. **Saved results** (`4`) has the last 20 checks and makes a result again without asking any app. **Settings** (`7`) turns apps on and off and changes daily limits.
+- **Without colours or arrow keys** (`--plain`, `NO_COLOR`, `TERM=dumb`) the same screens are numbered lists.
 
-```text
-╭─ Checking customers.csv · 4 numbers ────────────────────────────────────────
-│ Elapsed 3 s · 149/min
-│
-│ APP       ACCOUNT  STATE   DONE  RESULTS    LAST
-│ telegram  a        ✔ done  4/4   0y 4nf 0u  0.7s
-│ zalo      z        ✔ done  3/3   0y 3nf 0u  0.7s
-│ ● working  ○ waiting  ◷ cooldown  ✖ disabled  ✔ done
-│
-│ ████████████████████████████  100%  7 of 7 checks (4 numbers x 2 apps)
-│ yes 0 · not_found 7 · unknown 0
-│ Ctrl+C finishes this batch and saves the report.
-│ Log: <data dir>/check-<timestamp>.log
-╰──────────────────────────────────────────────────────────────────────────────
-```
-
-  The panel redraws at most once a second, colour-codes each account's state (working and done green, cooldown yellow, disabled red, an idle wait dim) with a legend under the rows, and shrinks on short windows. `◷` means resting only — a cooldown or a wait with a known resume time; a plainly waiting account shows `○`. A run ends with `Done in 3 s · 4 numbers · 0 unfinished`, the apps' result table with per-app percentages (share of input rows), a `TOTAL` line whose percentages are the share of all shown app-cells, `Accounts used: ...` and a `Report saved` box; when lookups are missing, the box says how many, why, and from what time more numbers can be checked. Press `o` there to reveal the report in Finder. The run log (`check-*.log` in the data folder, mode 600, last 5 kept) holds the per-batch detail. This sample was captured from a run with test-only adapters on the maintainer's Mac.
-- **Plain tier.** `--plain` (or `PHONE_APP_CHECKER_PLAIN=1`, `NO_COLOR`, `TERM=dumb`) turns off colour and all cursor movement: prompts are numbered, the run prints timestamped lines (`05:54 progress 100% 7/7 | telegram 4/4, zalo 3/3`) with the same facts as the dashboard.
-- **Theme.** `--theme dark|light|high-contrast` or the `theme` key in `checker.config.json` picks the colour set; the default `auto` detects the terminal background from `COLORFGBG` and falls back to dark. `high-contrast` draws accents as bold + inverse. Menu item 7 toggles it and saves the choice when there is an app home (session-only otherwise). The plain tier is unaffected either way.
-
-English is the default; press `L` for Vietnamese, Bahasa Indonesia, Bahasa Melayu, Korean or Simplified Chinese (the last four are first-draft machine translations that need native review). Details: [docs/reference.md](docs/reference.md#interactive-menu).
+More: [reference](docs/reference.md#interactive-menu), and the [step-by-step guide](docs/install-macos.md) with every screen a check goes through.
 
 ## CLI reference
 
@@ -147,23 +169,37 @@ English is the default; press `L` for Vietnamese, Bahasa Indonesia, Bahasa Melay
 phone-app-checker [--config <path>] [--plain] [--theme <mode>] <command>
 
   login <app> [--account <name>] [--method qr|code] [--phone <number>]
-      Log an account in (QR / pairing code / OTP / API credentials); the session is stored under data/sessions.
-  check <csv> [--out <file>] [--apps <list>] [--column <name|index>] [--max-age <days>]
-              [--no-wait] [--force] [--progress auto|lines|off]
-      Check every number and write the report. Resumable; fresh results are reused.
-  report <csv> [--out <file>] [--apps <list>] [--column <name|index>] [--max-age <days>] [--force]
-      Rebuild the report from stored results without any network access.
+      Log an account in; the session is stored under data/sessions.
+  check <file> [--out <file>] [--force] [--apps <list>] [--column <name|index>] [--sheet <name|index>]
+               [--consent-column <name|index>] [--consent-yes <values>] [--max-age <days>]
+               [--no-wait] [--progress auto|lines|off] [--dry-run]
+      Check every number and write the result. Resumable; recent answers are used again.
+      --dry-run only shows what it would do and how long it would take.
+  report <file> [--out <file>] [--force] [--apps <list>] [--column <name|index>] [--sheet <name|index>]
+                [--consent-column <name|index>] [--consent-yes <values>] [--max-age <days>]
+      Make the result again from stored answers, without any network access.
+  check-number [--apps <list>] [--max-age <days>] [--consent]
+      Check one number. It is asked for or read from standard input, never an argument.
+  trial [<file>] [--template <file>] [--apps <list>] [--column <name|index>] [--sheet <name|index>]
+        [--consent-column <name|index>] [--consent-yes <values>] [--ask-again] [--no-wait]
+      Compare the apps with answers you already know.
   accounts
       Per account: ready / cooling down until ... / DISABLED: reason, usage today and batch time (avg / last).
   account-reset <app> <account>
-      Clear a cooldown or disabled flag after you fixed the cause.
+      End a rest or clear a disabled flag after you fixed the cause.
+  account-remove <app> <account> [--yes]
+      Remove the login of an account from this computer.
+  erase [--yes]
+      Erase everything stored about one person.
+  purge --older-than <days> [--yes]
+      Delete old answers, run history, logs and the copies kept by upgrades.
   doctor [--deep]
       Offline readiness check; exit 1 when something blocks use. --deep also loads every adapter module.
 ```
 
-`--apps` takes `telegram,whatsapp,zalo,viber,line,threema,matrix`. Exit codes: `0` success, `1` error or no valid numbers, `130` interrupted (the report is still written). When `--out` is an earlier report, apps that are not part of this run keep their saved answers in it. `--help` on any command lists every option. `--plain` and `--theme` are global flags; `--theme auto` (the default) reads the terminal background from `COLORFGBG` and falls back to dark. `--progress` only chooses how `check` reports progress (`auto` = the dashboard on a rich terminal and nothing extra elsewhere, `lines` = plain progress lines, `off`).
+`--apps` takes `telegram,whatsapp,zalo,viber,line,threema,matrix`. Exit codes: `0` the command did its work (not that every number was answered), `1` error or no valid numbers, `130` interrupted (`check` still writes its report); [details](docs/reference.md#exit-codes). When `--out` is an earlier report, apps that are not part of this run keep their saved answers in it. `--help` on any command lists every option. `--plain` and `--theme` are global flags; `--theme auto` (the default) follows the terminal background when `COLORFGBG` names it, and otherwise uses colours that can be read on light and dark. `--progress` only chooses how `check` reports progress (`auto` = the dashboard on a rich terminal and nothing extra elsewhere, `lines` = plain progress lines, `off`).
 
-**Report.** One row per unique number: `input, e164, country, telegram, whatsapp, zalo, viber, line, threema, matrix, last_checked_at`, then `<app>_checked_at` and `<app>_stale` per app.
+**Result.** With `--out` ending in `.xlsx`: a workbook with every row and column of your list and one column per app ([details](docs/reference.md#excel-files)). Any other name gives a CSV with one row per unique number: `input, e164, country, telegram, whatsapp, zalo, viber, line, threema, matrix, last_checked_at`, then `<app>_checked_at` and `<app>_stale` per app.
 
 | Status | Meaning |
 | --- | --- |
@@ -185,8 +221,8 @@ An `INCOMPLETE` warning is printed last when some lookups have no fresh answer (
 | `defaultRegion` | `"VN"` | ISO-3166 alpha-2 country used for numbers without a country code (`0901234567`). |
 | `dataDir` | `"./data"` | Sessions (secrets) and the SQLite result database. |
 | `maxAgeDays` | `30` | `yes` / `not_found` younger than this are reused, not re-checked. |
-| `theme` | `"auto"` | Colour theme of the rich terminal tier: `auto` (detect the background from `COLORFGBG`, fall back to dark), `dark`, `light` or `high-contrast` (bold + inverse accents). `--theme <mode>` on the command line overrides it for that run; menu item 7 toggles it and saves the choice when there is an app home (session-only otherwise). |
-| `apps.<app>.enabled` | telegram, whatsapp, zalo: `true`; viber, line, threema, matrix: `false` | Apps checked when `--apps` is not given. |
+| `theme` | `"auto"` | Colours: `auto` (follows the terminal background when `COLORFGBG` names it, otherwise readable on both), `dark`, `light` or `high-contrast`. `--theme <mode>` overrides it for one run. |
+| `apps.<app>.enabled` | telegram, whatsapp, zalo: `true`; viber, line, threema, matrix: `false` | Apps checked when `--apps` is not given; ticked at first in the menu. Also in the menu: `7`. |
 | `apps.<app>.batchSize` | 10 / 20 / 1 / 100 / 1 / 1 / 1 | Numbers per call (telegram / whatsapp / zalo / viber / line / threema / matrix). |
 | `apps.<app>.dailyCap` | 200 / 300 / 30 / 1000 / 50 / 100 / 100 | Numbers per account per local day. Every number sent counts, also when the lookup fails. |
 | `apps.<app>.minIntervalMs`, `jitterMs` | see example | Pause between batches on one account: `min + random(0..jitter)`. |
@@ -206,11 +242,11 @@ Throughput is accounts x `dailyCap` per day: 10 000 numbers on one Telegram acco
 
 ```mermaid
 flowchart LR
-    CSV[/"customers.csv"/] --> N["Detect column,<br/>normalise to E.164,<br/>de-duplicate"]
+    CSV[/"customers.xlsx"/] --> N["Detect columns, who agreed,<br/>normalise to E.164,<br/>de-duplicate"]
     N --> S["Scheduler / dispatcher<br/>batches, pacing, caps,<br/>cooldowns, resume"]
     S --> T["Telegram"] & W["WhatsApp"] & Z["Zalo"] & V["Viber"] & L["LINE"] & TH["Threema"] & M["Matrix"]
     S <--> DB[("SQLite results<br/>+ account state")]
-    DB --> R[/"report.csv"/]
+    DB --> R[/"customers-result.xlsx"/]
 ```
 
 Each app has an adapter behind one small interface; an adapter logs in once (session stored privately under `data/sessions/<app>/<account>`) and then answers `yes` / `not_found` / `unknown` for a batch of numbers, or signals that the account is throttled or banned. The scheduler runs one dispatcher per app: it spreads batches over your accounts, enforces caps and cooldowns (every number counts from the moment it is sent, whatever becomes of the lookup), takes numbers not tried yet first, gives up on a connection that hangs, commits every batch to SQLite and never lets a failed lookup overwrite an earlier answer. Read more in [docs/architecture.md](docs/architecture.md).
@@ -233,10 +269,10 @@ What has and has not been checked. Nothing here is a guarantee about live platfo
 
 | Area | Status |
 | --- | --- |
-| CSV parsing, phone normalisation, config validation and migration, scheduler and dispatcher, SQLite store and its migrations, report writer, run lock, file permissions, CLI end to end (with a test-only injected adapter) | Automated tests (`npm test`, over 1 700 tests); CI runs them on macOS and Ubuntu |
+| Excel and CSV reading, result workbook, phone normalisation, the menu in a real terminal, config validation and migration, scheduler and dispatcher, SQLite store and its migrations, report writer, run lock, file permissions, CLI end to end (with a test-only injected adapter) | Automated tests (`npm test`, over 2 800 tests); CI runs them on macOS and Ubuntu |
 | Each adapter's error classification (yes / not_found / rate limit / ban) | Tested against **test doubles** of the third-party clients, and for Threema and Matrix against stubbed HTTP responses |
 | Performance numbers in [docs/performance.md](docs/performance.md) | Measured with the offline bench harness (`npm run bench`) and fake adapters on one Mac; real platform latency is unknown |
-| macOS arm64 archive: install, `doctor --deep`, offline `report`, reinstall, the upgrade from a 0.1.0 and a 0.2.0 home, uninstall, minimum-OS load commands, no secrets or data shipped | `npm run release:verify` (checks V1-V20) on a development Mac. Not run on macOS 13.5 itself, on Intel Macs, or under Gatekeeper |
+| macOS arm64 archive: install, `doctor --deep`, offline `report`, reinstall, the upgrade from a 0.1.0 and a 0.2.0 home, uninstall, minimum-OS load commands, no secrets or data shipped | `npm run release:verify` (checks V1-V21) on a development Mac. Not run on macOS 13.5 itself, on Intel Macs, or under Gatekeeper |
 | **WhatsApp** against the live service | One real account linked with a pairing code; a handful of lookups returned the expected answers. That was with 0.1.0: the code that reads WhatsApp's answers has been rewritten since and has **not** been run against the live service. QR linking on a real phone is unconfirmed (WhatsApp changed its flow in 2026-07; see the [guide](docs/whatsapp-setup.md)). No 20-number known-answer trial yet |
 | **Zalo** against the live service | QR login completed once on the maintainer's machine; lookups not verified. The throttle answers the tool recognises come from other users' reports and were not seen live; the cap of 30 a day is an estimate |
 | **Telegram, Viber, LINE** against the live platforms | **Not verified.** For LINE this includes the switch to its ordinary HTTPS address |
@@ -260,13 +296,15 @@ Please run your own known-answer trial and open an issue with what you learn (wi
 
 **Does a Threema or Matrix lookup tell someone about my list?** The number is sent to the operator in hashed form (Threema Gateway, or the Matrix identity server you chose). Threema's HMAC key is public, so anyone can recompute the hash of a known number. Do not use these apps for lists you may not disclose to those operators.
 
+**Can I delete what it stores about one person?** Yes: `6` in the menu, or `erase`. It cannot reach backups, copies you sent somewhere, or what the apps received when the number was looked up.
+
 **Does it run on Windows or Linux?** The portable archive is macOS Apple Silicon only. From source it needs Node >= 22.18; CI runs the tests on Ubuntu. Windows is untested. Viber needs `adb` and an Android device or emulator.
 
 **Will my 0.1.0 or 0.2.0 config and results still work?** Yes: they are upgraded automatically on first use, with mode-600 backups of the config and the results database. WhatsApp `not_found` answers from earlier versions are asked again. The upgrade is one way; see [Configuration](#configuration).
 
-**Where is my data?** In `dataDir` (default `./data`; packaged app: `~/Library/Application Support/phone-app-checker`): login sessions (treat like passwords), a SQLite database of checked numbers, the run logs and reports you asked for. It refuses cloud-synced folders such as iCloud Drive or Dropbox. Delete it when done.
+**Where is my data?** In `dataDir` (default `./data`; packaged app: `~/Library/Application Support/phone-app-checker`): login sessions (treat like passwords), a SQLite database of checked numbers, the run logs and the history. Results are written where you say. It refuses cloud-synced folders such as iCloud Drive or Dropbox. Clear it regularly: `6` in the menu, or `purge`.
 
-**Why is it GPL-3.0-or-later?** `baileys` (MIT) depends on `libsignal` (GPL-3.0), and the macOS archive bundles both, so the project as a whole is distributed under GPL-3.0-or-later. See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+**Why is it GPL-3.0-or-later?** Up to 0.3.0 the WhatsApp library brought in a part under GPL-3.0. Since the update to `baileys` 7.3.0 nothing in it requires that licence any more. The project keeps it by choice: whoever passes the tool on, changed or not, passes on its source and the same freedoms. See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
 **Is this legal?** It depends on where you and the people you check are, what you do with the result, and whether they consented. See [docs/responsible-use.md](docs/responsible-use.md); this is not legal advice.
 
@@ -286,7 +324,7 @@ Apps that were looked at and rejected for lack of a lawful, practical lookup pat
 
 ## Limitations
 
-- Telegram, WhatsApp, Zalo and LINE depend on unofficial clients that follow protocols which can change without notice; lookups can break after any platform update. Baileys v7 is a release candidate.
+- Telegram, WhatsApp, Zalo and LINE depend on unofficial clients that follow protocols which can change without notice; lookups can break after any platform update.
 - Platforms publish no limits; bans can happen at any time. Parallel accounts raise the exposure.
 - Zalo: Vietnam only. LINE: a handful of regions. Viber: requires root and per-version SQL; no official API. Threema and Matrix: only people who linked a phone number can be found.
 - LINE may not work at all at the moment: its gateway refuses unofficial clients, and the workaround has not been confirmed live.

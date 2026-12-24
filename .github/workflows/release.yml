@@ -59,7 +59,7 @@ jobs:
           npm test
       - name: Build archive
         run: npm run release:build
-      - name: Verify archive (clean room, checks V1-V20)
+      - name: Verify archive (clean room, checks V1-V21)
         run: npm run release:verify
       - name: Checksums
         run: |

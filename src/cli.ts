@@ -409,21 +409,20 @@ export function createProgram(deps: CliDeps = {}): Command {
   async function readInput(csv: string, options: ReportOptions, cfg: Config, tr: Translator): Promise<ParsedInput> {
     const { column, sheet, consentColumn, consentYes } = options;
     const input = await readPhoneFile(csv, { column, sheet, consentColumn, consentYes, defaultRegion: cfg.defaultRegion, table: isWorkbookPath(options.out) });
+    // The menu has shown what it read, and asked about it, before the command.
+    if (deps.embedded === true) return input;
     // The title comes from the customer's file: print a bounded, control-stripped, digit-masked form only.
     const labelled = input.hasHeader ? tr('cliCsvColumn', { name: safeLabel(input.column) }) : tr('cliCsvColumnIndex', { index: input.column });
-    // The menu has shown what it read, in its plan.
-    if (deps.embedded !== true) {
-      log(
-        tr('cliCsvRead', {
-          file: input.sheet === undefined ? shownPath(csv) : tr('excelFileSheet', { file: shownPath(csv), sheet: safeLabel(input.sheet.name) }),
-          labelled,
-          rows: input.rows,
-          unique: input.entries.length,
-          invalid: input.entries.filter((e) => e.phone === null).length,
-          duplicates: input.duplicates,
-        }),
-      );
-    }
+    log(
+      tr('cliCsvRead', {
+        file: input.sheet === undefined ? shownPath(csv) : tr('excelFileSheet', { file: shownPath(csv), sheet: safeLabel(input.sheet.name) }),
+        labelled,
+        rows: input.rows,
+        unique: input.entries.length,
+        invalid: input.entries.filter((e) => e.phone === null).length,
+        duplicates: input.duplicates,
+      }),
+    );
     if (input.someoneElse) log(tr('csvSomeoneElse', { name: safeLabel(input.column) }));
     const others = describeColumnNumbers(input.titles, input.otherPhoneColumns);
     if (others !== '') log(tr('cliOtherPhones', { list: others }));
@@ -961,7 +960,8 @@ export function createProgram(deps: CliDeps = {}): Command {
         store.close();
         lock.release();
       }
-      log(translator(loginLanguage(undefined))('cliResetDone', { app, account }));
+      // The menu says it in its own list.
+      if (deps.embedded !== true) log(translator(loginLanguage(undefined))('cliResetDone', { app, account }));
     }));
 
   program

@@ -33,6 +33,7 @@ export const id = {
   checkStarting: ({ apps }) => `Memulai pemeriksaan dengan: ${apps}. Bisa memakan waktu lama; tekan Ctrl+C satu kali untuk berhenti dan menyimpan hasil.`,
 
   accountNameInvalid: 'Gunakan hanya huruf tanpa aksen, angka, "-" atau "_" (maksimal 32 karakter, diawali huruf atau angka).',
+  accountNameDevice: ({ name }) => `Windows tidak mengizinkan nama "${name}". Pilih nama lain.`,
   accountExists: ({ account, app }) => `Akun ${app} "${account}" sudah masuk di komputer ini. Masuk lagi akan menggantikannya.`,
   loginAgainConfirm: 'Tetap masuk ulang?',
   loginDone: ({ app, account }) => `Berhasil masuk ke ${app} (akun ${account}).`,
@@ -190,6 +191,7 @@ export const id = {
   reportSavedTo: ({ path }) => `Laporan disimpan di ${path}`,
   finalNextOpen: 'Berikutnya: buka file dengan Excel atau Numbers (klik dua kali file).',
   finalNextFinder: ({ command }) => `Untuk menampilkannya di Finder, ketik: ${command}`,
+  finalNextOpenExcel: 'Berikutnya: buka file dengan Excel (klik dua kali file).',
   finalIncomplete: ({ count }) => `INCOMPLETE: laporan ini BELUM final. Pemeriksaan tanpa jawaban terbaru: ${count}.`,
   finalIncompleteNext: 'Jalankan pemeriksaan yang sama dengan file yang sama untuk melanjutkan; nomor yang sudah selesai tidak diulang.',
 
@@ -613,6 +615,7 @@ export const id = {
   planAgreeOffer: ({ title }) => `kolom ${title} belum dipakai, semua diperiksa`,
   planUnclear: ({ count, list }) => `${count} baris tidak jelas, jadi tidak diperiksa: ${list}.`,
   planResultOpen: 'File hasil sedang terbuka di program lain. Tutup dulu.',
+  planSynced: 'Folder hasil disalin ke cloud (OneDrive, Google Drive atau sejenisnya), jadi nomor di dalam file juga ikut tersalin.',
   planAppOff: 'dimatikan di Pengaturan',
   planTooBig: 'Daftar ini terlalu besar untuk satu sheet Excel, jadi hasilnya disimpan sebagai .csv.',
   planJobSince: ({ time }) => `Dimulai ${time}. Nomor yang selesai tidak ditanya lagi.`,
@@ -1217,6 +1220,7 @@ export const id = {
 
   errDiskFull: 'Disk penuh. Kosongkan sebagian ruang, lalu coba lagi.',
   errNoAccess: ({ path }) => `Komputer ini tidak mengizinkan program memakai ${path}. Periksa apakah Anda boleh membuka dan mengubahnya, lalu coba lagi.`,
+  errFileBusy: ({ path }) => `File ${path} sedang terbuka di program lain. Tutup di sana, lalu coba lagi.`,
   errNetwork: 'Tidak ada sambungan ke aplikasi. Periksa koneksi internet, lalu coba lagi.',
   errSystem: ({ code }) => `Komputer ini menolak sesuatu yang diperlukan program (${code}). Coba lagi; jika terus terjadi, mintalah bantuan orang yang mengurus komputer ini.`,
   errAppLoad: ({ app }) => `Bagian program untuk ${app} tidak dapat dijalankan. Pasang ulang program ini, lalu coba lagi.`,

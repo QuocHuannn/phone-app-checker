@@ -33,6 +33,7 @@ export const zh = {
   checkStarting: ({ apps }) => `开始使用以下应用检查: ${apps}。可能需要很长时间；按一次 Ctrl+C 可停止并保存结果。`,
 
   accountNameInvalid: '只能使用不带音调符号的字母、数字、"-" 或 "_" (最多 32 个字符，以字母或数字开头)。',
+  accountNameDevice: ({ name }) => `Windows 不允许使用名称 "${name}"。请换一个名称。`,
   accountExists: ({ account, app }) => `${app} 账号 "${account}" 已在这台电脑上登录。重新登录会替换原来的登录。`,
   loginAgainConfirm: '仍要重新登录吗?',
   loginDone: ({ app, account }) => `已登录 ${app} (账号 ${account})。`,
@@ -182,6 +183,7 @@ export const zh = {
   reportSavedTo: ({ path }) => `报告已保存到 ${path}`,
   finalNextOpen: '下一步: 用 Excel 或 Numbers 打开文件 (双击即可)。',
   finalNextFinder: ({ command }) => `要在 Finder 中显示，请输入: ${command}`,
+  finalNextOpenExcel: '下一步: 用 Excel 打开文件 (双击即可)。',
   finalIncomplete: ({ count }) => `INCOMPLETE: 报告并非最终版本。没有新答案的查询: ${count}。`,
   finalIncompleteNext: '用同一个文件再次运行相同的检查即可继续; 已完成的号码不会重复检查。',
 
@@ -597,6 +599,7 @@ export const zh = {
   planAgreeOffer: ({ title }) => `未使用 ${title} 列，将查询所有人`,
   planUnclear: ({ count, list }) => `${count} 行答复不明确，不查询: ${list}。`,
   planResultOpen: '结果文件正在其他程序中打开，请先关闭。',
+  planSynced: '保存结果的文件夹会复制到云端 (OneDrive、Google Drive 等)，文件中的号码也会一起上传。',
   planAppOff: '已在设置中关闭',
   planTooBig: '名单太大，一个 Excel 工作表放不下，因此结果保存为 .csv。',
   planJobSince: ({ time }) => `开始于 ${time}。已完成的号码不会再次询问。`,
@@ -1174,6 +1177,7 @@ export const zh = {
 
   errDiskFull: '磁盘已满。请清理一些空间，然后重试。',
   errNoAccess: ({ path }) => `这台电脑不允许程序使用 ${path}。请检查你是否有权打开和修改它，然后重试。`,
+  errFileBusy: ({ path }) => `文件 ${path} 正在其他程序中打开。请先在那里关闭，然后重试。`,
   errNetwork: '无法连接到应用。请检查网络连接，然后重试。',
   errSystem: ({ code }) => `这台电脑拒绝了程序需要的一项操作 (${code})。请重试; 如果一直这样，请让负责这台电脑的人帮忙。`,
   errAppLoad: ({ app }) => `无法启动程序中用于 ${app} 的部分。请重新安装本程序，然后重试。`,

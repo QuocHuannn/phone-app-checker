@@ -33,6 +33,7 @@ export const ms = {
   checkStarting: ({ apps }) => `Memulakan semakan dengan: ${apps}. Ia mungkin mengambil masa yang lama; tekan Ctrl+C sekali untuk berhenti dan menyimpan keputusan.`,
 
   accountNameInvalid: 'Gunakan hanya huruf tanpa tanda diakritik, nombor, "-" atau "_" (maksimum 32 aksara, bermula dengan huruf atau nombor).',
+  accountNameDevice: ({ name }) => `Windows tidak membenarkan nama "${name}". Pilih nama lain.`,
   accountExists: ({ account, app }) => `Akaun ${app} "${account}" sudah log masuk pada komputer ini. Log masuk semula akan menggantikannya.`,
   loginAgainConfirm: 'Tetap log masuk semula?',
   loginDone: ({ app, account }) => `Berjaya log masuk ke ${app} (akaun ${account}).`,
@@ -190,6 +191,7 @@ export const ms = {
   reportSavedTo: ({ path }) => `Laporan disimpan ke ${path}`,
   finalNextOpen: 'Seterusnya: buka fail dengan Excel atau Numbers (klik dua kali fail).',
   finalNextFinder: ({ command }) => `Untuk memaparkannya dalam Finder, taip: ${command}`,
+  finalNextOpenExcel: 'Seterusnya: buka fail dengan Excel (klik dua kali fail).',
   finalIncomplete: ({ count }) => `INCOMPLETE: laporan ini BUKAN muktamad. Semakan tanpa jawapan baharu: ${count}.`,
   finalIncompleteNext: 'Jalankan semakan yang sama dengan fail yang sama untuk meneruskan; nombor yang telah siap tidak diulang.',
 
@@ -613,6 +615,7 @@ export const ms = {
   planAgreeOffer: ({ title }) => `lajur ${title} belum digunakan, semua disemak`,
   planUnclear: ({ count, list }) => `${count} baris tidak jelas, jadi tidak disemak: ${list}.`,
   planResultOpen: 'Fail hasil sedang dibuka dalam program lain. Tutup dahulu.',
+  planSynced: 'Folder hasil disalin ke awan (OneDrive, Google Drive atau yang serupa), jadi nombor dalam fail turut disalin.',
   planAppOff: 'dimatikan dalam Tetapan',
   planTooBig: 'Senarai ini terlalu besar untuk satu helaian Excel, jadi hasilnya disimpan sebagai .csv.',
   planJobSince: ({ time }) => `Bermula ${time}. Nombor yang selesai tidak ditanya lagi.`,
@@ -1218,6 +1221,7 @@ export const ms = {
 
   errDiskFull: 'Cakera penuh. Kosongkan sedikit ruang, kemudian cuba lagi.',
   errNoAccess: ({ path }) => `Komputer ini tidak membenarkan program menggunakan ${path}. Semak sama ada anda dibenarkan membuka dan mengubahnya, kemudian cuba lagi.`,
+  errFileBusy: ({ path }) => `Fail ${path} sedang dibuka dalam program lain. Tutup di sana, kemudian cuba lagi.`,
   errNetwork: 'Tiada sambungan ke aplikasi. Semak sambungan internet, kemudian cuba lagi.',
   errSystem: ({ code }) => `Komputer ini menolak sesuatu yang diperlukan oleh program (${code}). Cuba lagi; jika terus berlaku, minta bantuan orang yang menjaga komputer ini.`,
   errAppLoad: ({ app }) => `Bahagian program untuk ${app} tidak dapat dimulakan. Pasang semula program ini, kemudian cuba lagi.`,

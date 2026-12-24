@@ -8,6 +8,7 @@ import { clearDiscardedLogins, discardLogin } from '../src/accounts.ts';
 import { assertAccountName, DISCARDED_LOGIN, ensureAccountDir, listAccountNames, loadConfig, type Config } from '../src/config.ts';
 import { groupsLetIn, runDoctor } from '../src/doctor.ts';
 import { bootstrapHome } from '../src/home.ts';
+import { readPhoneFile } from '../src/input.ts';
 import { acquireRunLock, LOCK_FILE } from '../src/lock.ts';
 import { revealPath } from '../src/open-url.ts';
 import { assertSafeAppRoot, syncedFolderOf } from '../src/paths.ts';
@@ -16,8 +17,10 @@ import { isOpenInSpreadsheet } from '../src/replace-file.ts';
 import { checkReportFolder, checkReportTarget, writeReport } from '../src/report.ts';
 import { Store } from '../src/store.ts';
 import { createUi } from '../src/ui.ts';
+import { userMessage } from '../src/user-error.ts';
 import { allow, deny } from './helpers/permissions.ts';
 import { reportRows } from './helpers/report-rows.ts';
+import { writeTestWorkbook } from './helpers/workbook.ts';
 
 /* What only Windows does. The rules that can be told apart by an argument are tested on every system. */
 
@@ -183,7 +186,10 @@ describe.runIf(WINDOWS)('on a real Windows', () => {
   });
 
   it('refuses the names of devices for a new account', () => {
-    for (const name of ['con', 'NUL', 'com1', 'Lpt9']) expect(() => assertAccountName(name), name).toThrow(/device/);
+    for (const name of ['con', 'NUL', 'com1', 'Lpt9']) {
+      const refusal = (() => { try { assertAccountName(name); return undefined; } catch (error) { return error; } })();
+      expect(userMessage(refusal, 'vi')).toBe(`Windows không cho dùng tên "${name}". Hãy chọn tên khác.`);
+    }
     for (const name of ['console', 'com', 'com10', 'shop']) expect(() => assertAccountName(name), name).not.toThrow();
   });
 
@@ -214,6 +220,20 @@ describe.runIf(WINDOWS)('on a real Windows', () => {
     expect(readFileSync(written, 'utf8')).toContain('writer-2-');
     expect(readFileSync(out, 'utf8')).toBe(before);
     expect(readdirSync(dir).sort()).toEqual(['khách hàng-2.csv', 'khách hàng.csv']);
+  });
+
+  it.each(['csv', 'xlsx'] as const)('a phone list (%s) that is open in Excel can be checked; one that nobody else may read says so', async (kind) => {
+    const list = join(dir, `khách hàng.${kind}`);
+    if (kind === 'csv') writeFileSync(list, 'Tên,SĐT\nChị Lan,0901234567\n');
+    else writeTestWorkbook(list, [{ name: 'Tháng 12', rows: [['Tên', 'SĐT'], ['Chị Lan', '0901234567']] }]);
+    const excel = await openLikeExcel(list);
+    expect((await readPhoneFile(list, { defaultRegion: 'VN' })).entries.map(({ phone }) => phone?.e164)).toEqual(['+84901234567']);
+    const closed = new Promise((resolve) => excel.once('exit', resolve));
+    excel.kill();
+    await closed;
+    await openLikeExcel(list, 'None');
+    const refusal = await readPhoneFile(list, { defaultRegion: 'VN' }).then(() => undefined, (error: unknown) => error);
+    expect(userMessage(refusal, 'vi')).toContain('đang mở ở chương trình khác');
   });
 
   it('a file that a virus scanner holds for a moment is replaced all the same', async () => {

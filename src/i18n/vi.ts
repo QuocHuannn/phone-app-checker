@@ -33,6 +33,7 @@ export const vi = {
   checkStarting: ({ apps }) => `Bắt đầu kiểm tra bằng: ${apps}. Có thể mất lâu; nhấn Ctrl+C một lần để dừng và lưu kết quả.`,
 
   accountNameInvalid: 'Tên chỉ gồm chữ không dấu, số, "-" hoặc "_" (tối đa 32 ký tự, bắt đầu bằng chữ hoặc số).',
+  accountNameDevice: ({ name }) => `Windows không cho dùng tên "${name}". Hãy chọn tên khác.`,
   accountExists: ({ account, app }) => `Tài khoản "${account}" của ${app} đang đăng nhập trên máy này. Đăng nhập lại sẽ thay lần đăng nhập đó.`,
   loginAgainConfirm: 'Vẫn đăng nhập lại?',
   loginDone: ({ app, account }) => `Đã đăng nhập ${app} (tài khoản ${account}).`,
@@ -192,6 +193,7 @@ export const vi = {
   reportSavedTo: ({ path }) => `Đã lưu báo cáo vào ${path}`,
   finalNextOpen: 'Tiếp theo: mở file bằng Excel hoặc Numbers (nhấp đúp vào file).',
   finalNextFinder: ({ command }) => `Để hiện file trong Finder, gõ: ${command}`,
+  finalNextOpenExcel: 'Tiếp theo: mở file bằng Excel (nhấp đúp vào file).',
   finalIncomplete: ({ count }) => `INCOMPLETE: báo cáo này KHÔNG phải bản cuối. Lượt kiểm chưa có câu trả lời mới: ${count}.`,
   finalIncompleteNext: 'Chạy lại kiểm tra này với cùng file để tiếp tục; các số đã xong sẽ không được kiểm tra lại.',
 
@@ -614,6 +616,7 @@ export const vi = {
   planAgreeOffer: ({ title }) => `chưa chọn cột ${title}, sẽ tra mọi số`,
   planUnclear: ({ count, list }) => `${count} dòng ghi chưa rõ nên không tra: ${list}.`,
   planResultOpen: 'File kết quả đang mở ở chương trình khác, hãy đóng lại.',
+  planSynced: 'Thư mục lưu kết quả được chép lên đám mây (OneDrive, Google Drive hoặc tương tự), nên các số trong file cũng lên đó.',
   planAppOff: 'đang tắt trong Cài đặt',
   planTooBig: 'Danh sách quá lớn cho một sheet Excel, nên kết quả được lưu dạng .csv.',
   planJobSince: ({ time }) => `Bắt đầu từ ${time}. Số đã tra xong không tra lại.`,
@@ -1216,6 +1219,7 @@ export const vi = {
 
   errDiskFull: 'Ổ đĩa đã đầy. Hãy dọn bớt rồi thử lại.',
   errNoAccess: ({ path }) => `Máy không cho chương trình dùng ${path}. Hãy kiểm tra xem bạn có quyền mở và sửa không rồi thử lại.`,
+  errFileBusy: ({ path }) => `File ${path} đang mở ở chương trình khác. Hãy đóng file ở đó rồi thử lại.`,
   errNetwork: 'Không kết nối được với app. Hãy kiểm tra mạng rồi thử lại.',
   errSystem: ({ code }) => `Máy từ chối một việc mà chương trình cần làm (${code}). Hãy thử lại; nếu vẫn bị, hãy nhờ người phụ trách máy tính xem giúp.`,
   errAppLoad: ({ app }) => `Không khởi động được phần dành cho ${app}. Hãy cài lại chương trình rồi thử lại.`,

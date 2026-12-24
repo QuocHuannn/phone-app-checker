@@ -249,8 +249,8 @@ async function askAccountName(menu: MenuContext, app: App, accounts: readonly Ac
         try {
           assertAccountName(answer);
           return undefined;
-        } catch {
-          return t(menu, 'accountNameInvalid');
+        } catch (error) {
+          return errorText(menu, error);
         }
       },
     });

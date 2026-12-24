@@ -23,6 +23,8 @@ export interface PlanView {
   /** Names that can be shown: the list, and where the result goes. */
   listName: string;
   resultName: string;
+  /** The folder of the result is copied to the cloud. Many office computers do that with the Desktop, unknown to the user. */
+  isSynced?: boolean;
   /** The user agreed to replace the file that is there. */
   force: boolean;
   /** Why the result cannot be saved there. */
@@ -198,6 +200,7 @@ export function planPanel(view: PlanView, ui: Ui, tr: Translator): Panel<PlanAct
     ...outlook(view, ui, tr),
     ...tickedApps(view).flatMap(({ app, outOfScope }) => (outOfScope > 0 ? [tr('planForeign', { app, count: outOfScope })] : [])),
     ...(plan.workbookProblem === undefined ? [] : [tr('planTooBig')]),
+    ...(view.isSynced === true ? [tr('planSynced')] : []),
     tr('planOnlyAgreed'),
   ];
   const starts = startActions(view, tr);

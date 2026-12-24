@@ -96,6 +96,13 @@ const job = (more: Partial<Job> = {}): Job => ({
 });
 
 describe('the plan as a screen', () => {
+  it('says when the folder of the result is copied to the cloud, and refuses nothing', () => {
+    const synced = textOf(preview({}, { isSynced: true }), windowOf(100, 40)).join('\n').replace(/\n│ */g, ' ');
+    expect(synced).toContain('được chép lên đám mây (OneDrive, Google Drive hoặc tương tự)');
+    expect(synced).toContain('Bắt đầu');
+    expect(textOf(preview(), windowOf(100, 40)).join('\n')).not.toContain('OneDrive');
+  });
+
   it('shows what is read, what each app has to do, what happens today and the choices, on one 80x24 window', () => {
     expect(textOf(preview(), windowOf(80, 24))).toEqual([
       `╭─ Kế hoạch kiểm tra ${'─'.repeat(58)}`,

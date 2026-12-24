@@ -435,7 +435,9 @@ export function assertAccountName(name: string): void {
       message: `Invalid account name "${name}": use 1-32 letters, digits, "-" or "_", starting with a letter or digit`,
     });
   }
-  if (IS_WINDOWS && WINDOWS_DEVICE.test(name)) throw new Error(`Invalid account name "${name}": Windows keeps this name for a device; choose another one`);
+  if (IS_WINDOWS && WINDOWS_DEVICE.test(name)) {
+    throw new UserError('accountNameDevice', [{ name }], { message: `Invalid account name "${name}": Windows keeps this name for a device; choose another one` });
+  }
 }
 
 /** Private directory holding one account's session files: <dataDir>/sessions/<app>/<name>. */

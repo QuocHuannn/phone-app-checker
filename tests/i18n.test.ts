@@ -144,6 +144,8 @@ describe('catalogs', () => {
         keyHintQuit: ['q'],
         finalNextOpen: ['Excel', 'Numbers'],
         finalNextFinder: ['Finder'],
+        finalNextOpenExcel: ['Excel'],
+        planSynced: ['OneDrive', 'Google Drive'],
         finalIncomplete: ['INCOMPLETE'],
       };
       for (const [key, wanted] of Object.entries(tokens)) {

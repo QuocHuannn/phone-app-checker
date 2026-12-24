@@ -49,6 +49,7 @@ export const en = {
 
   // Login.
   accountNameInvalid: 'Use only letters without accents, digits, "-" or "_" (up to 32 characters, starting with a letter or digit).',
+  accountNameDevice: ({ name }: { name: string }) => `Windows does not allow the name "${name}". Choose another one.`,
   accountExists: ({ account, app }: { account: string; app: string }) =>
     `The ${app} account "${account}" is already logged in on this computer. Logging in again replaces that login.`,
   loginAgainConfirm: 'Log in again anyway?',
@@ -238,6 +239,7 @@ export const en = {
   reportSavedTo: ({ path }: { path: string }) => `Report saved to ${path}`,
   finalNextOpen: 'Next: open the file with Excel or Numbers (double-click it).',
   finalNextFinder: ({ command }: { command: string }) => `To show it in Finder, type: ${command}`,
+  finalNextOpenExcel: 'Next: open the file with Excel (double-click it).',
   finalIncomplete: ({ count }: { count: number }) =>
     `INCOMPLETE: the report is NOT final. Lookups without a fresh answer: ${count}.`,
   finalIncompleteNext: 'Run the same check again with the same file to continue; finished numbers are not repeated.',
@@ -673,6 +675,7 @@ export const en = {
   planAgreeOffer: ({ title }: { title: string }) => `column ${title} is not used, everybody is looked up`,
   planUnclear: ({ count, list }: { count: number; list: string }) => `${count} ${count === 1 ? 'row is' : 'rows are'} unclear, so not looked up: ${list}.`,
   planResultOpen: 'The result file is open in another program. Close it there.',
+  planSynced: 'The folder of the result is copied to the cloud (OneDrive, Google Drive or similar), and so are the numbers in the file.',
   planAppOff: 'turned off in Settings',
   planTooBig: 'The list is too large for one Excel sheet, so the result is saved as .csv.',
   planJobSince: ({ time }: { time: string }) => `Started ${time}. Finished numbers are not asked again.`,
@@ -1308,6 +1311,7 @@ export const en = {
 
   errDiskFull: 'The disk is full. Free some space, then try again.',
   errNoAccess: ({ path }: { path: string }) => `This computer does not let the program use ${path}. Check that you may open and change it, then try again.`,
+  errFileBusy: ({ path }: { path: string }) => `The file ${path} is open in another program. Close it there, then try again.`,
   errNetwork: 'There is no connection to the app. Check the internet connection, then try again.',
   errSystem: ({ code }: { code: string }) => `This computer refused something the program needs (${code}). Try again; if it keeps happening, ask whoever looks after this computer.`,
   errAppLoad: ({ app }: { app: string }) => `The part of the program for ${app} could not be started. Install the program again, then try again.`,

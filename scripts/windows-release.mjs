@@ -117,6 +117,8 @@ function wrongText(name, text) {
     ...(/(?<!\r)\n/.test(text) ? [`line endings that are not those of Windows: ${name}`] : []),
     // `call` reads % and ^ of its arguments twice, and %~dp0 is right only in a subroutine: both go wrong in some folders.
     ...(name.endsWith('.cmd') && /^\s*call +"?[^:\s]/im.test(text) ? [`a script that calls something by a path: ${name}`] : []),
+    // cmd fills in variables even here, and an `&` in the folder then ends the comment.
+    ...(name.endsWith('.cmd') && /^\s*rem .*%/im.test(text) ? [`a script with a % in a comment: ${name}`] : []),
     ...(name.endsWith('.cmd') && /^(?!rem |set "PAC_HERE=%~dp0"\r?$).*%~(?:d|p|f|dp|dpn|dpnx)0/im.test(text) ? [`a script that uses %~dp0 outside of :here: ${name}`] : []),
     ...(name.endsWith('.cmd') && /[^\r\n\t\u0020-\u007e]/.test(text) ? [`a script with letters that the console may show wrong: ${name}`] : []),
   ];

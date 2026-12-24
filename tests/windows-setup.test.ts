@@ -7,6 +7,7 @@ import { packageVersion } from '../src/home.ts';
 import { acquireLifecycleShared, lifecycleDir } from '../src/lock.ts';
 import { installTreeRoot } from '../src/paths.ts';
 import { useHome } from './helpers/home-env.ts';
+import { allow, deny } from './helpers/permissions.ts';
 
 /*
  * What installing and uninstalling do with files, on every system. What Windows itself decides (the shortcut, the Desktop,
@@ -143,6 +144,25 @@ describe('installing', () => {
     answer.resolve(undefined);
     await running;
     expect(existsSync(join(lifecycleDir(), 'maintenance.lock'))).toBe(false);
+  });
+
+  it('knows a version again whose deletion was cut off, and deletes the rest', async () => {
+    await install(host);
+    const app = join(installTreeRoot(), VERSION, 'app');
+    mkdirSync(join(app, 'node_modules'));
+    const locked = join(app, 'node_modules', 'locked');
+    mkdirSync(locked);
+    writeFileSync(join(locked, 'a.js'), '');
+    deny(locked, 'changes');
+    try {
+      await install(host);
+      expect(inUse()).toBe(`${VERSION}-2`);
+      expect(existsSync(join(app, 'bin', 'phone-app-checker.js'))).toBe(true);
+    } finally {
+      allow(locked);
+    }
+    await uninstall(host);
+    expect(existsSync(installTreeRoot())).toBe(false);
   });
 
   it('a copy that does not start leaves the version in use as it was', async () => {

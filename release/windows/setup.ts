@@ -37,8 +37,9 @@ const UNINSTALLER = 'Go cai dat.cmd';
 const CURRENT = 'current.txt';
 const SHORTCUT = 'Phone App Checker.lnk';
 const PICTURE = 'phone-app-checker.ico';
-/** What is in the zip, and so in the folder of a version. `app` last: a version is known by a file in it. */
+/** What is in the zip, and so in the folder of a version. */
 const PROGRAM = ['runtime', LAUNCHER, 'Tao bieu tuong Desktop.cmd', UNINSTALLER, 'HUONG DAN.txt', 'LICENSE.txt', 'THIRD_PARTY_LICENSES.txt', 'app'];
+/** A folder is a version of ours as long as it has this file, so it is copied first and deleted last. */
 const ENTRY = join('app', 'bin', 'phone-app-checker.js');
 const VERSION_NAME = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/;
 /** In every icon of ours, so that a file of the same name that is not ours is never replaced and never deleted. */
@@ -92,8 +93,15 @@ async function isRunning(folder: string): Promise<boolean> {
 /** Delete the program in `folder`, the folder of a version, and that folder when nothing else is in it. */
 async function removeVersion(folder: string): Promise<void> {
   // node.exe first: should it be running after all, the rest is still there for it.
-  for (const name of PROGRAM) await rm(join(folder, name), DELETE);
-  removeIfEmpty(folder);
+  for (const name of PROGRAM.filter((part) => part !== 'app')) await rm(join(folder, name), DELETE);
+  const app = join(folder, 'app');
+  const bin = dirname(join(folder, ENTRY));
+  for (const [parent, keep] of [[app, 'bin'], [bin, basename(ENTRY)]] as const) {
+    if (!existsSync(parent)) continue;
+    for (const name of readdirSync(parent)) if (name !== keep) await rm(join(parent, name), DELETE);
+  }
+  await rm(join(folder, ENTRY), DELETE);
+  for (const empty of [bin, app, folder]) removeIfEmpty(empty);
 }
 
 function removeIfEmpty(folder: string): void {
@@ -170,7 +178,6 @@ async function copyVersion(source: string, base: string): Promise<string> {
   for (let n = 2; existsSync(join(base, name)); n += 1) name = `${version}-${n}`;
   const folder = join(base, name);
   try {
-    // This file first: whatever happens then, the next installation knows the folder as ours.
     await cp(join(source, ENTRY), join(folder, ENTRY));
     for (const part of PROGRAM.filter((entry) => existsSync(join(source, entry)))) await cp(join(source, part), join(folder, part), { recursive: true });
     const { stdout } = await run(join(folder, 'runtime', 'node.exe'), [join(folder, ENTRY), '--version'], { windowsHide: true });

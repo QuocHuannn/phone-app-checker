@@ -1,8 +1,8 @@
 @echo off
 rem Copies the program into the folder where Windows keeps the programs of one user, and puts an icon on the Desktop.
 title Phone App Checker
-rem %~dp0 is the folder of this file only until the current folder changes, and in a subroutine it is always right. It is
-rem never handed to "call" as part of a path: call reads % and ^ in a folder name a second time, and finds nothing.
+rem A script knows its own folder for certain only in a subroutine: elsewhere the answer follows the current folder. The
+rem folder is never handed to "call", which reads percent signs and carets in it a second time and then finds nothing.
 call :here
 rem Inside the zip Windows takes out this one file alone.
 if not exist "%PAC_HERE%runtime\node.exe" goto not_extracted

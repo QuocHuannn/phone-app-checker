@@ -270,28 +270,32 @@ await check('W7', 'needs no Node.js on the computer, ignores its variables, and 
   }
 
   // Characters that mean something to cmd.exe, in the folder that it was extracted to.
-  const odd = join(T, '50% ^ & ! (Giảm) 100%');
-  renameSync(downloads, odd);
-  try {
-    const folder = join(odd, ROOT);
-    for (const isTyped of [false, true]) {
-      const how = isTyped ? 'typed in its folder' : 'by its path';
-      const visitor = newUser(`W7 ${isTyped}`);
-      const doctor = launch(visitor, ['doctor'], { folder, isTyped, env });
-      must(doctor.code === 0 && existsSync(visitor.data('checker.config.json')), `${how}: doctor ended with ${doctor.code}, or its data is not in LOCALAPPDATA`, doctor);
-      // Without arguments it goes to the folder of the user first. Nobody is at the keyboard, so it says how it is used.
-      const bare = launch(visitor, [], { folder, isTyped, env });
-      must(bare.text.includes('Usage: phone-app-checker'), `${how}: the program did not start (${bare.code})`, bare);
-      must(!existsSync(visitor.path('data')) && !existsSync(join(folder, 'data')), `${how}: data in the wrong folder`);
-      const installed = launch(visitor, [], { folder, isTyped, env, file: INSTALL });
-      must(installed.code === 0 && existsSync(visitor.programs('current.txt')), `${how}: the installation ended with ${installed.code}`, installed);
-      const again = launch(visitor, ['--version'], { folder: visitor.programs(), isTyped });
-      must(again.code === 0 && again.text.trim() === version, `${how}: the installed program ended with ${again.code}`, again);
-      const removed = launch(visitor, [], { folder, isTyped, env, file: UNINSTALL });
-      must(removed.code === 0 && !existsSync(visitor.programs()), `${how}: uninstalling ended with ${removed.code}`, removed);
+  // `R&D` has no blank before its `&`, so what follows would be a command wherever a path stands without quotes.
+  for (const [n, name] of ['50% ^ & ! (Giảm) 100%', 'R&D'].entries()) {
+    const odd = join(T, name);
+    renameSync(downloads, odd);
+    try {
+      const folder = join(odd, ROOT);
+      for (const isTyped of [false, true]) {
+        const how = `${name}, ${isTyped ? 'typed in its folder' : 'by its path'}`;
+        const visitor = newUser(`W7 ${n} ${isTyped}`);
+        const doctor = launch(visitor, ['doctor'], { folder, isTyped, env });
+        must(doctor.code === 0 && existsSync(visitor.data('checker.config.json')), `${how}: doctor ended with ${doctor.code}, or its data is not in LOCALAPPDATA`, doctor);
+        // Without arguments it goes to the folder of the user first. Nobody is at the keyboard, so it says how it is used.
+        const bare = launch(visitor, [], { folder, isTyped, env });
+        must(!/is not recognized/i.test(`${doctor.text}${bare.text}`), `${how}: cmd.exe took a part of the path for a command`, bare);
+        must(bare.text.includes('Usage: phone-app-checker'), `${how}: the program did not start (${bare.code})`, bare);
+        must(!existsSync(visitor.path('data')) && !existsSync(join(folder, 'data')), `${how}: data in the wrong folder`);
+        const installed = launch(visitor, [], { folder, isTyped, env, file: INSTALL });
+        must(installed.code === 0 && existsSync(visitor.programs('current.txt')), `${how}: the installation ended with ${installed.code}`, installed);
+        const again = launch(visitor, ['--version'], { folder: visitor.programs(), isTyped });
+        must(again.code === 0 && again.text.trim() === version, `${how}: the installed program ended with ${again.code}`, again);
+        const removed = launch(visitor, [], { folder, isTyped, env, file: UNINSTALL });
+        must(removed.code === 0 && !existsSync(visitor.programs()), `${how}: uninstalling ended with ${removed.code}`, removed);
+      }
+    } finally {
+      renameSync(odd, downloads);
     }
-  } finally {
-    renameSync(odd, downloads);
   }
 
   // Without a place for the data nothing starts, with the launcher or past it.

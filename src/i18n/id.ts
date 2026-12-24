@@ -541,9 +541,73 @@ export const id = {
 
   // #region excel
 
+  excelLegacy:
+    'Ini file Excel lama (.xls), atau file Excel yang dilindungi kata sandi. Buka di Excel, hapus kata sandinya jika ada, simpan sebagai "Excel Workbook (.xlsx)", lalu gunakan file itu.',
+  excelNotWorkbook: 'File ini bukan workbook Excel yang dapat dibaca. Buka di Excel, simpan sebagai "Excel Workbook (.xlsx)", lalu gunakan file itu.',
+  excelDamaged: 'File Excel ini rusak atau tidak lengkap. Buka di Excel, simpan dengan nama baru sebagai "Excel Workbook (.xlsx)", lalu gunakan file baru itu.',
+  excelTooBig: ({ size, limit }) =>
+    `File Excel ini terlalu besar: ${size} MB setelah diekstrak, batasnya ${limit} MB. Salin hanya sheet yang berisi nomor telepon ke file baru, atau simpan sebagai "CSV UTF-8".`,
+  excelTooSpread: 'Sheet ini memiliki isi di sel yang jauh di kanan atau di bawah daftar, sehingga terlalu besar untuk dibaca. Salin hanya daftarnya ke file baru.',
+  excelSheetEmpty: ({ sheet }) => `Sheet "${sheet}" kosong.`,
+  excelSheetMissing: ({ sheet, list }) => `Tidak ada sheet "${sheet}" di file ini. Sheet yang ada: ${list}`,
+  excelSeveralSheets: ({ list }) => `Beberapa sheet di file ini berisi nomor telepon: ${list}. Pilih salah satu dengan --sheet <nama atau angka>.`,
+  excelHiddenSheets: ({ list }) =>
+    `Hanya sheet tersembunyi di file ini yang berisi nomor telepon: ${list}. Jika memang itu daftarnya, pilih dengan --sheet <nama atau angka>.`,
+  excelTooManyRows: ({ rows, columns, maxRows, maxColumns }) =>
+    `Hasilnya akan memiliki ${rows} baris dan ${columns} kolom, sedangkan satu sheet Excel memuat paling banyak ${maxRows} baris dan ${maxColumns} kolom. Simpan hasilnya sebagai .csv.`,
+  excelFileSheet: ({ file, sheet }) => `${file}, pada sheet "${sheet}"`,
+  excelCutCells: ({ count }) => `${count} sel berisi teks lebih panjang dari batas Excel (32.767 karakter) dan dipotong di file hasil; file Anda sendiri tidak berubah.`,
+  excelOpenBefore: ({ path }) => `${path} sedang terbuka di program lain. Tutup sebelum pemeriksaan selesai; jika tidak, hasilnya disimpan di sebelahnya dengan nama lain.`,
+  excelOpenMoved: ({ path, moved }) => `${path} sedang terbuka di program lain, jadi dibiarkan. Hasilnya ada di ${moved}`,
+  excelCompanionFailed: ({ path, reason }) => `File CSV tambahan ${path} tidak dapat ditulis (${reason}). Hasil Excel sudah lengkap.`,
+  jobGone: 'Pemeriksaan ini sudah tidak ada di riwayat, jadi tidak dapat dilanjutkan. Mulai pemeriksaan baru dengan file yang sama: jawaban tersimpan dipakai lagi.',
+  jobContinued: ({ time }) => `Melanjutkan pemeriksaan yang dimulai pada ${time}: jawabannya disimpan sampai seluruh daftar selesai.`,
+  jobColumnMoved: ({ title }) =>
+    `Kolom "${title}" tidak lagi berada di tempat yang sama seperti saat pemeriksaan ini dimulai. Mulai pemeriksaan baru dan pilih kolomnya lagi; jawaban tersimpan dipakai lagi.`,
+
+  xlsxNumber: 'Nomor standar',
+  xlsxConsent: 'Persetujuan',
+  xlsxCheckedAt: 'Diperiksa pada',
+  xlsxYes: 'Ada',
+  xlsxNotFound: 'Tidak ditemukan',
+  xlsxUnknown: 'Belum jelas',
+  xlsxNotApplicable: 'Tidak berlaku',
+  xlsxInvalid: 'Nomor salah',
+  xlsxPhone: 'No. telepon',
+  xlsxColumn: ({ n }) => `Kolom ${n}`,
+  xlsxSheetAll: 'Semua',
+  xlsxSheetApp: ({ app }) => `Ada ${app}`,
+  xlsxSheetSummary: 'Ringkasan',
+  xlsxFile: 'Nama file',
+  xlsxSourceSheet: 'Nama sheet',
+  xlsxWrittenAt: 'Hasil ditulis pada',
+  xlsxRowsTotal: 'Baris dalam daftar',
+  xlsxRowsCheck: 'Nomor berbeda yang diperiksa',
+  xlsxRowsDuplicate: 'Baris dengan nomor berulang',
+  xlsxRowsInvalid: 'Baris dengan nomor salah',
+  xlsxRowsNoConsent: 'Baris tanpa persetujuan (tidak diperiksa)',
+  xlsxApp: 'Aplikasi',
+  xlsxOldAnswers: 'Di antaranya jawaban lama',
+  xlsxNoteNotFound: '"Tidak ditemukan" bukan bukti bahwa orang itu tidak punya akun: nomornya mungkin disembunyikan dari pencarian.',
+  xlsxNoteUnknown: '"Belum jelas" berarti belum ada jawaban: periksa daftar yang sama lagi untuk menanyakannya.',
+  xlsxNoteOld: 'Jawaban lama berasal dari pemeriksaan sebelumnya dan mungkin sudah berubah.',
+
   // #endregion excel
 
   // #region consent
+
+  consentSameColumn: 'Kolom telepon dan kolom persetujuan adalah kolom yang sama. Pilih kolom yang menyatakan siapa yang setuju.',
+  consentColumnMissing: ({ name, list }) => `Kolom persetujuan "${name}" tidak ditemukan. Kolom yang ada: ${list}`,
+  consentYesIsNo: ({ value }) => `"${value}" berarti tidak, jadi tidak dapat dihitung sebagai ya.`,
+  consentRead: ({ column, yes, no, empty, unclear }) =>
+    `Kolom persetujuan "${column}": ${yes} ya, ${no} tidak, ${empty} kosong, ${unclear} tidak jelas. Hanya nomor dengan ya yang jelas yang dicari.`,
+  consentUnclear: ({ list }) => `Jawaban tidak jelas, tidak dicari: ${list}. Jika artinya ya, sebutkan dengan --consent-yes <nilai>.`,
+  consentConflicts: ({ count }) => `${count} nomor memiliki ya di satu baris dan tidak di baris lain, jadi tidak dicari.`,
+  consentStored: ({ count }) => `${count} orang tanpa persetujuan masih memiliki jawaban tersimpan dari pemeriksaan sebelumnya. Jawaban itu tidak ditampilkan di hasil ini, dan tidak dihapus.`,
+  consentNobody: 'Tidak ada nomor valid dengan ya yang jelas di kolom persetujuan, jadi tidak ada yang dicari.',
+  consentGiven: 'Setuju',
+  consentNotGiven: 'Belum setuju',
+  consentConflict: 'Jawaban bertentangan',
 
   // #endregion consent
 

@@ -540,9 +540,73 @@ export const vi = {
 
   // #region excel
 
+  excelLegacy:
+    'Đây là file Excel kiểu cũ (.xls), hoặc file Excel có đặt mật khẩu. Hãy mở bằng Excel, bỏ mật khẩu nếu có, lưu lại thành "Excel Workbook (.xlsx)" rồi dùng file đó.',
+  excelNotWorkbook: 'Chương trình không đọc được file này như một file Excel. Hãy mở bằng Excel, lưu lại thành "Excel Workbook (.xlsx)" rồi dùng file đó.',
+  excelDamaged: 'File Excel này bị hỏng hoặc bị thiếu. Hãy mở bằng Excel, lưu sang tên mới thành "Excel Workbook (.xlsx)" rồi dùng file mới.',
+  excelTooBig: ({ size, limit }) =>
+    `File Excel này quá lớn: ${size} MB sau khi giải nén, tối đa là ${limit} MB. Hãy chép riêng sheet có số điện thoại sang file mới, hoặc lưu thành "CSV UTF-8".`,
+  excelTooSpread: 'Sheet này có ô nằm rất xa bên phải hoặc bên dưới danh sách nên quá lớn để đọc. Hãy chép riêng danh sách sang file mới rồi dùng file đó.',
+  excelSheetEmpty: ({ sheet }) => `Sheet "${sheet}" không có gì.`,
+  excelSheetMissing: ({ sheet, list }) => `File này không có sheet "${sheet}". Các sheet hiện có: ${list}`,
+  excelSeveralSheets: ({ list }) => `File này có nhiều sheet chứa số điện thoại: ${list}. Hãy chọn một sheet bằng --sheet <tên hoặc số>.`,
+  excelHiddenSheets: ({ list }) =>
+    `Trong file này chỉ có sheet đang ẩn chứa số điện thoại: ${list}. Nếu đúng là danh sách bạn cần, hãy chọn bằng --sheet <tên hoặc số>.`,
+  excelTooManyRows: ({ rows, columns, maxRows, maxColumns }) =>
+    `Kết quả sẽ có ${rows} dòng và ${columns} cột, trong khi một sheet Excel chỉ chứa tối đa ${maxRows} dòng và ${maxColumns} cột. Hãy lưu kết quả thành file .csv.`,
+  excelFileSheet: ({ file, sheet }) => `sheet "${sheet}" của ${file}`,
+  excelCutCells: ({ count }) => `${count} ô có nhiều chữ hơn mức Excel cho phép (32.767 ký tự) nên đã được cắt bớt trong file kết quả; file gốc của bạn không đổi.`,
+  excelOpenBefore: ({ path }) => `${path} đang mở trong chương trình khác. Hãy đóng file trước khi kiểm tra xong; nếu không, kết quả sẽ được lưu bên cạnh với tên khác.`,
+  excelOpenMoved: ({ path, moved }) => `${path} đang mở trong chương trình khác nên được giữ nguyên. Kết quả nằm ở ${moved}`,
+  excelCompanionFailed: ({ path, reason }) => `Không ghi được file CSV đi kèm ${path} (${reason}). File kết quả Excel vẫn đầy đủ.`,
+  jobGone: 'Lần kiểm tra này không còn trong lịch sử nên không làm tiếp được. Hãy bắt đầu lần mới với cùng file: kết quả đã lưu vẫn được dùng lại.',
+  jobContinued: ({ time }) => `Làm tiếp lần kiểm tra bắt đầu lúc ${time}: kết quả đã có được giữ đến khi xong cả danh sách.`,
+  jobColumnMoved: ({ title }) =>
+    `Cột "${title}" không còn ở vị trí như lúc bắt đầu lần kiểm tra này. Hãy bắt đầu lần mới và chọn lại cột; kết quả đã lưu vẫn được dùng lại.`,
+
+  xlsxNumber: 'Số chuẩn',
+  xlsxConsent: 'Đồng ý',
+  xlsxCheckedAt: 'Kiểm lúc',
+  xlsxYes: 'Có',
+  xlsxNotFound: 'Không thấy',
+  xlsxUnknown: 'Chưa rõ',
+  xlsxNotApplicable: 'Không áp dụng',
+  xlsxInvalid: 'Sai số',
+  xlsxPhone: 'SĐT',
+  xlsxColumn: ({ n }) => `Cột ${n}`,
+  xlsxSheetAll: 'Tất cả',
+  xlsxSheetApp: ({ app }) => `Có ${app}`,
+  xlsxSheetSummary: 'Tổng kết',
+  xlsxFile: 'Tên file',
+  xlsxSourceSheet: 'Tên sheet',
+  xlsxWrittenAt: 'Ghi kết quả lúc',
+  xlsxRowsTotal: 'Số dòng trong danh sách',
+  xlsxRowsCheck: 'Số điện thoại khác nhau đã tra',
+  xlsxRowsDuplicate: 'Dòng trùng số',
+  xlsxRowsInvalid: 'Dòng sai số',
+  xlsxRowsNoConsent: 'Dòng chưa đồng ý (không tra)',
+  xlsxApp: 'Ứng dụng',
+  xlsxOldAnswers: 'Trong đó kết quả cũ',
+  xlsxNoteNotFound: '"Không thấy" không chắc là người đó không dùng app: có thể họ ẩn số khỏi tìm kiếm.',
+  xlsxNoteUnknown: '"Chưa rõ" nghĩa là chưa có câu trả lời: kiểm tra lại đúng danh sách này để hỏi tiếp.',
+  xlsxNoteOld: 'Kết quả cũ là từ lần kiểm tra trước, đến nay có thể đã khác.',
+
   // #endregion excel
 
   // #region consent
+
+  consentSameColumn: 'Cột số điện thoại và cột đồng ý đang là cùng một cột. Hãy chọn cột cho biết ai đã đồng ý.',
+  consentColumnMissing: ({ name, list }) => `Không tìm thấy cột đồng ý "${name}". Các cột hiện có: ${list}`,
+  consentYesIsNo: ({ value }) => `"${value}" nghĩa là không đồng ý nên không thể tính là đồng ý.`,
+  consentRead: ({ column, yes, no, empty, unclear }) =>
+    `Cột đồng ý "${column}": ${yes} đồng ý, ${no} không, ${empty} để trống, ${unclear} chưa rõ. Chỉ tra những số ghi rõ là đồng ý.`,
+  consentUnclear: ({ list }) => `Câu trả lời chưa rõ nên không tra: ${list}. Nếu chúng nghĩa là đồng ý, hãy khai báo bằng --consent-yes <các giá trị>.`,
+  consentConflicts: ({ count }) => `${count} số có dòng ghi đồng ý và dòng khác ghi không, nên không tra.`,
+  consentStored: ({ count }) => `${count} người chưa đồng ý vẫn còn kết quả lưu từ lần kiểm tra trước. Kết quả đó không hiện trong file này và cũng không bị xóa.`,
+  consentNobody: 'Không có số hợp lệ nào ghi rõ là đồng ý trong cột đồng ý, nên không có gì để tra.',
+  consentGiven: 'Đã đồng ý',
+  consentNotGiven: 'Chưa đồng ý',
+  consentConflict: 'Đồng ý không thống nhất',
 
   // #endregion consent
 

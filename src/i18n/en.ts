@@ -602,9 +602,81 @@ export const en = {
 
   // #region excel
 
+  excelLegacy:
+    'This is an old Excel file (.xls), or an Excel file protected with a password. Open it in Excel, remove the password if it has one, save it as "Excel Workbook (.xlsx)" and use that file.',
+  excelNotWorkbook: 'This is not an Excel workbook this program can read. Open it in Excel, save it as "Excel Workbook (.xlsx)" and use that file.',
+  excelDamaged: 'This Excel file is damaged or incomplete. Open it in Excel, save it under a new name as "Excel Workbook (.xlsx)" and use the new file.',
+  excelTooBig: ({ size, limit }: { size: number; limit: number }) =>
+    `This Excel file is too large to read: ${size} MB unpacked, and the limit is ${limit} MB. Copy only the sheet with the phone numbers to a new file, or save it as "CSV UTF-8".`,
+  excelTooSpread:
+    'This sheet has something in a cell far to the right or far below the list, which makes it too large to read. Copy only the list to a new file and use that one.',
+  excelSheetEmpty: ({ sheet }: { sheet: string }) => `The sheet "${sheet}" is empty.`,
+  excelSheetMissing: ({ sheet, list }: { sheet: string; list: string }) => `There is no sheet "${sheet}" in this file. Its sheets: ${list}`,
+  excelSeveralSheets: ({ list }: { sheet: string; list: string }) =>
+    `Several sheets of this file have phone numbers: ${list}. Choose one with --sheet <name or number>.`,
+  excelHiddenSheets: ({ list }: { sheet: string; list: string }) =>
+    `Only a hidden sheet of this file has phone numbers: ${list}. If that is the list you mean, choose it with --sheet <name or number>.`,
+  excelTooManyRows: ({ rows, columns, maxRows, maxColumns }: { rows: number; columns: number; maxRows: number; maxColumns: number }) =>
+    `The result would have ${rows} rows and ${columns} columns, and an Excel sheet holds at most ${maxRows} rows and ${maxColumns} columns. Save the result as .csv instead.`,
+  excelFileSheet: ({ file, sheet }: { file: string; sheet: string }) => `${file}, sheet "${sheet}"`,
+  excelCutCells: ({ count }: { count: number }) =>
+    `${count} ${count === 1 ? 'cell has' : 'cells have'} more text than Excel allows (32,767 characters) and ${count === 1 ? 'was' : 'were'} shortened in the result; your own file is unchanged.`,
+  excelOpenBefore: ({ path }: { path: string }) =>
+    `${path} is open in another program. Close it there before the check ends; otherwise the result is saved beside it under another name.`,
+  excelOpenMoved: ({ path, moved }: { path: string; moved: string }) => `${path} is open in another program, so it was left alone. The result is in ${moved}`,
+  excelCompanionFailed: ({ path, reason }: { path: string; reason: string }) =>
+    `The extra CSV file ${path} could not be written (${reason}). The Excel result is complete.`,
+  jobGone: 'This check is no longer in the history, so it cannot be continued. Start a new check with the same file: saved answers are used again.',
+  jobContinued: ({ time }: { time: string }) => `Continuing the check that started at ${time}: its answers are kept until the whole list is done.`,
+  jobColumnMoved: ({ title }: { title: string }) =>
+    `The column "${title}" is no longer where it was when this check started. Start a new check and choose the column again; saved answers are used again.`,
+
+  // The result workbook.
+  xlsxNumber: 'Standard number',
+  xlsxConsent: 'Consent',
+  xlsxCheckedAt: 'Checked at',
+  xlsxYes: 'Yes',
+  xlsxNotFound: 'Not found',
+  xlsxUnknown: 'Unclear',
+  xlsxNotApplicable: 'Not applicable',
+  xlsxInvalid: 'Wrong number',
+  xlsxPhone: 'Phone',
+  xlsxColumn: ({ n }: { n: number }) => `Column ${n}`,
+  xlsxSheetAll: 'All',
+  xlsxSheetApp: ({ app }: { app: string }) => `On ${app}`,
+  xlsxSheetSummary: 'Summary',
+  xlsxFile: 'File',
+  xlsxSourceSheet: 'Sheet',
+  xlsxWrittenAt: 'Result written at',
+  xlsxRowsTotal: 'Rows in the list',
+  xlsxRowsCheck: 'Different numbers checked',
+  xlsxRowsDuplicate: 'Rows that repeat a number',
+  xlsxRowsInvalid: 'Rows with a wrong number',
+  xlsxRowsNoConsent: 'Rows without consent (not checked)',
+  xlsxApp: 'App',
+  xlsxOldAnswers: 'Of these, old answers',
+  xlsxNoteNotFound: '"Not found" does not prove that somebody has no account: they may hide their number from search.',
+  xlsxNoteUnknown: '"Unclear" means that there is no answer yet: check the same list again to ask for it.',
+  xlsxNoteOld: 'Old answers are from an earlier check and may have changed since.',
+
   // #endregion excel
 
   // #region consent
+
+  consentSameColumn: 'The phone column and the consent column are the same. Choose the column that says who agreed.',
+  consentColumnMissing: ({ name, list }: { name: string; list: string }) => `Consent column "${name}" not found. Columns: ${list}`,
+  consentYesIsNo: ({ value }: { value: string }) => `"${value}" means no, so it cannot count as a yes.`,
+  consentRead: ({ column, yes, no, empty, unclear }: { column: string; yes: number; no: number; empty: number; unclear: number }) =>
+    `Consent column "${column}": ${yes} yes, ${no} no, ${empty} empty, ${unclear} unclear. Only numbers with a clear yes are looked up.`,
+  consentUnclear: ({ list }: { list: string }) => `Unclear answers, not looked up: ${list}. If they mean yes, name them with --consent-yes <values>.`,
+  consentConflicts: ({ count }: { count: number }) =>
+    `${count} ${count === 1 ? 'number has' : 'numbers have'} a yes in one row and a no in another, so ${count === 1 ? 'it is' : 'they are'} not looked up.`,
+  consentStored: ({ count }: { count: number }) =>
+    `${count} ${count === 1 ? 'person' : 'people'} without consent still ${count === 1 ? 'has' : 'have'} saved answers from an earlier check. They are not shown in this result, and not deleted.`,
+  consentNobody: 'Nobody with a valid number has a clear yes in the consent column, so there is nothing to look up.',
+  consentGiven: 'Agreed',
+  consentNotGiven: 'No consent',
+  consentConflict: 'Contradicting answers',
 
   // #endregion consent
 

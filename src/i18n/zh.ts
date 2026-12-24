@@ -529,9 +529,68 @@ export const zh = {
 
   // #region excel
 
+  excelLegacy: '这是旧版 Excel 文件 (.xls)，或是有密码保护的 Excel 文件。请用 Excel 打开，如有密码请先取消，再另存为“Excel 工作簿 (.xlsx)”，然后使用该文件。',
+  excelNotWorkbook: '这不是本程序能读取的 Excel 工作簿。请用 Excel 打开，另存为“Excel 工作簿 (.xlsx)”，然后使用该文件。',
+  excelDamaged: '此 Excel 文件已损坏或不完整。请用 Excel 打开，以新名称另存为“Excel 工作簿 (.xlsx)”，然后使用新文件。',
+  excelTooBig: ({ size, limit }) => `此 Excel 文件太大，无法读取: 解压后为 ${size} MB，上限为 ${limit} MB。请只把含电话号码的工作表复制到新文件，或另存为“CSV UTF-8”。`,
+  excelTooSpread: '此工作表在列表右侧或下方很远的单元格里有内容，因此太大而无法读取。请只把列表复制到新文件后使用。',
+  excelSheetEmpty: ({ sheet }) => `工作表“${sheet}”是空的。`,
+  excelSheetMissing: ({ sheet, list }) => `此文件中没有工作表“${sheet}”。现有工作表: ${list}`,
+  excelSeveralSheets: ({ list }) => `此文件有多个工作表含电话号码: ${list}。请用 --sheet <名称或编号> 选择一个。`,
+  excelHiddenSheets: ({ list }) => `此文件只有隐藏的工作表含电话号码: ${list}。如果这就是您要的列表，请用 --sheet <名称或编号> 选择。`,
+  excelTooManyRows: ({ rows, columns, maxRows, maxColumns }) =>
+    `结果将有 ${rows} 行、${columns} 列，而一个 Excel 工作表最多容纳 ${maxRows} 行、${maxColumns} 列。请把结果保存为 .csv。`,
+  excelFileSheet: ({ file, sheet }) => `${file}，工作表“${sheet}”`,
+  excelCutCells: ({ count }) => `${count} 个单元格的文字超过 Excel 上限 (32,767 个字符)，在结果文件中已截短；您自己的文件没有变化。`,
+  excelOpenBefore: ({ path }) => `${path} 正在其他程序中打开。请在检查结束前关闭它；否则结果会以其他名称保存在旁边。`,
+  excelOpenMoved: ({ path, moved }) => `${path} 正在其他程序中打开，因此保持原样。结果位于 ${moved}`,
+  excelCompanionFailed: ({ path, reason }) => `无法写入附带的 CSV 文件 ${path} (${reason})。Excel 结果是完整的。`,
+  jobGone: '此次检查已不在历史记录中，无法继续。请用同一文件开始新的检查: 已保存的答案会再次使用。',
+  jobContinued: ({ time }) => `继续 ${time} 开始的检查: 在整个列表完成之前，已有答案一直有效。`,
+  jobColumnMoved: ({ title }) => `列“${title}”已不在此次检查开始时的位置。请开始新的检查并重新选择列；已保存的答案会再次使用。`,
+
+  xlsxNumber: '标准号码',
+  xlsxConsent: '同意',
+  xlsxCheckedAt: '检查时间',
+  xlsxYes: '有',
+  xlsxNotFound: '未找到',
+  xlsxUnknown: '不明确',
+  xlsxNotApplicable: '不适用',
+  xlsxInvalid: '号码错误',
+  xlsxPhone: '电话号码',
+  xlsxColumn: ({ n }) => `第 ${n} 列`,
+  xlsxSheetAll: '全部',
+  xlsxSheetApp: ({ app }) => `有 ${app}`,
+  xlsxSheetSummary: '汇总',
+  xlsxFile: '文件',
+  xlsxSourceSheet: '工作表',
+  xlsxWrittenAt: '结果写入时间',
+  xlsxRowsTotal: '列表行数',
+  xlsxRowsCheck: '已检查的不同号码',
+  xlsxRowsDuplicate: '号码重复的行',
+  xlsxRowsInvalid: '号码错误的行',
+  xlsxRowsNoConsent: '未同意的行 (未检查)',
+  xlsxApp: '应用',
+  xlsxOldAnswers: '其中旧答案',
+  xlsxNoteNotFound: '“未找到”并不证明对方没有账号: 对方可能隐藏了号码，不允许被搜索。',
+  xlsxNoteUnknown: '“不明确”表示还没有答案: 再次检查同一列表即可重新查询。',
+  xlsxNoteOld: '旧答案来自以前的检查，此后可能已有变化。',
+
   // #endregion excel
 
   // #region consent
+
+  consentSameColumn: '电话号码列和同意列是同一列。请选择写明谁已同意的那一列。',
+  consentColumnMissing: ({ name, list }) => `找不到同意列“${name}”。现有列: ${list}`,
+  consentYesIsNo: ({ value }) => `“${value}”表示不同意，不能算作同意。`,
+  consentRead: ({ column, yes, no, empty, unclear }) => `同意列“${column}”: 同意 ${yes}，不同意 ${no}，空白 ${empty}，不明确 ${unclear}。只查询明确同意的号码。`,
+  consentUnclear: ({ list }) => `不明确的回答，不查询: ${list}。如果它们表示同意，请用 --consent-yes <值> 指定。`,
+  consentConflicts: ({ count }) => `${count} 个号码在一行写同意、在另一行写不同意，因此不查询。`,
+  consentStored: ({ count }) => `${count} 位未同意的人仍有以前检查保存的答案。这些答案不会显示在此结果中，也不会被删除。`,
+  consentNobody: '同意列中没有任何有效号码明确写着同意，因此没有可查询的内容。',
+  consentGiven: '已同意',
+  consentNotGiven: '未同意',
+  consentConflict: '同意情况不一致',
 
   // #endregion consent
 

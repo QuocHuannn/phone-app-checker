@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { closeSync, constants, existsSync, openSync, readdirSync, rmSync, unlinkSync, writeSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
@@ -16,11 +17,13 @@ import {
 } from './config.ts';
 import { saveTelegramCredentials, saveTheme as writeThemeToConfig } from './config-write.ts';
 import { formatDoctor, runDoctor } from './doctor.ts';
-import { countsOf, openRunHistory, stampOf } from './history.ts';
+import { countsOf, openRunHistory, stampOf, type RunEntry } from './history.ts';
 import { bootstrapHome, ensureHomeDirectory, packageVersion } from './home.ts';
 import { LANG_ENV, resolveLang, translate, translator, type Lang, type Translator } from './i18n/index.ts';
 import { LANG_FILE, readLanguageFile, writeLanguageFile } from './i18n/store.ts';
-import { describeColumnNumbers, readPhoneCsv, safeLabel, type ParsedInput } from './csv.ts';
+import { describeColumnNumbers, numbersToCheck, safeLabel, type ParsedInput } from './csv.ts';
+import { readPhoneFile } from './input.ts';
+import { describeInput, isFinished, jobMaxAge, jobProgress, jobToContinue, movedColumn } from './job.ts';
 import { acquireLifecycleShared, acquireRunLock, lifecycleDir, type RunLock } from './lock.ts';
 import { isInteractive, runMenu, type CommandResult, type MenuHost } from './menu.ts';
 import { keepAwake } from './keep-awake.ts';
@@ -28,9 +31,11 @@ import { notifyCheckEnded, watchDisabledAccounts, type CheckOutcome } from './no
 import { openUrl, revealPath } from './open-url.ts';
 import { ProgressRenderer, type ProgressEvent } from './progress.ts';
 import type { PromptIo } from './prompt.ts';
+import { isOpenInSpreadsheet } from './replace-file.ts';
+import { checkWorkbookSize, writeResultWorkbook } from './result-workbook.ts';
 import { reportBox } from './screens.ts';
 import { createUi, displayWidth, formatLocalTime, PLAIN_ENV, PLAIN_UI, resolveTheme, THEME_MODES, type DrawStream, type ResolvedTheme, type ThemeMode, type Ui, type UiStream } from './ui.ts';
-import { userMessage } from './user-error.ts';
+import { UserError, userMessage } from './user-error.ts';
 import {
   appsWithResults,
   buildReport,
@@ -39,10 +44,12 @@ import {
   formatSummary,
   freeSibling,
   isPriorReport,
+  isWorkbookPath,
   padDisplay,
   ReportTargetError,
   summarize,
   writeReport,
+  writeReportFile,
   type ReportFreshness,
   type ReportRow,
   type ReportSummary,
@@ -52,7 +59,7 @@ import {
 import { plural } from './plural.ts';
 import { describeRun, runChecks, type AppRunSummary, type SchedulerOptions } from './scheduler.ts';
 import { ensureDataDirectory, refreshDay, Store } from './store.ts';
-import { APPS, redactPhones, terminalSafe, type Adapter, type App, type LoginMethod, type PhoneNumber } from './types.ts';
+import { APPS, redactPhones, terminalSafe, type Adapter, type App, type LoginMethod } from './types.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Longest path (code points) echoed to the terminal; longer ones are cut with "...". */
@@ -113,6 +120,8 @@ export interface CliDeps {
 export interface WrittenReport {
   /** Absolute path; not always the one asked for (see `cliReportMoved`). */
   path: string;
+  /** The CSV with the same answers beside a workbook, when it was asked for (`--with-csv`) and could be written. */
+  companion?: string;
   /** Lookups (one number on one app) in it without a fresh yes/not_found. */
   inconclusive: number;
   /** Why they are missing and when to go on, one line each. */
@@ -129,21 +138,37 @@ interface ReportOptions {
   out: string;
   apps?: string;
   column?: string;
+  sheet?: string;
+  consentColumn?: string;
+  consentYes?: string;
   force?: boolean;
   maxAge?: number;
+  withCsv?: boolean;
 }
 
 interface CheckOptions extends ReportOptions {
   wait: boolean;
   progress: 'auto' | 'lines' | 'off';
+  resume?: string;
 }
 
-function validNumbers(input: ParsedInput): PhoneNumber[] {
-  return input.entries.flatMap((entry) => (entry.phone ? [entry.phone] : []));
+/** Why there is nothing to look up. */
+function noNumbersMessage(input: ParsedInput, tr: Translator): string {
+  const invalid = input.entries.filter(({ phone }) => phone === null).length;
+  return invalid === input.entries.length ? tr('cliNoValidNumbers', { invalid }) : tr('consentNobody');
 }
 
-function noValidNumbersMessage(input: ParsedInput, tr: Translator): string {
-  return tr('cliNoValidNumbers', { invalid: input.entries.length - validNumbers(input).length });
+/** The choices of the job that `run` belongs to, where the command line does not say otherwise. */
+function resumeOptions(run: RunEntry, given: CheckOptions, defaultOut: boolean): CheckOptions {
+  const { input } = run;
+  return {
+    ...given,
+    out: defaultOut ? run.report : given.out,
+    apps: given.apps ?? run.apps.join(','),
+    ...(input === undefined ? {} : { column: given.column ?? String(input.column) }),
+    ...(input?.sheet === undefined ? {} : { sheet: given.sheet ?? input.sheet }),
+    ...(input?.consentColumn === undefined ? {} : { consentColumn: given.consentColumn ?? String(input.consentColumn) }),
+  };
 }
 
 function parseNonNegative(value: string): number {
@@ -340,13 +365,14 @@ export function createProgram(deps: CliDeps = {}): Command {
   /** A path from the command line or the customer's file system can hold ESC/CR/LF/bidi: print a bounded, control-stripped copy; file operations keep the original. */
   const shownPath = (path: string): string => terminalSafe(path, DISPLAY_PATH_MAX);
 
-  function readInput(csv: string, options: ReportOptions, cfg: Config, tr: Translator): ParsedInput {
-    const input = readPhoneCsv(csv, { column: options.column, defaultRegion: cfg.defaultRegion });
+  async function readInput(csv: string, options: ReportOptions, cfg: Config, tr: Translator): Promise<ParsedInput> {
+    const { column, sheet, consentColumn, consentYes } = options;
+    const input = await readPhoneFile(csv, { column, sheet, consentColumn, consentYes, defaultRegion: cfg.defaultRegion, table: isWorkbookPath(options.out) });
     // The title comes from the customer's file: print a bounded, control-stripped, digit-masked form only.
     const labelled = input.hasHeader ? tr('cliCsvColumn', { name: safeLabel(input.column) }) : tr('cliCsvColumnIndex', { index: input.column });
     log(
       tr('cliCsvRead', {
-        file: shownPath(csv),
+        file: input.sheet === undefined ? shownPath(csv) : tr('excelFileSheet', { file: shownPath(csv), sheet: safeLabel(input.sheet.name) }),
         labelled,
         rows: input.rows,
         unique: input.entries.length,
@@ -357,16 +383,34 @@ export function createProgram(deps: CliDeps = {}): Command {
     if (input.someoneElse) log(tr('csvSomeoneElse', { name: safeLabel(input.column) }));
     const others = describeColumnNumbers(input.titles, input.otherPhoneColumns);
     if (others !== '') log(tr('cliOtherPhones', { list: others }));
+    const { consent } = input;
+    if (consent !== undefined) {
+      log(tr('consentRead', { column: consent.title === '' ? `#${consent.column}` : safeLabel(consent.title), ...consent.rows }));
+      if (consent.unclearKinds > 0) {
+        const list = consent.unclear.slice(0, 5).map(({ text }) => `"${safeLabel(text)}"`);
+        log(tr('consentUnclear', { list: `${list.join(', ')}${consent.unclearKinds > list.length ? ', ...' : ''}` }));
+      }
+      if (consent.conflicts > 0) log(tr('consentConflicts', { count: consent.conflicts }));
+    }
     return input;
+  }
+
+  /** Answers saved for people without consent are neither shown nor removed: one wrong column choice would lose good data. */
+  function mentionWithheldAnswers(store: Store, input: ParsedInput, tr: Translator): void {
+    if (input.withheld === undefined || input.withheld.size === 0) return;
+    const saved = APPS.map((app) => store.allResults(app));
+    const count = [...input.withheld].filter((e164) => saved.some((results) => results.has(e164))).length;
+    if (count > 0) log(tr('consentStored', { count }));
   }
 
   /**
    * Apps the report covers. A new file has the apps asked for. Updating an earlier report must not turn answers it had into
-   * `skipped`, so it also keeps every app with saved results for these numbers.
+   * `skipped`, so it also keeps every app with saved results for these numbers. A workbook always has them: it only names
+   * the apps it covers, so a missing one would look as if nothing were known.
    */
   function reportApps(store: Store, input: ParsedInput, asked: App[], out: string): App[] {
-    if (!isPriorReport(out)) return asked;
-    const saved = appsWithResults(store, validNumbers(input));
+    if (!isWorkbookPath(out) && !isPriorReport(out)) return asked;
+    const saved = appsWithResults(store, numbersToCheck(input));
     return APPS.filter((app) => asked.includes(app) || saved.includes(app));
   }
 
@@ -375,25 +419,65 @@ export function createProgram(deps: CliDeps = {}): Command {
     print(formatSummary(summary, getPrintUi(cfg), { tr: translator(loginLanguage(undefined)), ...extras }));
   }
 
+  /** A finished report: a workbook or a CSV, whichever the name of the file says. */
+  interface Result {
+    input: ParsedInput;
+    rows: ReportRow[];
+    summary: ReportSummary;
+    apps: App[];
+    csv: string;
+  }
+
+  /** Write the report and return where it went: another program that has the file open gets to keep it. */
+  function writeResult(out: string, { input, rows, summary, apps, csv }: Result, target: ReportTarget, tr: Translator): string {
+    let cutCells = 0;
+    const written = isWorkbookPath(out)
+      ? writeReportFile(
+          out,
+          (fd) => {
+            ({ cutCells } = writeResultWorkbook(fd, { input, rows, summary, apps, lang: loginLanguage(undefined), file: basename(csv), now: now() }));
+          },
+          target,
+        )
+      : writeReport(out, rows, target);
+    if (cutCells > 0) log(tr('excelCutCells', { count: cutCells }));
+    if (written !== resolve(out)) log(tr('excelOpenMoved', { path: shownPath(resolve(out)), moved: shownPath(written) }));
+    return written;
+  }
+
   /**
    * Write the report of a finished check and return where it went. The answers took hours to get and the target was free
    * when the check started, so a file that changed since is left alone and the report goes beside it. Any other failure
    * says that the answers themselves are safe.
    */
-  function writeCheckedReport(out: string, rows: ReportRow[], target: ReportTarget, tr: Translator): string {
+  function writeCheckedReport(out: string, result: Result, target: ReportTarget, tr: Translator): string {
     try {
       try {
-        writeReport(out, rows, target);
-        return out;
+        return writeResult(out, result, target, tr);
       } catch (error) {
         if (!(error instanceof ReportTargetError)) throw error;
-        const moved = freeSibling(out);
-        writeReport(moved, rows, { ...target, force: false });
+        const moved = writeResult(freeSibling(out), result, { ...target, force: false }, tr);
         log(tr('cliReportMoved', { path: shownPath(resolve(out)), moved: shownPath(resolve(moved)) }));
         return moved;
       }
     } catch (error) {
       throw new Error(tr('cliReportNotWritten', { reason: error instanceof Error ? error.message : String(error) }), { cause: error });
+    }
+  }
+
+  /** The same answers as a CSV beside the workbook, for other programs. The workbook is the result, so a failure here is only said. */
+  function writeCompanion(workbook: string, rows: ReportRow[], target: ReportTarget, tr: Translator): string | undefined {
+    const path = `${workbook.slice(0, -'.xlsx'.length)}.csv`;
+    try {
+      try {
+        return writeReport(path, rows, { ...target, force: false });
+      } catch (error) {
+        if (!(error instanceof ReportTargetError)) throw error;
+        return writeReport(freeSibling(path), rows, { ...target, force: false });
+      }
+    } catch (error) {
+      log(tr('excelCompanionFailed', { path: shownPath(path), reason: terminalSafe(error instanceof Error ? error.message : String(error), 300) }));
+      return undefined;
     }
   }
 
@@ -488,12 +572,15 @@ export function createProgram(deps: CliDeps = {}): Command {
     }));
 
   program
-    .command('check <csv>')
-    .description('Check every number in the CSV and write the report (resumable; results are cached)')
-    .option('--out <file>', 'report file', 'report.csv')
+    .command('check <file>')
+    .description('Check every number in a CSV or Excel (.xlsx) file and write the report (resumable; results are cached)')
+    .option('--out <file>', 'report file: .xlsx for a workbook with all original columns, any other name for a CSV', 'report.csv')
     .option('--force', 'overwrite --out even when it exists and is not a report written by this tool')
     .option('--apps <list>', `comma-separated apps to check (${APPS.join(',')}); default: enabled apps in config`)
     .option('--column <name|index>', 'phone column header or 1-based index (default: auto-detect)')
+    .option('--sheet <name|index>', 'sheet of an Excel file (default: the only one with phone numbers)')
+    .option('--consent-column <name|index>', 'column that says who agreed; only numbers with a clear yes are looked up and shown')
+    .option('--consent-yes <values>', 'more answers in that column that mean yes, separated by commas')
     .option('--max-age <days>', 'reuse yes/not_found results younger than this (default: config maxAgeDays)', parseNonNegative)
     .option('--no-wait', 'stop instead of sleeping when every account is cooling down or at its daily cap')
     .addOption(
@@ -501,16 +588,26 @@ export function createProgram(deps: CliDeps = {}): Command {
         .choices(['auto', 'lines', 'off'])
         .default('auto'),
     )
-    .action(guarded(async (csv: string, options: CheckOptions) => {
+    // For the menu: continue a job from runs.json, and write the CSV beside the workbook as well.
+    .addOption(new Option('--resume <id>', 'continue this job').hideHelp())
+    .addOption(new Option('--with-csv', 'also write the CSV beside an .xlsx report').hideHelp())
+    .action(guarded(async (csv: string, given: CheckOptions, command: Command) => {
       const cfg = config();
+      const resumed = given.resume === undefined ? undefined : openRunHistory(cfg.dataDir)?.list().find((run) => run.id === given.resume);
+      if (given.resume !== undefined && resumed === undefined) throw new UserError('jobGone', []);
+      const options = resumed === undefined ? given : resumeOptions(resumed, given, command.getOptionValueSource('out') === 'default');
       const target = reportTarget(cfg, csv, options);
       checkReportTarget(options.out, target);
       checkReportFolder(options.out);
       const apps = resolveApps(cfg, options.apps);
       const tr = translator(loginLanguage(undefined));
-      const input = readInput(csv, options, cfg, tr);
-      if (validNumbers(input).length === 0) throw new Error(noValidNumbersMessage(input, tr));
-      const maxAgeDays = options.maxAge ?? cfg.maxAgeDays;
+      const input = await readInput(csv, options, cfg, tr);
+      const numbers = numbersToCheck(input);
+      if (numbers.length === 0) throw new Error(noNumbersMessage(input, tr));
+      const moved = resumed?.input === undefined ? undefined : movedColumn(resumed.input, input);
+      if (moved !== undefined) throw new UserError('jobColumnMoved', [{ title: (moved === 'phone' ? resumed?.input?.columnTitle : resumed?.input?.consentTitle) ?? '' }]);
+      if (isOpenInSpreadsheet(resolve(options.out))) log(tr('excelOpenBefore', { path: shownPath(options.out) }));
+      const maxAgeMs = (options.maxAge ?? cfg.maxAgeDays) * DAY_MS;
 
       const { store, lock } = openLockedStore(cfg.dataDir, log);
       const abort = new AbortController();
@@ -556,9 +653,12 @@ export function createProgram(deps: CliDeps = {}): Command {
       };
       const watchAccounts = deps.services?.watchDisabledAccounts(tr);
       const letSleep = deps.services?.keepAwake();
+      const history = openRunHistory(cfg.dataDir);
+      let entry: RunEntry | undefined;
       try {
-        const numbers = validNumbers(input);
+        mentionWithheldAnswers(store, input, tr);
         const covered = reportApps(store, input, apps, options.out);
+        if (isWorkbookPath(options.out)) checkWorkbookSize(input, covered);
         const ui = getUi(cfg);
         const bar = options.progress === 'auto' && ui.rich && display !== undefined;
         if (bar) runLog = openRunLog(cfg.dataDir, csv, numbers.length);
@@ -583,12 +683,31 @@ export function createProgram(deps: CliDeps = {}): Command {
         outliveTerminal(process.stdout, process.stderr, display);
         for (const signal of STOP_SIGNALS) process.on(signal, handlers[signal]);
         const startedAt = now();
+        const source = describeInput(csv, input);
+        // Running the same command again continues the job, unless the user says how old answers may be.
+        const job = resumed ?? (options.maxAge === undefined ? jobToContinue(history?.list() ?? [], { csv, input: source, apps, maxAgeMs, now: startedAt }) : undefined);
+        const jobStartedAt = job?.startedAt ?? startedAt;
+        if (job !== undefined && jobStartedAt < startedAt) say(tr('jobContinued', { time: formatLocalTime(jobStartedAt, startedAt) }));
+        const progressNow = (): RunEntry['progress'] => jobProgress(store, apps, numbers, { startedAt: jobStartedAt, maxAgeMs, now: now() });
+        // Written before the first lookup: a closed window or a power cut must not leave the job without a way to continue it.
+        entry = {
+          at: startedAt,
+          csv,
+          apps,
+          rows: input.rows,
+          report: options.out,
+          log: runLog?.path ?? '',
+          column: input.columnNumber,
+          ...(source === undefined ? {} : { id: job?.id ?? randomUUID(), startedAt: jobStartedAt, state: 'running', pid: process.pid, input: source }),
+          progress: progressNow(),
+        };
+        history?.add(entry);
         const summaries = await runChecks({
           store,
           config: cfg,
           numbers,
           apps,
-          maxAgeMs: maxAgeDays * DAY_MS,
+          maxAgeMs: jobMaxAge(maxAgeMs, jobStartedAt, startedAt),
           wait: options.wait,
           signal: abort.signal,
           loadAdapter,
@@ -616,11 +735,13 @@ export function createProgram(deps: CliDeps = {}): Command {
           store,
           input.entries,
           covered,
-          { now: now(), maxAgeMs: maxAgeDays * DAY_MS, runStartedAt: startedAt },
+          { now: now(), maxAgeMs, runStartedAt: jobStartedAt },
           Object.fromEntries(summaries.map((s) => [s.app, s.results])),
+          input.withheld,
         );
-        const report = resolve(writeCheckedReport(options.out, rows, target, tr));
         const summary = summarize(rows);
+        const report = resolve(writeCheckedReport(options.out, { input, rows, summary, apps: covered, csv }, target, tr));
+        const companion = options.withCsv === true && isWorkbookPath(report) ? writeCompanion(report, rows, target, tr) : undefined;
         const kept = covered.filter((app) => !apps.includes(app));
         if (kept.length > 0) say(tr('cliKeptApps', { apps: kept.join(', ') }));
         printSummary(cfg, summary, {
@@ -629,17 +750,19 @@ export function createProgram(deps: CliDeps = {}): Command {
           accountsUsed: Object.fromEntries([...accountsUsed].map(([app, names]) => [app, [...names].sort()])),
         });
         const reportStamp = stampOf(report);
-        openRunHistory(cfg.dataDir)?.add({
+        const progressed = progressNow() ?? {};
+        const finished = isFinished(progressed, apps.filter((app) => listAccountNames(cfg, app).length > 0));
+        const { pid: _done, ...recorded } = entry;
+        entry = {
+          ...recorded,
           at: now(),
-          csv,
-          apps,
-          rows: input.rows,
           report,
-          log: runLog?.path ?? '',
-          column: input.columnNumber,
           counts: countsOf(summary, apps),
           ...(reportStamp === undefined ? {} : { reportStamp }),
-        });
+          ...(recorded.id === undefined ? {} : { state: finished ? 'finished' : 'stopped' }),
+          progress: progressed,
+        };
+        history?.add(entry);
         // The banner's own lines are its frame and advice; the indented ones are the reasons, app by app.
         const inconclusive = summaries.reduce((total, s) => total + s.inconclusive, 0);
         const total = summaries.reduce((sum, s) => sum + s.needed, 0);
@@ -649,6 +772,7 @@ export function createProgram(deps: CliDeps = {}): Command {
         announceReport(cfg, {
           path: report,
           inconclusive,
+          ...(companion === undefined ? {} : { companion }),
           ...(notes.length === 0 ? {} : { notes }),
         });
         // Exit code is unchanged (0 = the command produced its report); the last message is the warning.
@@ -657,6 +781,10 @@ export function createProgram(deps: CliDeps = {}): Command {
           else say(line);
         }
         if (abort.signal.aborted) process.exitCode = 130;
+      } catch (error) {
+        // The process goes on (the menu), so the record must not say that this run still does.
+        if (entry?.state === 'running') history?.add({ ...entry, at: now(), state: 'stopped' });
+        throw error;
       } finally {
         letSleep?.();
         progress?.finish();
@@ -668,36 +796,45 @@ export function createProgram(deps: CliDeps = {}): Command {
     }));
 
   program
-    .command('report <csv>')
+    .command('report <file>')
     .description('Rebuild the report from stored results without checking anything')
-    .option('--out <file>', 'report file', 'report.csv')
+    .option('--out <file>', 'report file: .xlsx for a workbook with all original columns, any other name for a CSV', 'report.csv')
     .option('--force', 'overwrite --out even when it exists and is not a report written by this tool')
     .option('--apps <list>', `comma-separated apps to include (${APPS.join(',')}); default: enabled apps in config`)
     .option('--column <name|index>', 'phone column header or 1-based index (default: auto-detect)')
+    .option('--sheet <name|index>', 'sheet of an Excel file (default: the only one with phone numbers)')
+    .option('--consent-column <name|index>', 'column that says who agreed; only numbers with a clear yes are looked up and shown')
+    .option('--consent-yes <values>', 'more answers in that column that mean yes, separated by commas')
     .option('--max-age <days>', 'mark yes/not_found results older than this as stale (default: config maxAgeDays)', parseNonNegative)
+    .addOption(new Option('--with-csv', 'also write the CSV beside an .xlsx report').hideHelp())
     .action(guarded(async (csv: string, options: ReportOptions) => {
       const cfg = config();
       const target = reportTarget(cfg, csv, options);
       checkReportTarget(options.out, target);
       checkReportFolder(options.out);
       const apps = resolveApps(cfg, options.apps);
-      const input = readInput(csv, options, cfg, translator(loginLanguage(undefined)));
+      const tr = translator(loginLanguage(undefined));
+      const input = await readInput(csv, options, cfg, tr);
       const maxAgeMs = (options.maxAge ?? cfg.maxAgeDays) * DAY_MS;
       const store = openStore(cfg.dataDir, log);
       try {
+        mentionWithheldAnswers(store, input, tr);
         const covered = reportApps(store, input, apps, options.out);
-        const rows = buildReport(store, input.entries, covered, { now: now(), maxAgeMs });
-        writeReport(options.out, rows, target);
+        if (isWorkbookPath(options.out)) checkWorkbookSize(input, covered);
+        const rows = buildReport(store, input.entries, covered, { now: now(), maxAgeMs }, undefined, input.withheld);
         const summary = summarize(rows);
+        const report = writeResult(options.out, { input, rows, summary, apps: covered, csv }, target, tr);
+        const companion = options.withCsv === true && isWorkbookPath(report) ? writeCompanion(report, rows, target, tr) : undefined;
         printSummary(cfg, summary, { apps: covered });
         announceReport(cfg, {
-          path: resolve(options.out),
+          path: report,
+          ...(companion === undefined ? {} : { companion }),
           inconclusive: covered.reduce((total, app) => total + summary.perApp[app].unknown + summary.stale[app], 0),
         });
         // The report is still written (its invalid rows show what went wrong), but an input without a
         // single valid number must not look like a successful report: same failure as `check`.
-        if (validNumbers(input).length === 0) {
-          log(translator(loginLanguage(undefined))('cliWarnNoValid', { reason: noValidNumbersMessage(input, translator(loginLanguage(undefined))) }));
+        if (numbersToCheck(input).length === 0) {
+          log(tr('cliWarnNoValid', { reason: noNumbersMessage(input, tr) }));
           process.exitCode = 1;
         }
       } finally {

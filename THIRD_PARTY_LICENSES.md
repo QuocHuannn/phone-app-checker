@@ -24,6 +24,7 @@ Complete corresponding source: this repository at the release tag, plus the unmo
 | `csv-stringify` | 6.9.0 | MIT |
 | `libphonenumber-js` | 1.13.19 | MIT |
 | `qrcode-terminal` | 0.12.0 | Apache-2.0 |
+| `read-excel-file` | 9.3.32 | MIT |
 | `zca-js` | 2.4.0 | MIT |
 
 ## Bundled Node.js runtime (macOS archive only)
@@ -34,19 +35,19 @@ and at <https://github.com/nodejs/node/blob/main/LICENSE>.
 
 ## Licence summary of the production dependency graph
 
-123 packages in `package-lock.json` outside `devDependencies` (including optional platform variants that are not installed on every OS).
+128 packages in `package-lock.json` outside `devDependencies` (including optional platform variants that are not installed on every OS).
 
 | Licence | Packages |
 | --- | --- |
-| MIT | 91 |
+| MIT | 96 |
 | BSD-3-Clause | 13 |
 | BSD-2-Clause | 7 |
-| Apache-2.0 | 4 |
+| Apache-2.0 | 3 |
+| BlueOak-1.0.0 | 2 |
 | ISC | 2 |
 | (MIT AND Zlib) | 1 |
 | (WTFPL OR MIT) | 1 |
 | 0BSD | 1 |
-| BlueOak-1.0.0 | 1 |
 | MIT-style (Tom Wu), permissive | 1 |
 | Unlicense | 1 |
 
@@ -108,7 +109,6 @@ and at <https://github.com/nodejs/node/blob/main/LICENSE>.
 | `csv-stringify` | 6.9.0 | MIT |
 | `curve25519-js` | 0.0.4 | MIT |
 | `delayed-stream` | 1.0.0 | MIT |
-| `detect-libc` | 2.1.2 | Apache-2.0 |
 | `dom-serializer` | 3.2.0 | MIT |
 | `domelementtype` | 2.3.0 | BSD-2-Clause |
 | `domelementtype` | 3.0.0 | BSD-2-Clause |
@@ -122,11 +122,13 @@ and at <https://github.com/nodejs/node/blob/main/LICENSE>.
 | `es-errors` | 1.3.0 | MIT |
 | `es-object-atoms` | 1.1.2 | MIT |
 | `es-set-tostringtag` | 2.1.0 | MIT |
+| `fflate` | 0.8.4 | MIT |
 | `form-data` | 4.0.6 | MIT |
 | `function-bind` | 1.1.2 | MIT |
 | `get-intrinsic` | 1.3.0 | MIT |
 | `get-proto` | 1.0.1 | MIT |
 | `gopd` | 1.2.0 | MIT |
+| `graceful-fs` | 4.2.12 | BlueOak-1.0.0 |
 | `has-symbols` | 1.1.0 | MIT |
 | `has-tostringtag` | 1.0.2 | MIT |
 | `hashery` | 1.5.1 | MIT |
@@ -158,8 +160,10 @@ and at <https://github.com/nodejs/node/blob/main/LICENSE>.
 | `qified` | 0.10.1 | MIT |
 | `qrcode-terminal` | 0.12.0 | Apache-2.0 (verified manually) |
 | `quick-format-unescaped` | 4.0.4 | MIT |
+| `read-excel-file` | 9.3.32 | MIT |
 | `real-require` | 0.2.0 | MIT |
 | `safe-stable-stringify` | 2.5.0 | MIT |
+| `saxen` | 12.1.0 | MIT |
 | `semver` | 7.8.6 | ISC |
 | `sonic-boom` | 4.2.1 | MIT |
 | `spark-md5` | 3.0.2 | (WTFPL OR MIT) |
@@ -174,6 +178,8 @@ and at <https://github.com/nodejs/node/blob/main/LICENSE>.
 | `undici` | 7.30.5 | MIT |
 | `undici-types` | 7.24.6 | MIT |
 | `undici-types` | 8.9.0 | MIT |
+| `unzipper-esm` | 0.13.3 | MIT |
 | `uuid` | 11.1.1 | MIT |
+| `worker-f` | 0.1.27 | MIT |
 | `ws` | 8.23.4 | MIT |
 | `zca-js` | 2.4.0 | MIT |

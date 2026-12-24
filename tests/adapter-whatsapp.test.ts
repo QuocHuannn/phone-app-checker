@@ -324,9 +324,81 @@ describe('whatsapp check()', () => {
     expect([...(single as RateLimited).partial]).toEqual([[A.e164, 'not_found']]);
   });
 
-  it.each([{ type: 'invalid' }, {}, { error: '500' }])('does not read %j as an absence', async (answer) => {
+  it.each([{ type: 'invalid' }, {}, { error: '500' }, { type: 'out', error: '500' }, { type: 'in', error: '500' }])('does not read %j as an answer', async (answer) => {
     fake.query = async () => lookupReply([{ jid: '84901234567@s.whatsapp.net', ...answer }]);
     expect((await (await session()).check([A])).size).toBe(0);
+  });
+
+  describe('replies that carry an error', () => {
+    const inA = { jid: '84901234567@s.whatsapp.net', type: 'in' };
+    const outA = { ...inA, type: 'out' };
+    const outB = { jid: '84912345678@s.whatsapp.net', type: 'out' };
+    const failure = async (reply: BinaryNode): Promise<unknown> => {
+      fake.query = async () => reply;
+      return (await session()).check([A, B]).then((answers) => ({ answers: [...answers] }), (e: unknown) => e);
+    };
+    /** Put an error on one node of the reply. */
+    const withError = (reply: BinaryNode, tag: string, code: string): BinaryNode => {
+      const visit = (node: BinaryNode): BinaryNode => {
+        const children = Array.isArray(node.content) ? node.content.map(visit) : node.content;
+        return node.tag === tag ? { ...node, content: [...(Array.isArray(children) ? children : []), errorNode(code)] } : { ...node, content: children };
+      };
+      return visit(reply);
+    };
+
+    it.each(['contact', 'user'])('rests the account on a 429 on one %s, without believing its "out"', async (where) => {
+      const refusedB = where === 'contact' ? lookupReply([inA, { ...outB, error: '429' }]) : withError(lookupReply([outA, outB]), 'user', '429');
+      const error = await failure(refusedB);
+      expect(error).toBeInstanceOf(RateLimited);
+      expect((error as RateLimited).retryAfterMs).toBeUndefined();
+      expect([...(error as RateLimited).partial]).toEqual(where === 'contact' ? [[A.e164, 'yes']] : []);
+    });
+
+    it('keeps the clean answers next to a contact that carries another error', async () => {
+      expect(await failure(lookupReply([outA, { ...outB, error: '500' }]))).toEqual({ answers: [[A.e164, 'not_found']] });
+    });
+
+    it('believes no "out" when the whole lookup was throttled', async () => {
+      const error = await failure(lookupReply([inA, outB], '429'));
+      expect(error).toBeInstanceOf(RateLimited);
+      expect([...(error as RateLimited).partial]).toEqual([[A.e164, 'yes']]);
+    });
+
+    it.each(['iq', 'usync', 'result', 'list'])('fails the lookup on an error on the %s node, believing no "out"', async (tag) => {
+      const error = await failure(withError(lookupReply([outA, outB]), tag, '500'));
+      expect(error).toBeInstanceOf(Error);
+      expect(error).not.toBeInstanceOf(RateLimited);
+      expect(error).not.toBeInstanceOf(AccountBanned);
+      expect((error as Error).message).toContain('server error (500)');
+    });
+
+    it.each([
+      ['only "out" answers', [outA, outB]],
+      ['an answer for some numbers only', [outA]],
+      ['no entries', []],
+    ])('fails the lookup on a batch error with %s', async (_name, users) => {
+      const error = await failure(lookupReply(users, '500'));
+      expect(error).toBeInstanceOf(Error);
+      expect(error).not.toBeInstanceOf(RateLimited);
+      expect((error as Error).message).toContain('server error (500)');
+    });
+
+    it.each([
+      ['every number', [inA, outB]],
+      ['some numbers only', [inA]],
+    ])('keeps the positives of a failed lookup that answered %s, rests like after an error and says why', async (_name, users) => {
+      const error = await failure(lookupReply(users, '500'));
+      expect(error).toBeInstanceOf(RateLimited);
+      expect([...(error as RateLimited).partial]).toEqual([[A.e164, 'yes']]);
+      expect((error as RateLimited).retryAfterMs).toBe(ctx().pacing.errorCooldownMs);
+      expect(logs.join('\n')).toContain('server error (500)');
+    });
+
+    it('fails the lookup on a reply of type error that names no error', async () => {
+      const error = await failure({ tag: 'iq', attrs: { type: 'error' } });
+      expect(error).toBeInstanceOf(Error);
+      expect(error).not.toBeInstanceOf(RateLimited);
+    });
   });
 
   it.each([

@@ -8,9 +8,10 @@ This page is general information, **not legal advice**. Rules differ by country 
 
 1. **Consent first.** Only check numbers of people who agreed to be contacted or checked, or where you have another lawful basis that you have assessed yourself. The tool does not and cannot verify consent. Do not check numbers you scraped, bought, guessed or generated.
 2. **Purpose limitation.** Use the result for the purpose you collected the number for (for example: finding the channel a customer who asked to be reached prefers). Do not use it to track, profile, harass, stalk, discriminate against, pressure or spam anyone.
-3. **Data minimisation.** Check only what you need. The tool stores each number, its status and a timestamp locally, and nothing else about the person. Delete the database, its `checker.db.v<N>.bak` copies (an upgrade leaves one, with every number checked until then) and the reports when you no longer need them (see [data and secrets](reference.md#data-and-secrets)).
+3. **Data minimisation.** Check only what you need. The tool stores each number, its status and a timestamp locally, and nothing else about the person. Run [`purge --older-than <days>`](reference.md#purge) regularly: it deletes old answers, run history, logs and the copies of the database that upgrades leave. Reports and lists are your own files: delete them yourself when you no longer need them (see [data and secrets](reference.md#data-and-secrets)).
 4. **Keep it local and private.** The data folder holds live login sessions of your checking accounts and the numbers you checked. Do not commit, share, sync or upload it. Do not paste phone numbers, session files, `api_hash` values or reports into public issues, chats or logs.
-5. **No contact, no side effects.** The tool never sends messages, calls, friend requests or invitations. Do not extend it, or combine it with other tools, to do so for people who did not ask for it.
+5. **Honour a request to be erased.** [`erase`](reference.md#erase) removes one person from everything the tool keeps, checks that nothing is left, and names your lists and reports that still contain the number. It cannot reach backups, cloud copies or email, nor what the messaging apps received when the number was looked up: tell the person so. Take the number out of your lists too, or the next check looks it up again.
+6. **No contact, no side effects.** The tool never sends messages, calls, friend requests or invitations. Do not extend it, or combine it with other tools, to do so for people who did not ask for it.
 
 ## Privacy and data-protection law
 
@@ -49,7 +50,7 @@ Both apps are **disabled by default**. Do not enable them for a list you may not
 - `not_found` does **not** mean the person has no account. Users can hide themselves from search by phone number (Telegram, Zalo, LINE), Viber's answer depends on contact sync, a silent soft throttle on the platform side can look like `not_found`, and on **Threema and Matrix** it usually means only that the person never linked a phone number (many users never do), so `not_found` is a weak lower bound there.
 - **LINE** phone search is meaningful only in a few regions (Hong Kong, Japan, South Korea, Taiwan, Thailand); elsewhere `not_found` carries almost no information.
 - **Zalo** is checked for Vietnamese (`+84`) numbers only.
-- Before trusting a run, test with a small file of numbers whose answers you already know, per app.
+- Before trusting a run, use [`trial`](reference.md#trial) with a small file of people whose answers you already know, per app. It lists the wrong answers. A small trial shows that an app works for you, not how often it is wrong.
 - Verification status of each app is listed in the [README](../README.md#verification-status).
 
 ## Not affiliated
@@ -58,6 +59,7 @@ phone-app-checker is an independent project. It is **not affiliated with, endors
 
 ## If something goes wrong
 
-- A platform or a person asks you to stop: stop, delete the related data (including the `checker.db.v<N>.bak` copies), and do not retry.
-- A session file or `api_hash` leaked: log the device out in the app (Linked devices / Devices / Sessions), delete the account directory, and for Telegram regenerate the key at <https://my.telegram.org/apps>.
+- A person asks you to stop: stop, run `erase` for their number, take them out of your lists and reports, and do not check them again.
+- A platform asks you to stop: stop, delete the related data (`purge --older-than 0` empties the results), and do not retry.
+- A session file or `api_hash` leaked: log the device out in the app (Linked devices / Devices / Sessions), run [`account-remove`](reference.md#account-remove), and for Telegram regenerate the key at <https://my.telegram.org/apps>.
 - You found a security problem in this project: see [SECURITY.md](../SECURITY.md) and report it privately.

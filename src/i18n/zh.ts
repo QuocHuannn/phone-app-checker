@@ -540,23 +540,105 @@ export const zh = {
   // #endregion closing
 
   // #region accounts
-
+  acctRemoveAsk: ({ app, account }) => `要从这台电脑移除 ${app} 账号 "${account}" 吗? 以后要用需重新登录。`,
+  acctRemoveNone: ({ app, account }) => `这台电脑上没有 ${app} 账号 "${account}"。`,
+  acctRemoveBusy: ({ app, account }) => `${app} 账号 "${account}" 的文件正在使用，因此没有移除任何内容。请关闭本程序的其他窗口后重试。`,
+  acctRemoved: ({ app, account }) => `已从这台电脑移除 ${app} 账号 "${account}"。`,
+  acctRemoveLater: '还有一些文件暂时无法删除。它们已不再使用，下次使用本程序时会被删除。',
+  acctRemoveUsage: ({ count }) => `如果用同一名称重新登录，今天已检查的号码数 (${count}) 仍会计入上限。`,
+  acctRemoveUnlink: ({ app }) => `${app} 仍记录着这台电脑。请在手机上打开 ${app}，在已关联设备或活动会话列表中移除这台电脑。`,
+  acctLoginResting: ({ time }) =>
+    `该账号仍需休息到 ${time}: 重新登录并不会改变应用要求放慢速度或最近查询失败的情况。`,
   // #endregion accounts
 
   // #region settings
-
+  settingsCapInvalid: '每日上限必须是大于或等于 1 的整数。',
   // #endregion settings
 
   // #region privacy
-
+  privNumberPrompt: '要删除其数据的人的电话号码: ',
+  numberInvalid: '这不是有效的电话号码。请检查数字；外国号码需要加上 "+" 和国家代码。',
+  numberNoTerminal: '输出没有显示在屏幕上，因此看不到询问号码的提示。请通过管道传入号码。',
+  privNeedYes: '未做任何更改: 这里没有人可以确认。请加上 --yes 表示确认。',
+  privCancelled: '未做任何更改。',
+  privFound: ({ number }) => `这台电脑上保存的关于 ${number} 的内容:`,
+  privNothingFound: ({ number }) => `没有找到关于 ${number} 的答案、日志或历史记录。删除时还会清理数据库文件中的空闲空间。`,
+  privEraseAsk: ({ number }) => `永久删除 ${number}?`,
+  privRemoved: '已删除:',
+  privPeople: ({ count }) => `人数: ${count}`,
+  privAnswers: ({ count }) => `已保存的答案: ${count}`,
+  privAttempts: ({ count }) => `没有得到答案的查询记录: ${count}`,
+  privBackups: ({ count }) => `升级时保留的数据库副本: ${count} (只有退回旧版本时才需要)`,
+  privLogs: ({ count }) => `运行日志和临时文件: ${count}`,
+  privRuns: ({ count }) => `运行历史条目: ${count}`,
+  privRecentFiles: ({ count }) => `最近文件列表条目: ${count}`,
+  privDatabaseProblem: ({ reason }) => `答案已删除，但无法清理数据库文件 (${reason})，其中可能仍有副本。请关闭本程序的其他窗口，然后再次运行同一命令。`,
+  privErased: ({ number }) => `${number} 已删除: 已搜索数据文件夹，其中不再有该号码。`,
+  privNotErased: ({ number }) => `${number} 尚未完全删除。数据文件夹中仍存在于:`,
+  privLeftInLogin: ({ app, account }) => `${app} 账号 "${account}" 的登录数据 (应用在其中保存自己的联系人)；移除该账号即可删除`,
+  privOwnFiles: '本程序不会更改您自己的文件。请自行从以下文件中删除此人:',
+  privFileContains: ({ path }) => `${path} (包含该号码)`,
+  privFileUnsearched: ({ path }) => `${path} (无法搜索: 请打开查看)`,
+  privFilesClean: ({ count }) => `本程序已知的其他列表和报告中不含该号码的: ${count}。`,
+  privElsewhere: '无法删除: 其他地方的副本 (备份、云端文件夹、电子邮件)，以及查询该号码时聊天应用已收到的信息。',
+  privLookedUpAgain: '如果下次检查的列表中仍有该号码，它会再次被查询。',
+  privNothingOlder: ({ days }) => `没有超过 ${days} 天的数据。`,
+  privFoundOlder: ({ days }) => `超过 ${days} 天的数据，以及升级时保留的副本:`,
+  privPurgeAsk: '永久删除以上全部内容吗?',
+  privNotDeleted: ({ path }) => `无法删除，请自行删除: ${path}`,
+  privForgottenFiles: '这些检查的列表和报告是您自己的文件，因此仍然保留:',
   // #endregion privacy
 
   // #region trial
-
+  trialColPhone: '电话号码',
+  trialColAsked: '已询问',
+  trialColJudged: '有答案',
+  trialColAgree: '正确',
+  trialColWrongYes: '误报有',
+  trialColWrongNotFound: '误报 not_found',
+  trialColUnknown: '无答案',
+  trialPlace: ({ row, app }) => `第 ${row} 行 (${app})`,
+  trialNoColumns: ({ apps }) => `文件中没有以应用命名的列 (${apps})。请为每个要试用的应用添加一列，或使用 --template 生成的空文件。`,
+  trialUnclear: ({ places }) => `尚未查询任何号码。以下单元格既不是“是”、“否”，也不是空白: ${places}。`,
+  trialConflict: ({ places }) => `尚未查询任何号码。以下行重复了同一号码但答案不同: ${places}。`,
+  trialNeedsFile: '请指定包含号码和已知答案的文件。要先生成空文件，请使用 --template 加文件名。',
+  trialNothingToJudge: '文件中没有已启用应用的答案。请在应用下填写 yes 或 no，或用 --apps 选择应用。',
+  trialInvalidRows: ({ rows }) => `因电话号码无效而跳过: 第 ${rows} 行`,
+  trialTemplateWritten: ({ path }) => `已生成空的试用文件: ${path}`,
+  trialTemplateHow: '每行填写一个人。在每个应用下填写 yes 或 no；不知道就留空。请只使用已同意的人的号码。',
+  trialTemplateExists: ({ path }) => `${path} 已存在，未作更改。请为空的试用文件选择其他名称。`,
+  trialTemplateEnding: ({ endings }) => `空的试用文件名必须以 ${endings} 结尾`,
+  trialVerdictWrong: ({ app, wrong, judged }) => `${app}: ${judged} 个答案中有 ${wrong} 个错误。使用该应用的结果之前，请先查明原因。`,
+  trialVerdictRight: ({ app, judged }) => `${app}: ${judged} 个答案全部正确。这说明该应用在这里可用，并不代表它从不出错。`,
+  trialVerdictTooFew: ({ app, judged, least, each }) => `${app}: 目前没有错误，但 ${judged} 个答案太少，无法判断。请至少使用 ${least} 人，其中有和没有该应用的各 ${each} 人以上。`,
+  trialVerdictNoAnswer: ({ app }) => `${app}: 没有任何答案，因此无法判断该应用。`,
+  trialRowsWrongNotFound: ({ rows }) => `有该应用但未找到: 第 ${rows} 行`,
+  trialRowsWrongYes: ({ rows }) => `没有该应用但显示有: 第 ${rows} 行`,
+  trialRowsUnknown: ({ rows }) => `无答案: 第 ${rows} 行`,
+  trialRowsOutOfScope: ({ rows }) => `未询问，因为该应用不检查该国家的号码: 第 ${rows} 行`,
+  trialSaved: ({ count }) => `已保存而未再询问的答案: ${count}。加上 --ask-again 可立即重新询问。`,
+  trialAppsOff: ({ apps }) =>
+    `以下应用已关闭，因此未使用其答案: ${apps}。如需试用，请在 --apps 后写上名称。`,
   // #endregion trial
 
   // #region single check
-
+  oneNumberPrompt: '要检查的电话号码: ',
+  oneConsentAsk: '此人是否同意您查询其使用哪些应用?',
+  oneNeedConsent: '尚未查询。请加上 --consent 确认此人已同意被检查。',
+  oneNotAsked: '尚未查询任何内容。',
+  oneAsking: ({ number, apps }) => `正在 ${apps} 上查询 ${number}。可能需要几分钟: 每个账号在两次查询之间都会暂停。`,
+  oneYes: '有账号',
+  oneNotFound: '未找到 (也可能是对方隐藏了号码)',
+  oneSaved: ({ time }) => `${time} 保存的答案`,
+  oneOutOfScope: '未询问: 该应用不检查该国家的号码',
+  oneNoAccount: '无答案: 没有可用账号，请先登录',
+  oneResting: ({ time }) => `无答案: 账号休息到 ${time}`,
+  oneDailyCap: ({ time }) => `无答案: 今天的上限已用完，${time} 起可继续`,
+  oneStopped: '无答案: 在得到结果前已停止',
+  oneFailed: '无答案: 应用未给出结果，或查询失败',
+  oneOlderYes: ({ time }) => `${time} 的旧答案是有`,
+  oneOlderNotFound: ({ time }) => `${time} 的旧答案是未找到`,
+  lookupStopping: '正在停止: 等待已发出的查询 (再按一次 Ctrl-C 立即退出)...',
   // #endregion single check
 
   // #region errors

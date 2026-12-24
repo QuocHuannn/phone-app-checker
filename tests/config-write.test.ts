@@ -2,8 +2,8 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, sy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { CURRENT_CONFIG_VERSION, loadConfig } from '../src/config.ts';
-import { parseTelegramApiHash, parseTelegramApiId, saveTelegramCredentials, saveTheme } from '../src/config-write.ts';
+import { compareDailyCap, CURRENT_CONFIG_VERSION, DEFAULT_APPS, loadConfig } from '../src/config.ts';
+import { parseDailyCap, parseTelegramApiHash, parseTelegramApiId, saveAppSettings, saveTelegramCredentials, saveTheme } from '../src/config-write.ts';
 import { readTelegramCredentials } from '../src/adapters/telegram-credentials.ts';
 
 const HASH = '0123456789abcdef0123456789abcdef';
@@ -168,5 +168,60 @@ describe('saveTheme', () => {
     const before = readFileSync(file, 'utf8');
     expect(() => saveTheme(file, 'dark')).toThrow(/needs a newer version/);
     expect(readFileSync(file, 'utf8')).toBe(before);
+  });
+});
+
+describe('saveAppSettings', () => {
+  it('changes only what it is given, for one app, and the result loads', () => {
+    writeFileSync(file, JSON.stringify({ configVersion: CURRENT_CONFIG_VERSION, maxAgeDays: 7, apps: { zalo: { batchSize: 1, dailyCap: 100 }, telegram: { options: { apiId: 1, apiHash: HASH } } } }), { mode: 0o644 });
+    saveAppSettings(file, 'zalo', { dailyCap: 30 });
+    saveAppSettings(file, 'line', { enabled: true });
+    saveAppSettings(file, 'telegram', { enabled: false, dailyCap: 50 });
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({
+      configVersion: CURRENT_CONFIG_VERSION,
+      maxAgeDays: 7,
+      apps: { zalo: { batchSize: 1, dailyCap: 30 }, telegram: { options: { apiId: 1, apiHash: HASH }, enabled: false, dailyCap: 50 }, line: { enabled: true } },
+    });
+    expect(loadConfig(file).apps).toMatchObject({ zalo: { enabled: true, dailyCap: 30 }, line: { enabled: true, dailyCap: 50 }, telegram: { enabled: false, dailyCap: 50 } });
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(readdirSync(dir)).toEqual(['checker.config.json']);
+  });
+
+  it('keeps the original of a file in an older format, like every other change of it', () => {
+    const original = JSON.stringify({ apps: { zalo: { dailyCap: 100 } } });
+    writeFileSync(file, original);
+    saveAppSettings(file, 'zalo', { dailyCap: 20 });
+    expect(readFileSync(`${file}.v1.bak`, 'utf8')).toBe(original);
+    expect(loadConfig(file).apps.zalo.dailyCap).toBe(20);
+  });
+
+  it('never writes a file the program could not start with', () => {
+    const original = JSON.stringify({ configVersion: CURRENT_CONFIG_VERSION, apps: { zalo: { dailyCap: 30 }, viber: { maxParallelAccounts: 2 } } });
+    writeFileSync(file, original);
+    for (const dailyCap of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => saveAppSettings(file, 'zalo', { dailyCap }), String(dailyCap)).toThrow('The daily limit must be a whole number, 1 or more.');
+    }
+    // Another setting is wrong already: refused with its name, instead of saved along.
+    expect(() => saveAppSettings(file, 'zalo', { enabled: false })).toThrow(/apps\.viber\.maxParallelAccounts/);
+    expect(readFileSync(file, 'utf8')).toBe(original);
+    expect(readdirSync(dir)).toEqual(['checker.config.json']);
+  });
+
+  it('creates a missing file', () => {
+    saveAppSettings(file, 'viber', { enabled: true });
+    expect(loadConfig(file).apps.viber.enabled).toBe(true);
+  });
+});
+
+describe('daily limits typed by a person', () => {
+  it('are whole numbers from 1', () => {
+    expect(parseDailyCap(' 30 ')).toBe(30);
+    for (const bad of ['', '0', '-5', '1.5', '1e3', '30 a day', '99999999999999999999']) expect(parseDailyCap(bad), bad).toBeUndefined();
+  });
+
+  it('can be compared with what the app starts with', () => {
+    const standard = DEFAULT_APPS.zalo.dailyCap;
+    expect(compareDailyCap('zalo', standard)).toEqual({ standard, above: false });
+    expect(compareDailyCap('zalo', standard + 1)).toEqual({ standard, above: true });
   });
 });

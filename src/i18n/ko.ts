@@ -550,23 +550,106 @@ export const ko = {
   // #endregion closing
 
   // #region accounts
-
+  acctRemoveAsk: ({ app, account }) => `이 컴퓨터에서 ${app} 계정 "${account}"을(를) 제거할까요? 다시 쓰려면 다시 로그인해야 합니다.`,
+  acctRemoveNone: ({ app, account }) => `이 컴퓨터에는 ${app} 계정 "${account}"이(가) 없습니다.`,
+  acctRemoveBusy: ({ app, account }) => `${app} 계정 "${account}"의 파일이 사용 중이라 아무것도 제거하지 않았습니다. 이 프로그램의 다른 창을 닫고 다시 시도하세요.`,
+  acctRemoved: ({ app, account }) => `${app} 계정 "${account}"을(를) 이 컴퓨터에서 제거했습니다.`,
+  acctRemoveLater: '일부 파일은 아직 삭제하지 못했습니다. 더 이상 쓰이지 않으며, 다음에 프로그램을 쓸 때 삭제됩니다.',
+  acctRemoveUsage: ({ count }) => `같은 이름으로 다시 로그인하면 오늘 이미 확인한 번호 수(${count})가 그대로 계산됩니다.`,
+  acctRemoveUnlink: ({ app }) => `${app}에는 이 컴퓨터가 아직 등록되어 있습니다. 휴대폰에서 ${app}을(를) 열고 연결된 기기 또는 활성 세션 목록에서 이 컴퓨터를 제거하세요.`,
+  acctLoginResting: ({ time }) =>
+    `이 계정은 ${time}까지 계속 쉬어야 합니다. 다시 로그인해도 앱이 속도를 늦추라고 했거나 최근 조회가 실패했다는 사실은 바뀌지 않습니다.`,
   // #endregion accounts
 
   // #region settings
-
+  settingsCapInvalid: '일일 한도는 1 이상의 정수여야 합니다.',
   // #endregion settings
 
   // #region privacy
-
+  privNumberPrompt: '데이터를 지울 사람의 전화번호: ',
+  numberInvalid: '올바른 전화번호가 아닙니다. 숫자를 확인하세요. 외국 번호에는 "+"와 국가 번호가 필요합니다.',
+  numberNoTerminal: '출력이 화면으로 나가지 않아 번호를 묻는 질문이 보이지 않습니다. 번호를 파이프로 전달하세요.',
+  privNeedYes: '변경하지 않았습니다. 확인을 받을 사람이 없습니다. 확인하려면 --yes를 추가하세요.',
+  privCancelled: '아무것도 변경하지 않았습니다.',
+  privFound: ({ number }) => `이 컴퓨터에 저장된 ${number} 관련 데이터:`,
+  privNothingFound: ({ number }) => `${number}에 대한 답변, 로그, 기록을 찾지 못했습니다. 지우기는 데이터베이스 파일의 빈 공간도 정리합니다.`,
+  privEraseAsk: ({ number }) => `${number}을(를) 완전히 지울까요?`,
+  privRemoved: '삭제됨:',
+  privPeople: ({ count }) => `사람 수: ${count}`,
+  privAnswers: ({ count }) => `저장된 답변: ${count}`,
+  privAttempts: ({ count }) => `답이 없던 조회 메모: ${count}`,
+  privBackups: ({ count }) => `업그레이드 때 남긴 데이터베이스 사본: ${count} (이전 버전으로 돌아갈 때만 필요)`,
+  privLogs: ({ count }) => `실행 로그와 임시 파일: ${count}`,
+  privRuns: ({ count }) => `실행 기록 항목: ${count}`,
+  privRecentFiles: ({ count }) => `최근 파일 목록 항목: ${count}`,
+  privDatabaseProblem: ({ reason }) => `답변은 삭제했지만 데이터베이스 파일을 정리하지 못해(${reason}) 사본이 남아 있을 수 있습니다. 이 프로그램의 다른 창을 닫고 같은 명령을 다시 실행하세요.`,
+  privErased: ({ number }) => `${number}을(를) 지웠습니다. 데이터 폴더를 검색했고 이 번호는 더 이상 없습니다.`,
+  privNotErased: ({ number }) => `${number}이(가) 완전히 지워지지 않았습니다. 데이터 폴더에서 아직 남아 있는 곳:`,
+  privLeftInLogin: ({ app, account }) => `${app} 계정 "${account}"의 로그인 데이터(앱이 자체 연락처를 보관하는 곳). 그 계정을 제거하면 삭제됩니다`,
+  privOwnFiles: '사용자의 파일은 변경하지 않습니다. 다음 파일에서 이 사람을 직접 지우세요:',
+  privFileContains: ({ path }) => `${path} (번호가 들어 있음)`,
+  privFileUnsearched: ({ path }) => `${path} (검색할 수 없음: 열어서 확인하세요)`,
+  privFilesClean: ({ count }) => `프로그램이 알고 있는 다른 목록과 보고서 중 이 번호가 없는 것: ${count}.`,
+  privElsewhere: '지우지 못하는 것: 다른 곳의 사본(백업, 클라우드 폴더, 이메일)과 번호를 조회할 때 메신저 앱이 받은 정보.',
+  privLookedUpAgain: '다음에 확인할 목록에 이 번호가 남아 있으면 다시 조회됩니다.',
+  privNothingOlder: ({ days }) => `${days}일보다 오래된 데이터가 없습니다.`,
+  privFoundOlder: ({ days }) => `${days}일보다 오래된 데이터와 업그레이드 때 남긴 사본:`,
+  privPurgeAsk: '모두 완전히 삭제할까요?',
+  privNotDeleted: ({ path }) => `삭제하지 못했습니다. 직접 삭제하세요: ${path}`,
+  privForgottenFiles: '해당 실행의 목록과 보고서는 사용자의 파일이므로 그대로 있습니다:',
   // #endregion privacy
 
   // #region trial
-
+  trialColPhone: '전화번호',
+  trialColAsked: '질문',
+  trialColJudged: '답변',
+  trialColAgree: '맞음',
+  trialColWrongYes: '틀림: 있음',
+  trialColWrongNotFound: '틀림: not_found',
+  trialColUnknown: '답 없음',
+  trialPlace: ({ row, app }) => `${row}행 (${app})`,
+  trialNoColumns: ({ apps }) => `파일에 앱 이름의 열이 없습니다 (${apps}). 시험할 앱마다 열을 하나씩 추가하거나 --template으로 만든 빈 파일을 사용하세요.`,
+  trialUnclear: ({ places }) => `아무것도 조회하지 않았습니다. 다음 셀은 예, 아니요, 빈칸 중 어느 것도 아닙니다: ${places}.`,
+  trialConflict: ({ places }) => `아무것도 조회하지 않았습니다. 다음 행은 같은 번호에 다른 답을 적었습니다: ${places}.`,
+  trialNeedsFile: '번호와 알고 있는 답이 든 파일 이름을 적으세요. 먼저 빈 파일을 만들려면 --template과 파일 이름을 사용하세요.',
+  trialNothingToJudge: '켜져 있는 앱에 대해 적힌 답이 없습니다. 앱 아래에 yes 또는 no를 적거나 --apps로 앱을 선택하세요.',
+  trialInvalidRows: ({ rows }) => `전화번호가 올바르지 않아 제외함: ${rows}행`,
+  trialTemplateWritten: ({ path }) => `빈 시험 파일을 만들었습니다: ${path}`,
+  trialTemplateHow: '한 행에 한 사람씩 적으세요. 앱마다 yes 또는 no를 적고, 모르면 비워 두세요. 동의한 사람의 번호만 사용하세요.',
+  trialTemplateExists: ({ path }) => `${path} 파일이 이미 있어 그대로 두었습니다. 빈 시험 파일에 다른 이름을 선택하세요.`,
+  trialTemplateEnding: ({ endings }) => `빈 시험 파일 이름은 ${endings}(으)로 끝나야 합니다`,
+  trialVerdictWrong: ({ app, wrong, judged }) => `${app}: 답변 ${judged}개 중 ${wrong}개가 틀렸습니다. 이 앱의 결과를 쓰기 전에 이유를 확인하세요.`,
+  trialVerdictRight: ({ app, judged }) => `${app}: 답변 ${judged}개가 모두 맞습니다. 여기서 작동한다는 뜻이지, 절대 틀리지 않는다는 뜻은 아닙니다.`,
+  trialVerdictTooFew: ({ app, judged, least, each }) =>
+    `${app}: 지금까지 틀린 답은 없지만 답변 ${judged}개로는 판단하기에 너무 적습니다. 최소 ${least}명, 그중 앱이 있는 사람과 없는 사람을 각각 ${each}명 이상 사용하세요.`,
+  trialVerdictNoAnswer: ({ app }) => `${app}: 답변이 하나도 없어 이 앱에 대해 알 수 없습니다.`,
+  trialRowsWrongNotFound: ({ rows }) => `앱이 있는데 찾지 못함: ${rows}행`,
+  trialRowsWrongYes: ({ rows }) => `앱이 없는데 있다고 나옴: ${rows}행`,
+  trialRowsUnknown: ({ rows }) => `답 없음: ${rows}행`,
+  trialRowsOutOfScope: ({ rows }) => `해당 국가 번호는 이 앱에서 확인하지 않아 묻지 않음: ${rows}행`,
+  trialSaved: ({ count }) => `이미 저장되어 다시 묻지 않은 답변: ${count}. 지금 다시 물으려면 --ask-again을 추가하세요.`,
+  trialAppsOff: ({ apps }) =>
+    `꺼져 있어 적힌 답을 쓰지 않은 앱: ${apps}. 시험하려면 --apps에 이름을 적으세요.`,
   // #endregion trial
 
   // #region single check
-
+  oneNumberPrompt: '확인할 전화번호: ',
+  oneConsentAsk: '이 사람이 어떤 앱을 쓰는지 조회하는 데 동의했나요?',
+  oneNeedConsent: '아무것도 조회하지 않았습니다. 이 사람이 동의했음을 확인하려면 --consent를 추가하세요.',
+  oneNotAsked: '아무것도 조회하지 않았습니다.',
+  oneAsking: ({ number, apps }) => `${apps}에서 ${number}을(를) 조회합니다. 계정마다 조회 사이에 쉬므로 몇 분 걸릴 수 있습니다.`,
+  oneYes: '계정 있음',
+  oneNotFound: '찾지 못함 (번호를 숨겼을 수도 있음)',
+  oneSaved: ({ time }) => `${time}에 저장된 답변`,
+  oneOutOfScope: '묻지 않음: 이 앱은 이 국가의 번호를 확인하지 않습니다',
+  oneNoAccount: '답 없음: 쓸 수 있는 계정이 없습니다. 먼저 로그인하세요',
+  oneResting: ({ time }) => `답 없음: 계정이 ${time}까지 휴식 중입니다`,
+  oneDailyCap: ({ time }) => `답 없음: 오늘 한도를 다 썼습니다. ${time}부터 다시 가능합니다`,
+  oneStopped: '답 없음: 답이 오기 전에 중지했습니다',
+  oneFailed: '답 없음: 앱이 알려 주지 않았거나 조회에 실패했습니다',
+  oneOlderYes: ({ time }) => `${time}의 이전 답변은 있음`,
+  oneOlderNotFound: ({ time }) => `${time}의 이전 답변은 찾지 못함`,
+  lookupStopping: '중지하는 중: 이미 보낸 조회를 기다립니다 (바로 끝내려면 Ctrl-C를 다시 누르세요)...',
   // #endregion single check
 
   // #region errors

@@ -116,6 +116,13 @@ describe('Store accounts', () => {
     expect(store.getAccount('telegram', 'a')).toEqual(account({ usedToday: 4 }));
     expect(store.resetAccount('telegram', 'missing')).toBe(false);
   });
+
+  it('a new login clears only the ban: the rest, the pause and today\'s usage stay', () => {
+    const store = memory();
+    store.saveAccount(account({ cooldownUntil: 99, disabledReason: 'banned', usedToday: 4, nextAllowedAt: 50 }));
+    store.recordLogin('telegram', 'a');
+    expect(store.getAccount('telegram', 'a')).toEqual(account({ cooldownUntil: 99, usedToday: 4, nextAllowedAt: 50 }));
+  });
 });
 
 describe('local calendar helpers', () => {

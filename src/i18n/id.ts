@@ -552,23 +552,116 @@ export const id = {
   // #endregion closing
 
   // #region accounts
-
+  acctRemoveAsk: ({ app, account }) => `Hapus akun ${app} "${account}" dari komputer ini? Untuk memakainya lagi, Anda harus masuk lagi.`,
+  acctRemoveNone: ({ app, account }) => `Tidak ada akun ${app} "${account}" di komputer ini.`,
+  acctRemoveBusy: ({ app, account }) =>
+    `File akun ${app} "${account}" sedang dipakai, jadi tidak ada yang dihapus. Tutup jendela lain program ini lalu coba lagi.`,
+  acctRemoved: ({ app, account }) => `Akun ${app} "${account}" sudah dihapus dari komputer ini.`,
+  acctRemoveLater: 'Beberapa filenya belum bisa dihapus. File itu tidak dipakai lagi dan akan dihapus saat program dipakai berikutnya.',
+  acctRemoveUsage: ({ count }) => `Nomor yang diperiksanya hari ini (${count}) tetap dihitung jika Anda masuk lagi dengan nama yang sama.`,
+  acctRemoveUnlink: ({ app }) =>
+    `${app} sendiri masih mencatat komputer ini. Buka ${app} di ponsel, cari daftar perangkat tertaut atau sesi aktif, lalu hapus komputer ini di sana.`,
+  acctLoginResting: ({ time }) =>
+    `Akun ini tetap harus beristirahat sampai ${time}: masuk lagi tidak mengubah bahwa aplikasi memintanya melambat, atau bahwa pemeriksaan terakhirnya gagal.`,
   // #endregion accounts
 
   // #region settings
-
+  settingsCapInvalid: 'Batas harian harus berupa bilangan bulat, minimal 1.',
   // #endregion settings
 
   // #region privacy
-
+  privNumberPrompt: 'Nomor telepon orang yang datanya dihapus: ',
+  numberInvalid: 'Ini bukan nomor telepon yang valid. Periksa angkanya; nomor luar negeri memerlukan "+" dan kode negaranya.',
+  numberNoTerminal: 'Pertanyaan nomornya tidak akan terlihat karena keluaran tidak ditampilkan di layar. Kirim nomornya lewat pipe.',
+  privNeedYes: 'Tidak ada yang diubah: tidak ada yang bisa dimintai konfirmasi. Tambahkan --yes untuk mengonfirmasi.',
+  privCancelled: 'Tidak ada yang diubah.',
+  privFound: ({ number }) => `Yang tersimpan di komputer ini tentang ${number}:`,
+  privNothingFound: ({ number }) =>
+    `Tidak ditemukan jawaban, log, atau riwayat tentang ${number}. Penghapusan juga membersihkan ruang kosong di file database.`,
+  privEraseAsk: ({ number }) => `Hapus ${number} secara permanen?`,
+  privRemoved: 'Dihapus:',
+  privPeople: ({ count }) => `orang: ${count}`,
+  privAnswers: ({ count }) => `jawaban tersimpan: ${count}`,
+  privAttempts: ({ count }) => `catatan pencarian tanpa jawaban: ${count}`,
+  privBackups: ({ count }) => `salinan database dari pembaruan: ${count} (hanya perlu untuk kembali ke versi lama)`,
+  privLogs: ({ count }) => `log dan file sementara: ${count}`,
+  privRuns: ({ count }) => `entri riwayat: ${count}`,
+  privRecentFiles: ({ count }) => `entri daftar file terbaru: ${count}`,
+  privDatabaseProblem: ({ reason }) =>
+    `Jawaban sudah dihapus, tetapi file database belum bisa dibersihkan (${reason}), jadi salinannya mungkin masih ada di dalamnya. Tutup jendela lain program ini, lalu jalankan perintah yang sama lagi.`,
+  privErased: ({ number }) => `${number} sudah dihapus: folder data sudah diperiksa dan nomor itu tidak ada lagi di dalamnya.`,
+  privNotErased: ({ number }) => `${number} BELUM terhapus sepenuhnya. Di folder data masih ada di:`,
+  privLeftInLogin: ({ app, account }) =>
+    `data masuk akun ${app} "${account}", tempat aplikasi menyimpan kontaknya sendiri; menghapus akun itu akan menghapusnya`,
+  privOwnFiles: 'File milik Anda tidak pernah diubah. Hapus sendiri orang ini dari file berikut:',
+  privFileContains: ({ path }) => `${path} (berisi nomor ini)`,
+  privFileUnsearched: ({ path }) => `${path} (tidak bisa diperiksa: buka dan lihat sendiri)`,
+  privFilesClean: ({ count }) => `Daftar dan laporan lain yang diketahui program, tanpa nomor ini: ${count}.`,
+  privElsewhere: 'Tidak ikut terhapus: salinan di tempat lain (cadangan, folder cloud, email) dan apa yang sudah diterima aplikasi pesan saat nomor ini dicari.',
+  privLookedUpAgain: 'Jika nomor ini masih ada di daftar berikutnya, nomor ini akan diperiksa lagi.',
+  privNothingOlder: ({ days }) => `Tidak ada data yang lebih lama dari ${days} hari.`,
+  privFoundOlder: ({ days }) => `Lebih lama dari ${days} hari, beserta salinan dari pembaruan:`,
+  privPurgeAsk: 'Hapus semua ini secara permanen?',
+  privNotDeleted: ({ path }) => `Tidak bisa dihapus, hapus sendiri: ${path}`,
+  privForgottenFiles: 'Daftar dan laporan dari pemeriksaan itu adalah file Anda sendiri, jadi masih ada:',
   // #endregion privacy
 
   // #region trial
-
+  trialColPhone: 'Nomor telepon',
+  trialColAsked: 'ditanya',
+  trialColJudged: 'dijawab',
+  trialColAgree: 'benar',
+  trialColWrongYes: 'salah: ada',
+  trialColWrongNotFound: 'salah: not_found',
+  trialColUnknown: 'tanpa jawaban',
+  trialPlace: ({ row, app }) => `baris ${row} (${app})`,
+  trialNoColumns: ({ apps }) =>
+    `File ini tidak punya kolom bernama aplikasi (${apps}). Tambahkan satu kolom per aplikasi yang ingin dicoba, atau mulai dari file kosong yang dibuat dengan --template.`,
+  trialUnclear: ({ places }) => `Belum ada yang diperiksa. Sel berikut bukan ya, tidak, atau kosong: ${places}.`,
+  trialConflict: ({ places }) => `Belum ada yang diperiksa. Baris berikut mengulang nomor dengan jawaban yang berbeda: ${places}.`,
+  trialNeedsFile: 'Sebutkan file berisi nomor dan jawaban yang Anda ketahui. Untuk membuat file kosong dulu, pakai --template dengan nama file.',
+  trialNothingToJudge: 'File ini tidak punya jawaban untuk aplikasi yang aktif. Tulis ya atau tidak di bawah aplikasi, atau pilih aplikasi dengan --apps.',
+  trialInvalidRows: ({ rows }) => `Dilewati karena nomor telepon tidak valid: baris ${rows}`,
+  trialTemplateWritten: ({ path }) => `File uji kosong ditulis ke ${path}`,
+  trialTemplateHow: 'Tulis satu orang per baris. Di bawah tiap aplikasi tulis yes atau no; kosongkan sel jika tidak tahu. Pakai orang yang sudah setuju.',
+  trialTemplateExists: ({ path }) => `${path} sudah ada dan tidak diubah. Pilih nama lain untuk file uji kosong.`,
+  trialTemplateEnding: ({ endings }) => `Nama file uji kosong harus berakhiran ${endings}`,
+  trialVerdictWrong: ({ app, wrong, judged }) =>
+    `${app}: ${wrong} dari ${judged} jawaban salah. Cari tahu sebabnya sebelum memakai hasil aplikasi ini.`,
+  trialVerdictRight: ({ app, judged }) =>
+    `${app}: semua ${judged} jawaban benar. Itu menunjukkan aplikasi ini berfungsi di sini, bukan bahwa ia tidak pernah salah.`,
+  trialVerdictTooFew: ({ app, judged, least, each }) =>
+    `${app}: sejauh ini tidak ada yang salah, tetapi ${judged} jawaban terlalu sedikit untuk menilai. Pakai minimal ${least} orang, dengan ${each} atau lebih yang punya aplikasi ini dan ${each} atau lebih yang tidak.`,
+  trialVerdictNoAnswer: ({ app }) => `${app}: tidak ada jawaban sama sekali, jadi belum ada yang bisa dinilai.`,
+  trialRowsWrongNotFound: ({ rows }) => `punya aplikasi, tetapi tidak ditemukan: baris ${rows}`,
+  trialRowsWrongYes: ({ rows }) => `tidak punya aplikasi, tetapi dilaporkan ada: baris ${rows}`,
+  trialRowsUnknown: ({ rows }) => `tanpa jawaban: baris ${rows}`,
+  trialRowsOutOfScope: ({ rows }) => `tidak ditanya, karena aplikasi ini tidak diperiksa untuk nomor negara itu: baris ${rows}`,
+  trialSaved: ({ count }) =>
+    `Jawaban yang sudah tersimpan dan tidak ditanya lagi: ${count}. Tambahkan --ask-again untuk bertanya sekarang.`,
+  trialAppsOff: ({ apps }) =>
+    `Tidak aktif, jadi jawabannya tidak dipakai: ${apps}. Sebutkan dengan --apps untuk mencobanya.`,
   // #endregion trial
 
   // #region single check
-
+  oneNumberPrompt: 'Nomor telepon yang diperiksa: ',
+  oneConsentAsk: 'Apakah orang ini setuju Anda mencari tahu aplikasi apa yang dipakainya?',
+  oneNeedConsent: 'Belum ada yang diperiksa. Tambahkan --consent untuk mengonfirmasi bahwa orang ini setuju diperiksa.',
+  oneNotAsked: 'Belum ada yang diperiksa.',
+  oneAsking: ({ number, apps }) =>
+    `Memeriksa ${number} di ${apps}. Ini bisa memakan beberapa menit: tiap akun berjeda di antara dua pemeriksaan.`,
+  oneYes: 'ya, punya akun',
+  oneNotFound: 'tidak ditemukan (bisa juga nomornya disembunyikan)',
+  oneSaved: ({ time }) => `jawaban tersimpan dari ${time}`,
+  oneOutOfScope: 'tidak ditanya: aplikasi ini tidak diperiksa untuk nomor negara ini',
+  oneNoAccount: 'tidak ada jawaban: tidak ada akun yang bisa dipakai, masuk dulu',
+  oneResting: ({ time }) => `tidak ada jawaban: akun beristirahat sampai ${time}`,
+  oneDailyCap: ({ time }) => `tidak ada jawaban: batas hari ini habis, bisa lagi mulai ${time}`,
+  oneStopped: 'tidak ada jawaban: dihentikan sebelum jawaban datang',
+  oneFailed: 'tidak ada jawaban: aplikasi tidak memberi tahu, atau pemeriksaan gagal',
+  oneOlderYes: ({ time }) => `jawaban lama dari ${time}: ya`,
+  oneOlderNotFound: ({ time }) => `jawaban lama dari ${time}: tidak ditemukan`,
+  lookupStopping: 'Menghentikan: menunggu pemeriksaan yang sudah dikirim (Ctrl-C lagi untuk langsung keluar)...',
   // #endregion single check
 
   // #region errors

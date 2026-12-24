@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
-import { loadConfig, migrateConfigObject } from './config.ts';
+import { loadConfig, migrateConfigObject, readConfigObject } from './config.ts';
 import { writePrivateFileAtomic } from './private-file.ts';
+import type { App } from './types.ts';
 import { THEME_MODES, type ThemeMode } from './ui.ts';
+import { UserError } from './user-error.ts';
 
 /** Telegram `api_id`: digits only, a positive number that is still exact as a JSON number. */
 export function parseTelegramApiId(text: string): number | undefined {
@@ -15,6 +17,13 @@ export function parseTelegramApiId(text: string): number | undefined {
 export function parseTelegramApiHash(text: string): string | undefined {
   const trimmed = text.trim();
   return /^[0-9a-fA-F]{32}$/.test(trimmed) ? trimmed.toLowerCase() : undefined;
+}
+
+/** A daily limit as a person types it: digits only, 1 or more; anything else is `undefined`. */
+export function parseDailyCap(text: string): number | undefined {
+  const trimmed = text.trim();
+  const value = Number(trimmed);
+  return /^\d+$/.test(trimmed) && Number.isSafeInteger(value) && value >= 1 ? value : undefined;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -77,6 +86,29 @@ export function saveTelegramCredentials(file: string, apiId: number, apiHash: st
   if (!isObject(options)) throw new Error('"apps.telegram.options" in the config file must be an object');
 
   root.apps = { ...apps, telegram: { ...telegram, options: { ...options, apiId, apiHash } } };
+  writeConfigRoot(file, root, outdated);
+}
+
+/** What the Settings screen can change about an app; what is left out stays as it is. */
+export interface AppSettings {
+  enabled?: boolean;
+  dailyCap?: number;
+}
+
+/**
+ * Store settings of one app in the config file at `file` (created when missing), with the same care for the rest of it as
+ * the other writers. The whole result is checked with the rules of `loadConfig` before anything is written.
+ */
+export function saveAppSettings(file: string, app: App, { enabled, dailyCap }: AppSettings): void {
+  if (dailyCap !== undefined && !(Number.isSafeInteger(dailyCap) && dailyCap >= 1)) throw new UserError('settingsCapInvalid', []);
+  const { root, outdated } = readConfigRoot(file);
+  const apps = root.apps ?? {};
+  if (!isObject(apps)) throw new Error('"apps" in the config file must be an object');
+  const current = apps[app] ?? {};
+  if (!isObject(current)) throw new Error(`"apps.${app}" in the config file must be an object`);
+  const changed = { ...current, ...(enabled === undefined ? {} : { enabled }), ...(dailyCap === undefined ? {} : { dailyCap }) };
+  root.apps = { ...apps, [app]: changed };
+  readConfigObject(root);
   writeConfigRoot(file, root, outdated);
 }
 

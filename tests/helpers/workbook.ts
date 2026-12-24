@@ -1,7 +1,7 @@
-import { closeSync, openSync, writeFileSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, writeFileSync } from 'node:fs';
 import type { Cell, NumberFormat } from '../../src/table.ts';
 import { writeWorkbook } from '../../src/xlsx-write.ts';
-import { storedZip } from '../../src/zip.ts';
+import { storedZip, ZipReader } from '../../src/zip.ts';
 
 export interface TestSheet {
   name: string;
@@ -23,6 +23,19 @@ export function writeTestWorkbook(path: string, sheets: readonly TestSheet[], so
       })),
       sourceColumns,
     );
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** The text of one file inside a workbook, on every platform. */
+export function readPart(path: string, name: string): string {
+  const fd = openSync(path, 'r');
+  try {
+    const zip = new ZipReader(fd, fstatSync(fd).size);
+    const entry = zip.entry(name);
+    if (entry === undefined) throw new Error(`${name} is not in ${path}`);
+    return zip.read(entry).toString('utf8');
   } finally {
     closeSync(fd);
   }

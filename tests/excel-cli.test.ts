@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,7 +12,7 @@ import { Store } from '../src/store.ts';
 import type { Cell } from '../src/table.ts';
 import { APPS, type Adapter, type App, type CheckStatus } from '../src/types.ts';
 import { storedZip } from '../src/zip.ts';
-import { rawWorkbookFiles, writeTestWorkbook } from './helpers/workbook.ts';
+import { rawWorkbookFiles, readPart, writeTestWorkbook } from './helpers/workbook.ts';
 
 /* The check and report commands with a workbook in or out, end to end with a fake adapter. */
 
@@ -122,7 +121,7 @@ describe('a workbook as the result', () => {
   it('keeps the titles in view, filters the rows and leaves the number formats as they were', async () => {
     customers([['Danh sách'], ['Mã', 'SĐT'], [123, '0901234567'], [124, '0912345678']]);
     await run(['check', list, '--out', out, '--apps', 'telegram']);
-    const part = (name: string) => execFileSync('unzip', ['-p', out, name], { encoding: 'utf8' });
+    const part = (name: string) => readPart(out, name);
     expect(part('xl/worksheets/sheet1.xml')).toMatch(/<pane ySplit="2" topLeftCell="A3".*<autoFilter ref="A2:E4"\/>/s);
     expect(part('xl/worksheets/sheet2.xml')).toContain('<autoFilter ref="A1:D3"/>');
     expect(part('xl/styles.xml')).toContain('formatCode="000000"');
@@ -134,7 +133,7 @@ describe('a workbook as the result', () => {
   it('gives a date above the titles the room it needs, and a long title no more than it should have', async () => {
     customers([['Báo cáo khách hàng của tất cả các chi nhánh trong cả năm nay'], ['Xuất:', new Date(0), 'x'.repeat(100), 'y'], ['Mã', 'Tên', 'SĐT', 'N'], [1, 'An', '0901234567', 'z']]);
     await run(['check', list, '--out', out, '--apps', 'telegram']);
-    const xml = execFileSync('unzip', ['-p', out, 'xl/worksheets/sheet1.xml'], { encoding: 'utf8' });
+    const xml = readPart(out, 'xl/worksheets/sheet1.xml');
     const widths = Array.from(xml.matchAll(/<col [^>]* width="(\d+)"/g), (match) => Number(match[1]));
     expect(widths[0]).toBeLessThan(15);
     expect(widths[1]).toBeGreaterThanOrEqual('yyyy-mm-dd hh:mm'.length + 2);

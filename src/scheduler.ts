@@ -724,7 +724,8 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
         filled.set(n.e164, isCheckStatus(value) ? value : 'unknown');
       }
       answers = filled;
-      const took = finished - (job.checkStartedAt ?? finished);
+      // Never negative, which marks a batch that is out: the clock can be set back meanwhile.
+      const took = Math.max(0, finished - (job.checkStartedAt ?? finished));
       slot.lastBatchMs = took;
       next.lastBatchMs = took;
       next.avgBatchMs = ((base.avgBatchMs ?? 0) * base.batchesDone + took) / (base.batchesDone + 1);

@@ -376,6 +376,17 @@ describe('a batch that is out at midnight', () => {
     expect(r.account()).toMatchObject({ day: localDay(midnight), usedToday: 5 });
   });
 
+  it('is not taken for one that is still out when the clock was set back while it was', async () => {
+    const r = rig({
+      check: async (batch) => {
+        r.clock.advance(-5 * MINUTE);
+        return yes(batch);
+      },
+    });
+    await r.run(2, { wait: false });
+    expect(r.account()).toMatchObject({ usedToday: 2, lastBatchMs: 0 });
+  });
+
   it.each([
     ['fails', () => new Error('connection lost')],
     ['is throttled', () => new RateLimited('slow down', MINUTE)],

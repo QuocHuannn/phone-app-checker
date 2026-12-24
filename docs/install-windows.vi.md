@@ -4,7 +4,7 @@
 
 Tài liệu này dành cho người **không cần biết lập trình**. Không cần cài Node.js hay phần mềm nào khác: mọi thứ đã nằm sẵn trong file zip. Không cần quyền quản trị viên.
 
-> **Đây là bản beta.** Chương trình được kiểm tra tự động trên máy chủ Windows của GitHub, **chưa được thử trên máy Windows 10 hay Windows 11 thật**. Những điều chưa ai kiểm chứng: cảnh báo của Windows khi mở file tải về, chữ và biểu tượng trong cửa sổ cũ của Windows 10, quét mã QR trên màn hình, gõ tiếng Việt bằng UniKey, phần mềm diệt virus. Danh sách đầy đủ: [windows-checks.md](windows-checks.md) (tiếng Anh). Nếu gặp lỗi, hãy làm theo mục 9.
+> **Đây là bản beta.** Chương trình **chưa được thử trên máy Windows 10 hay Windows 11 thật**. Những điều chưa ai kiểm chứng: cảnh báo của Windows khi mở file tải về, chữ và biểu tượng trong cửa sổ cũ của Windows 10, quét mã QR trên màn hình, gõ tiếng Việt bằng UniKey, phần mềm diệt virus. Những gì đã và chưa kiểm tra: [windows-checks.md](windows-checks.md#state) (tiếng Anh). Nếu gặp lỗi, hãy làm theo mục 9.
 >
 > **Đọc trước khi dùng.** Telegram, WhatsApp, Zalo, LINE và Viber được tra cứu bằng các cách *không chính thức*. Cách dùng này **vi phạm điều khoản sử dụng** của các ứng dụng đó, và tài khoản dùng để kiểm tra có thể bị giới hạn hoặc bị khóa. Chỉ dùng **SIM/tài khoản riêng, chấp nhận mất**, và chỉ kiểm tra số của những người đã đồng ý. Với tài khoản thật, mới chỉ WhatsApp được thử một lần, trên máy Mac và với bản 0.1.0.
 
@@ -15,7 +15,7 @@ Tài liệu này dành cho người **không cần biết lập trình**. Không
 3. **Bấm đúp** *Phone App Checker* trong thư mục `phone-app-checker`. Lần đầu, chương trình hỏi bạn dùng ngôn ngữ nào.
 4. **Đăng nhập một tài khoản** dành riêng cho việc này: bấm `3`.
 5. **Chạy thử với những người bạn đã biết đáp án**: bấm `5`. Chỉ có cách đó mới cho biết app trả lời có đáng tin không.
-6. **Kiểm tra danh sách**: bấm `1`, kéo file Excel hoặc CSV thả vào cửa sổ, nhấn Enter, xem kế hoạch rồi bắt đầu.
+6. **Kiểm tra danh sách**: bấm `1`, kéo file Excel hoặc CSV thả vào cửa sổ **đang mở** (đừng thả lên biểu tượng), nhấn Enter, xem kế hoạch rồi bắt đầu.
 
 ## Mục lục
 
@@ -90,7 +90,7 @@ Nếu Windows không cho tạo biểu tượng, chương trình đặt một fil
 
 ## 6. Dùng hằng ngày: những điểm khác máy Mac
 
-- **Thả file vào cửa sổ:** kéo file từ thư mục thả vào cửa sổ, rồi nhấn Enter. Bạn cũng có thể bấm chuột phải vào file, chọn *Copy as path (Sao chép dưới dạng đường dẫn)*, rồi dán vào.
+- **Thả file vào cửa sổ:** kéo file từ thư mục thả vào cửa sổ đang mở, rồi nhấn Enter. **Đừng thả file lên biểu tượng** hay lên file *Phone App Checker*: Windows đưa tên file vào dòng lệnh, và một tên file lạ có thể bị hiểu thành lệnh. Bạn cũng có thể bấm chuột phải vào file, chọn *Copy as path (Sao chép dưới dạng đường dẫn)*, rồi dán vào.
 - **Cửa sổ tự mở rộng** để đủ chỗ cho mã QR. Nếu mã vẫn không vừa, chương trình báo cần bao nhiêu dòng và cột: hãy kéo góc cửa sổ cho to ra, hoặc giữ Ctrl và lăn chuột để thu nhỏ chữ.
 - **Đừng bấm chuột vào trong cửa sổ khi đang kiểm tra.** Ở cửa sổ cũ của Windows 10, bấm chuột là bắt đầu chọn chữ và chương trình bị **tạm dừng**. Tiêu đề cửa sổ khi đó có chữ *Select* (hoặc *Chọn*). Nhấn `Esc` để chạy tiếp.
 - **Dừng:** nhấn Ctrl+C **một lần**. Chương trình làm nốt những số vừa gửi và lưu kết quả. Đừng đóng cửa sổ bằng dấu X: Windows chỉ cho chương trình vài giây. Các câu trả lời đã nhận vẫn được lưu, nhưng file kết quả có thể chưa có; mở lại rồi bấm `C` để làm tiếp.
@@ -98,14 +98,14 @@ Nếu Windows không cho tạo biểu tượng, chương trình đặt một fil
 - **Máy không tự ngủ khi đang kiểm tra:** chương trình có đề nghị Windows như vậy, nhưng **không bảo đảm**; công ty có thể cấm. Hãy cắm điện và để máy mở nắp. Với danh sách dài, hãy xem *Settings → System → Power (Nguồn)*. Màn hình vẫn có thể tắt.
 - **Thông báo khi xong:** Windows có thể hiện một thông báo nhỏ, ghi tên *Windows PowerShell* phía trên. Nếu bạn tắt thông báo hoặc bật chế độ không làm phiền thì sẽ không thấy; màn hình kết thúc vẫn chờ bạn.
 
-Nếu cần gõ lệnh, hãy mở *Command Prompt* trong thư mục chương trình (gõ `cmd` vào thanh địa chỉ của thư mục, nhấn Enter):
+Nếu cần gõ lệnh, hãy cài vào máy trước (mục 5), rồi mở *Command Prompt* trong **thư mục chứa danh sách của bạn** (gõ `cmd` vào thanh địa chỉ của thư mục, nhấn Enter). Luôn đặt đường dẫn và tên file trong dấu nháy kép:
 
 ```bat
-"Phone App Checker.cmd" doctor
-"Phone App Checker.cmd" accounts
+"%LOCALAPPDATA%\Programs\phone-app-checker\Phone App Checker.cmd" doctor
+"%LOCALAPPDATA%\Programs\phone-app-checker\Phone App Checker.cmd" check "khach hang.xlsx" --out "ket qua.xlsx"
 ```
 
-Các lệnh giống như trong [tài liệu tham khảo](reference.md) (tiếng Anh); ở đó viết `phone-app-checker`, bạn thay bằng `"Phone App Checker.cmd"`.
+Đừng làm việc trong thư mục của chương trình: chương trình không lưu kết quả ở đó, vì khi cập nhật hoặc gỡ cài đặt thư mục này bị xóa. Các lệnh giống như trong [tài liệu tham khảo](reference.md) (tiếng Anh); ở đó viết `phone-app-checker`, bạn thay bằng dòng trong dấu nháy ở trên.
 
 ## 7. Dữ liệu và quyền riêng tư
 
@@ -121,6 +121,7 @@ Muốn mở một thư mục: chép dòng `%LOCALAPPDATA%\…` vào thanh địa
 - Dữ liệu **không được mã hóa**. Nếu máy có thể bị mất, hãy bật BitLocker hoặc *Device encryption (Mã hóa thiết bị)*.
 - File kết quả có quyền truy cập của thư mục bạn lưu, vì vậy đừng lưu vào thư mục dùng chung.
 - **OneDrive:** Desktop và Documents thường được tự động đồng bộ. File kết quả lưu ở đó cũng được tải lên OneDrive. Màn hình kế hoạch báo trước khi thư mục kết quả đang được đồng bộ. Riêng thư mục dữ liệu thì chương trình không cho đặt trong OneDrive, Dropbox hay Google Drive.
+- **Ổ đĩa riêng của Google Drive** (ví dụ `G:`): chương trình cố nhận ra ổ này, nhưng không bảo đảm. Nếu bạn tự đổi chỗ đặt thư mục dữ liệu, đừng bao giờ chọn ổ đó: các tài khoản đã đăng nhập sẽ bị chép lên mạng. Thư mục mặc định thì an toàn.
 - Xóa một người, dọn kết quả cũ: bấm `6`.
 
 ## 8. Cập nhật và gỡ cài đặt
@@ -128,7 +129,7 @@ Muốn mở một thư mục: chép dòng `%LOCALAPPDATA%\…` vào thanh địa
 **Cập nhật.** Tải file zip mới, bỏ chặn và giải nén (mục 2 và 3).
 
 - Nếu bạn có biểu tượng trên Desktop: đợi mọi lần kiểm tra kết thúc, rồi bấm đúp *Tao bieu tuong Desktop* trong thư mục **mới**. Biểu tượng từ đó mở bản mới, dữ liệu được giữ.
-- Nếu không: xóa thư mục cũ và dùng thư mục mới. Dữ liệu không nằm trong đó.
+- Nếu không: xóa thư mục cũ và dùng thư mục mới. Dữ liệu không nằm trong đó, nhưng hãy xem bạn có để danh sách nào của mình ở đó không.
 
 Lần đầu bản mới mở dữ liệu của bạn, nó có thể nâng cấp dữ liệu và giữ lại một bản sao. Bản cũ khi đó không mở được dữ liệu nữa.
 
@@ -139,7 +140,7 @@ Lần đầu bản mới mở dữ liệu của bạn, nó có thể nâng cấp
 3. Bấm đúp **Go cai dat** trong thư mục đã giải nén. Nếu đã xóa thư mục đó, hãy mở `%LOCALAPPDATA%\Programs\phone-app-checker`; ở đó cũng có file này.
 4. Chương trình hỏi có xóa luôn dữ liệu không. Gõ `XOA` rồi nhấn Enter để xóa; chỉ nhấn Enter để giữ lại.
 
-Các file kết quả bạn đã lưu ở nơi khác không bị xóa.
+File của bạn, như danh sách và kết quả, không bị xóa, kể cả khi bạn để nhầm trong thư mục của chương trình hay thư mục dữ liệu: chương trình cho biết chúng nằm ở đâu.
 
 ## 9. Sự cố thường gặp
 
@@ -158,8 +159,11 @@ Hãy chụp màn hình và gửi cho chúng tôi, kèm phiên bản Windows. Tro
 **`Phone App Checker đang mở, chưa gỡ gì`** hoặc **`Phone App Checker đang chạy`**
 Đóng mọi cửa sổ của chương trình, đóng cả cửa sổ thư mục của chương trình, rồi thử lại.
 
-**`Lần cài đặt hoặc gỡ bỏ trước đã bị ngắt giữa chừng`**
-Máy đã tắt trong lúc đang cài. Đóng mọi cửa sổ của chương trình, xóa file mà thông báo nêu tên, rồi cài lại.
+**Máy tắt hoặc bạn đóng cửa sổ trong lúc đang cài**
+Bản đang dùng không bị ảnh hưởng. Hãy bấm đúp *Tao bieu tuong Desktop* lần nữa.
+
+**`File zip đã được giải nén đúng vào chỗ dành cho bản cài đặt`**
+Chuyển thư mục đã giải nén sang *Downloads*, rồi thử lại.
 
 **`… is, or lies inside, the synced folder …`**
 Thư mục dữ liệu đang nằm trong OneDrive hoặc một thư mục đồng bộ khác. Hãy dùng thư mục mặc định, hoặc một thư mục không đồng bộ.

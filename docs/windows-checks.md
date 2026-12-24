@@ -1,12 +1,25 @@
 # Windows: what is proven and what is open
 
-For maintainers. The Windows version (Windows 10 and 11, x64) is a **beta** until the manual checks below are done. There is no Windows computer behind this project so far: the proof comes from GitHub's `windows-2025` runner, which is Windows **Server** without the protections of a normal PC.
+For maintainers. The Windows version (Windows 10 and 11, x64) is a **beta** until the manual checks below are done. There is no Windows computer behind this project so far.
+
+## State
+
+This section is the only place that says what has run on Windows. Every other page links here, so only this changes.
+
+| What | State on 2026-12-24 |
+| --- | --- |
+| The program from source: unit tests, smoke tests, the menu in a console | Ran green on GitHub's `windows-2025` runner at commit `de92d8b`. **Not run on Windows since then.** |
+| The zip, its launchers, installing and uninstalling, checks W1-W20 | Written, checks prepared, **not run on Windows yet**. On a Mac the zip was put together, and W1, W2, W4 and W5 were checked. |
+| Staying awake during a check, the notification at its end | Written, **not run on Windows yet** |
+| Real Windows 10 and 11 PCs (M-1 to M-13) | **Nothing done** |
+
+The runner is Windows **Server** without the protections of a normal PC, so a green run there does not end the beta.
 
 ## Automated
 
 | Where | What |
 | --- | --- |
-| `ci.yml`, *test (windows-2025)* | Unit tests and smoke tests on Windows |
+| `ci.yml`, *test (windows-2025)* | Unit tests and smoke tests |
 | `ci.yml`, *console (windows-2025)* | The menu driven through a real pseudo console (ConPTY) |
 | `archive.yml`, *build and verify zip (windows-2025)* | Builds the zip and runs W1-W20 |
 
@@ -15,29 +28,29 @@ For maintainers. The Windows version (Windows 10 and 11, x64) is a **beta** unti
 | ID | Check |
 | --- | --- |
 | W1 | The SHA-256 file matches the zip |
-| W2 | Required files are there; no config, list, database, TypeScript or tests |
+| W2 | Required files are there and nothing beside them; no config, list, database, key, script, TypeScript or tests |
 | W3 | `node.exe` has the published hash and a valid signature; the publisher is printed |
 | W4 | No other machine code |
-| W5 | Longest path at most 135 characters, possible names, Windows line endings |
+| W5 | Longest path at most 135 characters, possible names, Windows line endings; no launcher uses `call` with a path or `%~dp0` outside its subroutine |
 | W6 | Extracted into a path with blanks and Vietnamese letters, every file marked as from the internet |
-| W7 | No Node.js on `PATH`, hostile `NODE_*` variables; the message when started inside the zip |
+| W7 | No Node.js on `PATH`, hostile `NODE_*` variables; the message when started inside the zip; a folder named `50% ^ & ! (Giảm) 100%`, by path and typed in Command Prompt, also installing and uninstalling; nothing starts without a place for the data |
 | W8 | First start creates the settings and proposes Vietnamese; a saved English stays |
 | W9 | The program folder is read-only |
 | W10 | `--version` |
 | W11 | `doctor --deep`: no `FAIL`, no `chmod` advice |
-| W12 | Offline report; again while another program has the file open |
+| W12 | Offline report; again while another program has the file open; refused in the folder of the program |
 | W13 | `accounts` |
 | W14 | A login without keys fails and leaves nothing |
-| W15 | Installing twice; the shortcut, also on a moved Desktop |
+| W15 | Installing twice; the shortcut, also on a moved Desktop; the script that replaces it |
 | W16 | Upgrade while the old version is open |
-| W17 | Uninstalling keeps the data; deletes it after a clear yes |
-| W18 | Refuses while a command runs, after an interrupted installation, and in Documents or OneDrive |
+| W17 | Uninstalling keeps the data; deletes it after a clear yes; files of the user in the program and data folders stay and are named; no junction is followed |
+| W18 | Refuses while a command or an installation runs, but not after one that was killed; refuses Documents and OneDrive |
 | W19 | Data of 0.1.0 and 0.2.0 is upgraded |
 | W20 | The menu in a console: drop a file, check, Ctrl+C, no "Terminate batch job" question. The apps are played by a stand-in |
 
 ## Open: only a real PC can show it
 
-None of these has been done. Use Windows 10 22H2, Windows 11, and Windows 11 with Smart App Control on. Use test numbers and synthetic QR codes; no real account is needed. The zip of a pull request is kept for a week as the artifact `windows-x64-preview` of its *Archive* run (GitHub wraps it in a second zip).
+None of these has been done. Use Windows 10 22H2, Windows 11, and Windows 11 with Smart App Control on. Use test numbers and synthetic QR codes; no real account is needed. The zip of a pull request is kept for a week as the artifact `windows-x64-preview` of its *Archive* run (GitHub wraps it in a second zip). **Never run the preview of a pull request from a fork** unless you have read all of it: a fork can change the build itself, so its zip can hold anything.
 
 - [ ] **M-1** Which warning appears after a normal browser download and "Extract all", without and with *Unblock*.
 - [ ] **M-2** Smart App Control on: blocked before *Unblock*, works after it; also `Tao bieu tuong Desktop.cmd` and the icon.
@@ -60,4 +73,7 @@ Look at these on the same occasion: the picture of the icon, a double-click on i
 - **No signature.** Scripts cannot carry one, and the official `node.exe` has its own, which any change would break. So there is no `.exe` of ours and no installer program.
 - **PowerShell** is only started with a fixed inline text, never with a script file, and no policy is changed. Where it is forbidden, the icon becomes a small `.cmd`, and there is no notification and no request to stay awake.
 - **The mark of the internet is never removed** by the program. The guide asks the user to unblock the zip.
+- **A launcher finds itself in a subroutine** (`call :here`), before it changes the folder. `%~dp0` elsewhere follows the current folder when the name was typed in quotes, and `call` with a path reads `%` and `^` twice. So each launcher sets its variables itself, and nothing goes on without a place for the data.
+- **Only what is provably ours is deleted**, by name and place. An installation folder that is a link, or that holds the extracted zip, is refused.
+- **"Is it running?"** is asked by opening `node.exe` for writing, which Windows refuses while it runs. W16 and W17 prove it.
 - **An installation puts each version into its own folder** and switches with one small file, because Windows cannot replace a program that is running.

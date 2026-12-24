@@ -14,13 +14,16 @@ Apple Silicon Macs (macOS 13.5 or newer) can run a prebuilt archive, `phone-app-
 
 ## Download for Windows (beta, no Node.js needed)
 
-Windows 10 and 11 on x64 can run `phone-app-checker-<version>-windows-x64.zip`. **Beta:** tested on GitHub's Windows Server runner, not on a real PC yet ([open checks](windows-checks.md)). Unblock the zip (*Properties*, *Unblock*) **before** you extract it, then double-click `Phone App Checker.cmd`. It is not signed. Guide in Vietnamese: [install-windows.vi.md](install-windows.vi.md).
+Windows 10 and 11 on x64 can run `phone-app-checker-<version>-windows-x64.zip`. **Beta:** not tried on a real PC yet ([what has been checked](windows-checks.md#state)). Unblock the zip (*Properties*, *Unblock*) **before** you extract it, then double-click `Phone App Checker.cmd`. It is not signed. Guide in Vietnamese: [install-windows.vi.md](install-windows.vi.md).
 
 What differs from macOS:
 
 - **Commands** go through the launcher: `"Phone App Checker.cmd" doctor`. It clears the `NODE_*` variables that change how Node.js works, sets `PHONE_APP_CHECKER_HOME` to `%LOCALAPPDATA%\phone-app-checker` and `PHONE_APP_CHECKER_DEFAULT_LANG` to `vi` unless they are set, and waits for a key after an error.
-- **Installing is optional.** `Tao bieu tuong Desktop.cmd` copies the program to `%LOCALAPPDATA%\Programs\phone-app-checker\<version>`, switches `current.txt` there to it and puts an icon on the Desktop. No administrator rights, no registry, no change of `PATH`. A version that is still running is kept until the next installation. `Go cai dat.cmd` removes all of it and deletes the data only after you type `XOA`.
-- **Privacy** comes from the folder. Windows has no modes 600 and 700, wherever these pages name them. Other normal users cannot enter your profile, an administrator of the computer can. The data is not encrypted: use BitLocker or device encryption. A result has the access rights of the folder you save it in. `doctor` warns when a data folder outside your profile is open to others.
+- **Installing is optional.** `Tao bieu tuong Desktop.cmd` copies the program to `%LOCALAPPDATA%\Programs\phone-app-checker\<version>`, switches `current.txt` there to it and puts an icon on the Desktop. Only files of the program are copied and deleted; anything else in these folders stays, and you are told where. No administrator rights, no registry, no change of `PATH`. A version that is still running is kept until the next installation. `Go cai dat.cmd` removes all of it and deletes the data only after you type `XOA`; files there that the program did not make are kept and named.
+- **Results never go into the folder of the program**, also not `report.csv` when a Command Prompt is in that folder: an update or uninstalling would delete them. Work in the folder of your lists, or name the place with `--out`.
+- **An installation that was killed** (window closed, power cut) needs no repair: the next command notices it. The version in use was not touched.
+- **`adb`** is only taken from folders that `PATH` names in full, or from a whole path in `adbPath`.
+- **Privacy** comes from the folder. Windows has no modes 600 and 700, wherever these pages name them. Other normal users cannot enter your profile, an administrator of the computer can. The data is not encrypted: use BitLocker or device encryption. A result has the access rights of the folder you save it in. `doctor` warns when a data folder outside your profile is open to others, or when it cannot tell.
 - **Awake and notified** use the PowerShell that comes with Windows. A company can forbid that, and it has not been tried on a real PC, so do not rely on either.
 - **Closing the window** gives the program about 3 seconds. The answers it has are saved, the result file may be missing: start again and press `C`.
 - **An open result in Excel** cannot be replaced; the new one goes beside it (`…-2.xlsx`).

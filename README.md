@@ -111,7 +111,7 @@ Then double-click **Phone App Checker.command** in the *Applications* folder of 
 
 ### Option B: Windows zip (beta, x64, no Node.js needed)
 
-Comes with the next release, for Windows 10 and 11. **Beta:** it is tested on GitHub's Windows Server only, and nobody has tried it on a real Windows 10 or 11 PC yet ([what is open](docs/windows-checks.md)).
+Comes with the next release, for Windows 10 and 11. **Beta:** nobody has tried it on a real Windows 10 or 11 PC yet. [What has been checked, and what has not](docs/windows-checks.md#state).
 
 1. Download `phone-app-checker-<version>-windows-x64.zip` from the [releases](https://github.com/QuocHuannn/phone-app-checker/releases).
 2. **Before you extract it:** right-click the zip, *Properties*, tick **Unblock**, *OK*. Otherwise Windows may warn about the program or refuse to open it: it is not signed.
@@ -283,7 +283,7 @@ What has and has not been checked. Nothing here is a guarantee about live platfo
 | Each adapter's error classification (yes / not_found / rate limit / ban) | Tested against **test doubles** of the third-party clients, and for Threema and Matrix against stubbed HTTP responses |
 | Performance numbers in [docs/performance.md](docs/performance.md) | Measured with the offline bench harness (`npm run bench`) and fake adapters on one Mac; real platform latency is unknown |
 | macOS arm64 archive: install, `doctor --deep`, offline `report`, reinstall, the upgrade from a 0.1.0 and a 0.2.0 home, uninstall, minimum-OS load commands, no secrets or data shipped | `npm run release:verify` (checks V1-V21) on a development Mac. Not run on macOS 13.5 itself, on Intel Macs, or under Gatekeeper |
-| Windows x64 zip (beta): contents, install, upgrade, uninstall, the menu in a console | `npm run release:verify:windows` (checks W1-W20) on GitHub's `windows-2025` runner. **Not run on a real Windows 10 or 11 PC**, under Smart App Control or with antivirus software: [open checks](docs/windows-checks.md) |
+| Windows x64 zip (beta): contents, install, upgrade, uninstall, the menu in a console | `npm run release:verify:windows` (checks W1-W20); [where they have run so far](docs/windows-checks.md#state). **Not run on a real Windows 10 or 11 PC**, under Smart App Control or with antivirus software |
 | **WhatsApp** against the live service | One real account linked with a pairing code; a handful of lookups returned the expected answers. That was with 0.1.0: the code that reads WhatsApp's answers has been rewritten since and has **not** been run against the live service. QR linking on a real phone is unconfirmed (WhatsApp changed its flow in 2026-07; see the [guide](docs/whatsapp-setup.md)). No 20-number known-answer trial yet |
 | **Zalo** against the live service | QR login completed once on the maintainer's machine; lookups not verified. The throttle answers the tool recognises come from other users' reports and were not seen live; the cap of 30 a day is an estimate |
 | **Telegram, Viber, LINE** against the live platforms | **Not verified.** For LINE this includes the switch to its ordinary HTTPS address |
@@ -309,7 +309,7 @@ Please run your own known-answer trial and open an issue with what you learn (wi
 
 **Can I delete what it stores about one person?** Yes: `6` in the menu, or `erase`. It cannot reach backups, copies you sent somewhere, or what the apps received when the number was looked up.
 
-**Does it run on Windows or Linux?** Windows 10 and 11 (x64) are a **beta**: there is a zip, tested on GitHub's Windows Server but not yet on a real PC. On Linux it runs from source with Node >= 22.18; CI runs the tests on Ubuntu. Viber needs `adb` and an Android device or emulator.
+**Does it run on Windows or Linux?** Windows 10 and 11 (x64) are a **beta**: there is a zip, [not yet tried on a real PC](docs/windows-checks.md#state). On Linux it runs from source with Node >= 22.18; CI runs the tests on Ubuntu. Viber needs `adb` and an Android device or emulator.
 
 **Will my 0.1.0 or 0.2.0 config and results still work?** Yes: they are upgraded automatically on first use, with mode-600 backups of the config and the results database. WhatsApp `not_found` answers from earlier versions are asked again. The upgrade is one way; see [Configuration](#configuration).
 

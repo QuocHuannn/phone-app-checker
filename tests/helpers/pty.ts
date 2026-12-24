@@ -125,8 +125,8 @@ export function openTerminal(command: PtyCommand, driver: PtyDriver = pythonPty)
   let raw = '';
   let ended = false;
   let wake = Promise.withResolvers<void>();
-  /** Something was drawn since the last key: a step must not take the screen from before it for its own. */
-  let fresh = false;
+  /** Length of `raw` at the last key: a step must not take what stood on the screen before it for its own. */
+  let sinceKey = 0;
   const arrived = (): void => {
     const { resolve } = wake;
     wake = Promise.withResolvers<void>();
@@ -135,7 +135,6 @@ export function openTerminal(command: PtyCommand, driver: PtyDriver = pythonPty)
   pty.onData((text) => {
     raw += text;
     grid.feed(text);
-    fresh = true;
     arrived();
   });
   void pty.exited.then(() => {
@@ -143,11 +142,14 @@ export function openTerminal(command: PtyCommand, driver: PtyDriver = pythonPty)
     arrived();
   }, arrived);
 
+  /** What was printed from there on, without the codes that move the cursor and set colours. */
+  const printed = (from: number): string => fold(raw.slice(from).replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, ''));
+
   const waitFor = async (text: string): Promise<void> => {
     const wanted = fold(text);
     const deadline = Date.now() + PATIENCE_MS;
     for (;;) {
-      if (fresh && fold(grid.snapshot()).includes(wanted)) {
+      if (printed(sinceKey).includes(wanted) && fold(grid.snapshot()).includes(wanted)) {
         // The rest of this frame, seen after the next key, would pass for the answer to it.
         const length = raw.length;
         await new Promise((resolve) => setTimeout(resolve, QUIET_MS));
@@ -165,13 +167,13 @@ export function openTerminal(command: PtyCommand, driver: PtyDriver = pythonPty)
 
   return {
     screen: () => grid.text(),
-    said: () => fold(raw.replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '')),
+    said: () => printed(0),
     play: async (steps) => {
       for (const { see, press, type, after } of steps) {
         await waitFor(see);
         if (after !== undefined) await new Promise((resolve) => setTimeout(resolve, after));
         if (press === undefined && type === undefined) continue;
-        fresh = false;
+        sinceKey = raw.length;
         pty.write(`${type ?? ''}${press === undefined ? '' : KEYS[press]}`);
       }
     },

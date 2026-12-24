@@ -19,9 +19,6 @@ export interface ChosenInput extends InputChoice {
   parsed: ParsedInput;
 }
 
-/** The options that make a command read the list as the user chose it. */
-export const inputArgs = ({ column }: InputChoice): string[] => (column === undefined ? [] : [`--column=${column}`]);
-
 /**
  * Turn what a terminal gives for a dragged-in or pasted file into an absolute path: bracketed-paste
  * markers and surrounding whitespace dropped, one pair of quotes removed, shell backslash escapes
@@ -182,7 +179,7 @@ function columnsLine(menu: MenuContext, titles: readonly string[]): string {
 
 /**
  * Show what the chosen file will give the run - rows, usable numbers, unusable examples and the
- * countries found - from the same `readPhoneCsv` the check command uses (local, no network).
+ * countries found - from the same reader the check command uses (local, no network).
  */
 function showPreview(menu: MenuContext, path: string, parsed: ParsedInput, usable: number): void {
   const { say, ui } = menu;

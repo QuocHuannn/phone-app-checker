@@ -4,12 +4,16 @@ import { parse } from 'csv-parse/sync';
 import { stringify } from 'csv-stringify/sync';
 import { APP_SCOPE } from './adapters/index.ts';
 import { decodeCsvBytes, readPhoneCsv, type ParseOptions } from './csv.ts';
+import { readPhoneFile, type ReadOptions } from './input.ts';
 import type { Translator } from './i18n/index.ts';
 import { currentAnswer } from './lookup-run.ts';
+import type { LeftReason } from './outcome.ts';
 import { normalizePhone } from './phone.ts';
 import type { AppRunSummary } from './scheduler.ts';
 import { APPS, type App, type PhoneNumber } from './types.ts';
 import { UserError } from './user-error.ts';
+import { fileContent } from './xlsx-read.ts';
+import { columnWidths, writeWorkbook } from './xlsx-write.ts';
 
 type Answer = 'yes' | 'not_found';
 
@@ -66,6 +70,13 @@ export function readTrialFile(path: string, options: ParseOptions): TrialTable {
   const rows = parse(text, { delimiter, relax_column_count: true, relax_quotes: true, skip_empty_lines: false }) as string[][];
   const headerIndex = rows.findIndex((cells) => cells.some((cell) => cell.trim() !== ''));
   return { rows, headerIndex, phoneColumn: columnNumber - 1 };
+}
+
+/** The same for a CSV or a workbook. */
+export async function readTrialTable(path: string, options: ReadOptions): Promise<TrialTable> {
+  if (fileContent(path) === 'other') return readTrialFile(path, options);
+  const { table } = await readPhoneFile(path, { ...options, table: true });
+  return table ?? { rows: [], headerIndex: -1, phoneColumn: 0 };
 }
 
 /**
@@ -196,7 +207,29 @@ export const TEMPLATE_WRITERS: Readonly<Record<string, TemplateWriter>> = {
       closeSync(fd);
     }
   },
+  '.xlsx': (path, rows) => {
+    const fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
+    try {
+      const titles = rows[0] ?? [];
+      // It is not a result, so no column of it is marked as the customer's: the person may add some, and they are read back too.
+      const cells = rows.map((row, n) => row.map((value) => ({ value, ...(n === 0 ? { style: { font: 'bold', fill: 'header' } as const } : {}) })));
+      writeWorkbook(fd, [{ name: 'Trial', rows: () => cells, widths: columnWidths(titles.length, [titles.map((title) => `${title}      `)]) }], 0);
+    } finally {
+      closeSync(fd);
+    }
+  },
 };
+
+/** What a finished trial says. */
+export interface TrialRun {
+  scores: TrialScore[];
+  /** Per app that left people without an answer: why. */
+  left: { app: App; reasons: LeftReason[] }[];
+  /** Ctrl+C. */
+  stopped: boolean;
+  /** When more can be asked, for a trial that had to stop. */
+  resumeAt: number | undefined;
+}
 
 /** Write an empty trial file: the title of the phone column in the person's language, then one column per app. */
 export function writeTrialTemplate(path: string, apps: readonly App[], tr: Translator, writers = TEMPLATE_WRITERS): void {

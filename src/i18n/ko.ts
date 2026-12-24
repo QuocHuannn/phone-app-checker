@@ -385,8 +385,6 @@ export const ko = {
   notifyIncomplete: ({ done, total }) => `확인이 일찍 끝남: ${total}건 중 ${done}건 확인. 빠진 내용은 보고서에 있습니다.`,
   progressPercent: ({ percent, done, total }) =>
     `진행 ${percent}% ${done}/${total}`,
-  progressEta: ({ time }) => `예상 완료 ${time}`,
-  progressPacing: ({ time }) => `간격 조절 ${time}`,
   progressRestingUntil: ({ clock }) => `${clock}까지 휴식 중`,
   summaryDone: ({ time, numbers, unfinished }) =>
     `${time} 만에 완료 · 번호 ${numbers}개 · 미완료 ${unfinished}개`,
@@ -547,6 +545,20 @@ export const ko = {
 
   // #region plan
 
+  planNothingAsked: '아직 조회하지 않았습니다. 실행하면 다음과 같이 진행됩니다:',
+  planRows: ({ rows, check, duplicate, invalid, noConsent }) =>
+    `${rows}행: 조회할 번호 ${check}개, 중복 ${duplicate}개, 잘못된 번호 ${invalid}개, 동의 없음 ${noConsent}개`,
+  planColAsk: '조회',
+  planColReused: '저장됨',
+  planColSkipped: '조회 안 함',
+  planColRoom: '오늘 남음',
+  planColFinish: '가장 빠른 완료',
+  planColDays: '일수',
+  planNoAccount: '계정 없음',
+  planNothingToAsk: '조회할 것 없음',
+  planNote:
+    '"저장됨": 아직 최신이어서 다시 쓰는 결과. "조회 안 함": 이 앱에서 확인하지 않는 번호. "가장 빠른 완료": 휴식과 하루 한도를 기다리며 문제없이 진행될 때. "일수": 하루 한도에서 멈추고 매일 이어서 할 때.',
+
   // #endregion plan
 
   // #region excel
@@ -599,6 +611,7 @@ export const ko = {
   xlsxNoteUnknown: '"불명확"은 아직 답변이 없다는 뜻입니다. 같은 목록을 다시 확인하면 다시 물어봅니다.',
   xlsxNoteOld: '오래된 답변은 이전 확인에서 나온 것이며 그 뒤 바뀌었을 수 있습니다.',
 
+  resultSuffix: '결과',
   // #endregion excel
 
   // #region consent

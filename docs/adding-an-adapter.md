@@ -27,7 +27,7 @@ The two newest adapters are the best templates: [`src/adapters/threema.ts`](../s
 | `src/config.ts` | `DEFAULT_APPS` entry: `enabled: false`, pacing, `maxParallelAccounts: 1` |
 | `src/scheduler.ts` | `CALL_LIMITS` entry: the longest `open` and `check` may take. Several times what a slow but working platform needs; the batch is already charged when it expires. Give your own requests a shorter time limit |
 | `src/doctor.ts` | `ADAPTER_PACKAGE` entry (`undefined` for a first-party adapter with no package) |
-| `src/menu.ts` | `QR_MAX_MODULES` entry (`0` when the login shows no QR code) |
+| `src/menu/login.ts` | `QR_MAX_MODULES` entry (`0` when the login shows no QR code) |
 | `src/i18n/{en,vi,id,ms,ko,zh}.ts` | every new message key in all six catalogs (`satisfies Catalog`) |
 | `tests/scheduler-soak.test.ts` | the `PACING` entry (or fall back to `DEFAULT_APPS`) |
 
@@ -35,7 +35,7 @@ The two newest adapters are the best templates: [`src/adapters/threema.ts`](../s
 
 | File | What to add |
 | --- | --- |
-| `src/menu.ts` | `LOGIN_HINTS` entry (a `Partial`) and its message key |
+| `src/menu/login.ts` | `LOGIN_HINTS` entry (a `Partial`) and its message key |
 | `checker.config.example.json` | the app block, `enabled: false` |
 | `.github/ISSUE_TEMPLATE/bug_report.yml` | the app in the dropdown |
 | `src/csv.ts` | optional: the app's name in `WEAK_HINT`, so a column titled with it can be detected. It must stay a weak hint, ranked after every phone title, because such a column often says yes or no |

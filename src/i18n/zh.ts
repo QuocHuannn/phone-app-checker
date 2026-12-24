@@ -377,8 +377,6 @@ export const zh = {
   notifyIncomplete: ({ done, total }) => `检查提前结束: 已检查 ${done}/${total} 项。报告中列出了未完成的内容。`,
   progressPercent: ({ percent, done, total }) =>
     `进度 ${percent}% ${done}/${total}`,
-  progressEta: ({ time }) => `预计完成 ${time}`,
-  progressPacing: ({ time }) => `节奏 ${time}`,
   progressRestingUntil: ({ clock }) => `休息至 ${clock}`,
   summaryDone: ({ time, numbers, unfinished }) =>
     `用时 ${time} · ${numbers} 个号码 · ${unfinished} 个未完成`,
@@ -537,6 +535,20 @@ export const zh = {
 
   // #region plan
 
+  planNothingAsked: '尚未查询任何号码。如果运行，将会这样进行:',
+  planRows: ({ rows, check, duplicate, invalid, noConsent }) =>
+    `${rows} 行: 待查号码 ${check} 个，重复 ${duplicate}，无效 ${invalid}，未同意 ${noConsent}`,
+  planColAsk: '待查',
+  planColReused: '已有',
+  planColSkipped: '不查',
+  planColRoom: '今日剩余',
+  planColFinish: '最早完成',
+  planColDays: '天数',
+  planNoAccount: '没有账号',
+  planNothingToAsk: '无需查询',
+  planNote:
+    '"已有": 仍然较新、会再次使用的结果。"不查": 此应用不检查的号码。"最早完成": 程序等待休息时间和每日上限，且一切顺利时。"天数": 每天到上限就停止、第二天继续时。',
+
   // #endregion plan
 
   // #region excel
@@ -588,6 +600,7 @@ export const zh = {
   xlsxNoteUnknown: '“不明确”表示还没有答案: 再次检查同一列表即可重新查询。',
   xlsxNoteOld: '旧答案来自以前的检查，此后可能已有变化。',
 
+  resultSuffix: '结果',
   // #endregion excel
 
   // #region consent

@@ -1,6 +1,8 @@
 import type { Config } from '../config.ts';
 import { translate, type Lang, type MessageArgs, type MessageKey } from '../i18n/index.ts';
 import type { RunOutcome } from '../outcome.ts';
+import type { SingleAnswer } from '../single-check.ts';
+import type { TrialRun } from '../trial.ts';
 import type { PromptIo } from '../prompt.ts';
 import { openRecentFiles, type RecentFiles } from '../recent.ts';
 import { redactPhones, terminalSafe } from '../types.ts';
@@ -20,22 +22,22 @@ export interface CommandResult {
   report?: { path: string; inconclusive: number; notes?: string[] };
   /** Set when a check or a rebuild finished: the same facts as numbers and codes, for a screen that words them itself. */
   outcome?: RunOutcome;
+  /** Set when a trial finished, and when a single number was checked. */
+  trial?: TrialRun;
+  answers?: SingleAnswer[];
 }
 
 /** Everything the menu needs from the CLI; tests pass fakes, `cli.ts` passes the real thing. */
 export interface MenuHost extends DataSource {
   io: PromptIo;
   version: string;
-  cwd: string;
   /** The user's home directory (for `~`). */
   homeDir: string;
   env: NodeJS.ProcessEnv;
-  /** Path of the config file, shown after the Telegram api_id / api_hash are saved there. */
-  configFile: () => string;
   /** Save the Telegram api_id / api_hash in the config file (atomic, mode 600, other settings kept); throws on failure. */
   saveTelegramCredentials: (apiId: number, apiHash: string) => void;
-  /** Run `phone-app-checker <args...>` exactly as typed on the command line; never throws. */
-  run: (args: string[], lang: Lang) => Promise<CommandResult>;
+  /** Run `phone-app-checker <args...>` in the language `lang`, with `piped` as its only line of standard input; never throws. */
+  run: (args: string[], lang: Lang, piped?: string) => Promise<CommandResult>;
   /** Language given with `--lang` (beats the environment and the saved choice). */
   langFlag?: string;
   /** Theme given with `--theme` (beats the config's `theme` for this session and the commands the menu runs). */
@@ -48,7 +50,9 @@ export interface MenuHost extends DataSource {
   saveTheme?: (theme: ThemeMode) => void;
   /** Open an address in the default browser (macOS `open`); resolves false when it could not. Absent: the menu never offers it. */
   openUrl?: (url: string) => Promise<boolean>;
-  /** Reveal a file in Finder (macOS `open -R`); resolves false when it could not. Absent: the menu prints the path instead. */
+  /** Open a table in the program the user has for it; resolves false when it could not. Absent on a platform without a way: offer nothing. */
+  openFile?: (path: string) => Promise<boolean>;
+  /** Show a file in its folder; resolves false when it could not. Absent like `openFile`: the menu prints the path instead. */
   revealPath?: (path: string) => Promise<boolean>;
   /** Answers that stand in for those of `hostData` (tests); the menu works out the others itself. */
   data?: Partial<HostData>;
@@ -62,7 +66,7 @@ export interface MenuContext {
   say: (text?: string) => void;
   /** Language the menu is shown in; the user can change it with `L`. */
   lang: Lang;
-  /** The last CSV used in this session (the default for "rebuild the report"). */
+  /** The last phone list used in this session (the default for "rebuild the report"). */
   lastCsv?: string;
   /** Colours, icons and window size of the menu's output; plain (no ANSI) unless the output is a real terminal. */
   ui: Ui;
@@ -97,9 +101,9 @@ export function recentsFor(menu: MenuContext, cfg: Config): RecentFiles | null {
 }
 
 /** Run a command for a menu action; when the theme was forced (--theme or a Settings toggle) the command sees it too. */
-export function runCommand(menu: MenuContext, args: string[]): Promise<CommandResult> {
+export function runCommand(menu: MenuContext, args: string[], piped?: string): Promise<CommandResult> {
   // `--theme` is a program option: it goes before the subcommand — after the `--` terminator it would be an extra positional.
-  return menu.host.run(menu.themeOverride ? ['--theme', menu.themeMode, ...args] : args, menu.lang);
+  return menu.host.run(menu.themeOverride ? ['--theme', menu.themeMode, ...args] : args, menu.lang, ...(piped === undefined ? [] : [piped]));
 }
 
 /** Say what went wrong, if anything. Code 130 is Ctrl+C: the user asked for it, so it is not a failure. */

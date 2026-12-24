@@ -4,7 +4,9 @@ import type { RunLock } from '../lock.ts';
 import type { CheckOutcome } from '../notify.ts';
 import type { PromptIo } from '../prompt.ts';
 import type { AppRunSummary, SchedulerOptions } from '../scheduler.ts';
+import type { SingleAnswer } from '../single-check.ts';
 import type { Store } from '../store.ts';
+import type { TrialRun } from '../trial.ts';
 import type { Adapter, App } from '../types.ts';
 import type { DrawStream, Ui } from '../ui.ts';
 import type { RunServices } from '../cli.ts';
@@ -24,6 +26,10 @@ export interface CommandContext extends Pick<SchedulerOptions, 'sleep' | 'random
   now: () => number;
   loadAdapter: (app: App) => Promise<Adapter>;
   services: RunServices | undefined;
+  /** Run from the menu, which shows the result itself: hand it to the hook below instead of printing it. */
+  embedded: boolean;
+  onTrial: ((trial: TrialRun) => void) | undefined;
+  onAnswers: ((answers: SingleAnswer[]) => void) | undefined;
   /** Where questions are asked. */
   terminal: PromptIo;
   ui: (config: Config) => Ui;

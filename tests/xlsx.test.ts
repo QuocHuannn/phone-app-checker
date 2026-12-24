@@ -9,7 +9,7 @@ import { numbersToCheck } from '../src/csv.ts';
 import { readPhoneFile, SheetError, type ReadOptions } from '../src/input.ts';
 import type { Cell } from '../src/table.ts';
 import { UserError } from '../src/user-error.ts';
-import { isUntouchedWorkbook } from '../src/xlsx-read.ts';
+import { workbookOrigin } from '../src/xlsx-read.ts';
 import { columnLetters, MAX_CELL_TEXT, toSerial } from '../src/xlsx-write.ts';
 import { storedZip } from '../src/zip.ts';
 import { Prng } from './helpers/prng.ts';
@@ -311,12 +311,12 @@ describe('files that are not a readable workbook', () => {
 describe('a result of ours', () => {
   it('is untouched until another program saves it', () => {
     writeTestWorkbook(path, [{ name: 'S', rows: [['phone']] }], 1);
-    expect(isUntouchedWorkbook(path)).toBe(true);
+    expect(workbookOrigin(path)).toBe('ours');
     writeRawWorkbook(path, { sheets: [{ name: 'S', data: '' }] });
-    expect(isUntouchedWorkbook(path)).toBe(false);
+    expect(workbookOrigin(path)).toBe('foreign');
     writeFileSync(path, 'phone\n');
-    expect(isUntouchedWorkbook(path)).toBe(false);
-    expect(isUntouchedWorkbook(join(dir, 'missing.xlsx'))).toBe(false);
+    expect(workbookOrigin(path)).toBe('foreign');
+    expect(workbookOrigin(join(dir, 'missing.xlsx'))).toBe('foreign');
   });
 
   it('as input gives back the columns of the customer only, wherever they are now', async () => {

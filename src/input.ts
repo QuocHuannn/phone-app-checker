@@ -1,3 +1,4 @@
+import { CONSENT, readConsent } from './consent.ts';
 import {
   looksLikePhone,
   phoneOf,
@@ -11,7 +12,8 @@ import {
 } from './csv.ts';
 import { resultColumnTitles } from './result-workbook.ts';
 import { safeStat } from './safe-stat.ts';
-import { cellText, isBlankCell, type Cell, type ColumnFormats } from './table.ts';
+import { cellText, isBlankCell, type Cell, type ColumnFormats, type SourceTable } from './table.ts';
+import { maskPhone } from './types.ts';
 import { UserError } from './user-error.ts';
 import { fileContent, Workbook, type FormatUse, type SheetInfo, type SheetRows } from './xlsx-read.ts';
 
@@ -146,32 +148,38 @@ interface SheetResult {
   error?: unknown;
 }
 
+/** What every sheet of a workbook would give as the list. Of a result of ours only the first counts: the others repeat rows of it. */
+function tryCandidates(rows: readonly SheetRows[], options: ReadOptions): SheetResult[] {
+  return rows.map((sheet): SheetResult => {
+    try {
+      const input = parseSheet(sheet, options);
+      const numbers = input.entries.filter(({ phone }) => phone !== null).length;
+      return { choice: { ...sheet.sheet, numbers }, usable: numbers > 0, input };
+    } catch (error) {
+      // Two phone columns to choose from are phone numbers too; how many depends on the choice.
+      return { choice: sheet.sheet, usable: error instanceof PhoneColumnError && error.choices.length > 0, error };
+    }
+  });
+}
+
+const readRows = async (workbook: Workbook, sheets: readonly SheetInfo[]): Promise<SheetRows[]> =>
+  (await workbook.readSheets(sheets)).map((sheet) => ({ ...sheet, rows: sourceRows(sheet.rows, workbook.sourceColumns) }));
+
 const sheetKey = (name: string): string => name.normalize('NFC').trim().toLowerCase();
 
 async function readWorkbook(path: string, options: ReadOptions): Promise<ParsedInput> {
   return Workbook.read(path, async (workbook) => {
-    const read = async (sheets: readonly SheetInfo[]): Promise<SheetRows[]> =>
-      (await workbook.readSheets(sheets)).map((sheet) => ({ ...sheet, rows: sourceRows(sheet.rows, workbook.sourceColumns) }));
     const wanted = options.sheet?.trim();
     if (wanted !== undefined && wanted !== '') {
       const sheet = workbook.sheets.find(({ name }) => sheetKey(name) === sheetKey(wanted)) ?? workbook.sheets.find(({ index }) => String(index) === wanted);
       if (sheet === undefined) throw new SheetError('excelSheetMissing', wanted, workbook.sheets);
-      return parseSheet((await read([sheet]))[0] as SheetRows, options);
+      return parseSheet((await readRows(workbook, [sheet]))[0] as SheetRows, options);
     }
     // In a result of ours every other sheet repeats rows of the first one.
     const [first] = workbook.sheets;
-    if (first !== undefined && (workbook.sheets.length === 1 || workbook.sourceColumns !== undefined)) return parseSheet((await read([first]))[0] as SheetRows, options);
+    if (first !== undefined && (workbook.sheets.length === 1 || workbook.sourceColumns !== undefined)) return parseSheet((await readRows(workbook, [first]))[0] as SheetRows, options);
 
-    const results = (await read(workbook.sheets)).map((rows): SheetResult => {
-      try {
-        const input = parseSheet(rows, options);
-        const numbers = input.entries.filter(({ phone }) => phone !== null).length;
-        return { choice: { ...rows.sheet, numbers }, usable: numbers > 0, input };
-      } catch (error) {
-        // Two phone columns to choose from are phone numbers too; how many depends on the choice.
-        return { choice: rows.sheet, usable: error instanceof PhoneColumnError && error.choices.length > 0, error };
-      }
-    });
+    const results = tryCandidates(await readRows(workbook, workbook.sheets), options);
     const usable = results.filter((result) => result.usable);
     const visible = usable.filter(({ choice }) => !choice.hidden);
     if (visible.length > 1) throw new SheetError('excelSeveralSheets', '', visible.map(({ choice }) => choice));
@@ -212,4 +220,78 @@ export async function readPhoneFile(path: string, options: ReadOptions): Promise
       return last.input;
     }
   }
+}
+
+/** The sheets of a workbook, for a picker; none for a CSV. `numbers` is absent where there is no single phone column to count in. */
+export async function listSheets(path: string, defaultRegion: string): Promise<SheetChoice[]> {
+  if (fileContent(path) !== 'workbook') return [];
+  return Workbook.read(path, async (workbook) => {
+    const sheets = workbook.sourceColumns === undefined ? workbook.sheets : workbook.sheets.slice(0, 1);
+    return tryCandidates(await readRows(workbook, sheets), { defaultRegion }).map(({ choice }) => choice);
+  });
+}
+
+/** Rows looked at for a column picker. */
+const COLUMN_ROWS = 500;
+const COLUMN_SAMPLES = 3;
+
+/** One column to choose from; every text is safe to show, with the digits of numbers hidden. */
+export interface ColumnChoice {
+  /** 1-based: what `column` and `consentColumn` take. */
+  index: number;
+  /** '' for a column without a title. */
+  title: string;
+  /** The first different cells of it. */
+  samples: string[];
+  /** Of the rows looked at: cells with something in them, with a valid phone number, and with a clear yes. */
+  filled: number;
+  phones: number;
+  agreed: number;
+}
+
+export interface ColumnChoices {
+  /** The sheet they are in; absent for a CSV. */
+  sheet?: { index: number; name: string };
+  /** How many rows the counts cover: the first ones of a long list. */
+  rows: number;
+  columns: ColumnChoice[];
+}
+
+/** A cell for a picker: a phone number masked, other text with many digits not at all. */
+function sampleOf(cell: Cell | undefined, defaultRegion: string): string {
+  const phone = phoneOf(cell, defaultRegion);
+  if (phone !== null) return maskPhone(phone.e164);
+  return cell instanceof Date ? cell.toISOString().slice(0, 10) : safeLabel(cellText(cell).trim());
+}
+
+/** The columns of a list. Without `sheet`, those of the only sheet with numbers; `SheetError` when there are several. */
+export async function readColumns(path: string, { sheet, defaultRegion }: Pick<ReadOptions, 'sheet' | 'defaultRegion'>): Promise<ColumnChoices> {
+  let wanted = sheet;
+  if (wanted === undefined) {
+    const sheets = (await listSheets(path, defaultRegion)).filter(({ hidden }) => !hidden);
+    const usable = sheets.filter(({ numbers }) => numbers !== 0);
+    if (usable.length > 1) throw new SheetError('excelSeveralSheets', '', usable);
+    const only = usable[0] ?? sheets[0];
+    if (only !== undefined) wanted = String(only.index);
+  }
+  // Naming a column keeps the reader from asking which one is meant; the rows are the same whatever its number.
+  const input = await readPhoneFile(path, { ...(wanted === undefined ? {} : { sheet: wanted }), column: '1', table: true, defaultRegion });
+  const table = input.table as SourceTable;
+  const first = table.headerIndex >= 0 ? table.headerIndex : table.entryOf.findIndex((entry) => entry >= 0);
+  const top = table.rows[first] ?? [];
+  const isData = top.some((cell) => phoneOf(cell, defaultRegion) !== null) || (!top.some((cell) => titleHint(cellText(cell))?.phone === true) && top.some(looksLikePhone));
+  const data = table.rows.slice(isData ? first : first + 1).filter((row) => !row.every(isBlankCell)).slice(0, COLUMN_ROWS);
+  const noExtraYes = new Set<string>();
+  const columns = Array.from({ length: table.width }, (_, column): ColumnChoice => {
+    const cells = data.map((row) => row[column]).filter((cell) => !isBlankCell(cell));
+    return {
+      index: column + 1,
+      title: isData ? '' : safeLabel(cellText(top[column]).trim()),
+      samples: [...new Set(cells.slice(0, 50).map((cell) => sampleOf(cell, defaultRegion)))].slice(0, COLUMN_SAMPLES),
+      filled: cells.length,
+      phones: cells.filter((cell) => phoneOf(cell, defaultRegion) !== null).length,
+      agreed: cells.filter((cell) => readConsent(cell, noExtraYes) === CONSENT.yes).length,
+    };
+  });
+  return { ...(input.sheet === undefined ? {} : { sheet: input.sheet }), rows: data.length, columns };
 }

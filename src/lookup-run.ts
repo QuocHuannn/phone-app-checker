@@ -37,7 +37,7 @@ export interface LookupOutcome {
  * and stored answers. Ctrl+C lets the batch that is out finish and keeps its answers; a second one ends the process.
  */
 export async function runLookups(run: LookupRun): Promise<LookupOutcome> {
-  const { config, apps, tr, log, now } = run;
+  const { config, tr, log, now } = run;
   const abort = new AbortController();
   const stop = (): void => {
     if (abort.signal.aborted) return;

@@ -50,7 +50,7 @@ export async function runMenu(host: MenuHost): Promise<number> {
   const themeMode: ThemeMode = host.themeFlag ?? cfg?.theme ?? 'auto';
   const menu: MenuContext = {
     host,
-    data: { ...hostData(host), ...host.data },
+    data: { ...hostData(host, () => menu.lang), ...host.data },
     now: host.now ?? Date.now,
     // Every line goes through wrap(): the plain tier wraps at the window like the rich one (r3 §3.6 item 1).
     say: (text = '') => void host.io.output.write(`${wrap(text, menu.ui.columns - 1).join('\n')}\n`),

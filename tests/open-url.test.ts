@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { describe, expect, it } from 'vitest';
-import { openUrl, revealPath, TELEGRAM_APPS_URL } from '../src/open-url.ts';
+import { openFile, openUrl, revealPath, TELEGRAM_APPS_URL } from '../src/open-url.ts';
 
 interface Call {
   command: string;
@@ -102,5 +102,17 @@ describe('revealPath', () => {
       const f = fakeSpawn(outcome);
       await expect(revealPath('/tmp/report.csv', { platform: 'darwin', stdoutIsTTY: true, spawn: f.spawn })).resolves.toBe(false);
     }
+  });
+});
+
+describe('openFile', () => {
+  it('opens a table with the program the user has for it, and nothing that could be a program', async () => {
+    const f = fakeSpawn();
+    const deps = { platform: 'darwin', stdoutIsTTY: true, spawn: f.spawn } as const;
+    await expect(openFile('/tmp/khách-ket-qua.xlsx', deps)).resolves.toBe(true);
+    expect(f.calls).toEqual([{ command: '/usr/bin/open', args: ['/tmp/khách-ket-qua.xlsx'], options: { stdio: 'ignore', detached: true } }]);
+    for (const path of ['/Applications/Calculator.app', '/tmp/run.command', '/tmp/a.xlsx.sh', '']) await expect(openFile(path, deps)).resolves.toBe(false);
+    await expect(openFile('/tmp/a.csv', { ...deps, platform: 'linux' })).resolves.toBe(false);
+    expect(f.calls).toHaveLength(1);
   });
 });

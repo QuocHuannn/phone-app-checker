@@ -2,12 +2,13 @@ import type { Config } from '../config.ts';
 import { canSelect } from '../select.ts';
 import type { App } from '../types.ts';
 import { closeRun } from './closing.ts';
-import { configOrReport, recentsFor, runCommand, shown, t, type MenuContext } from './context.ts';
+import { configOrReport, recentsFor, shown, t, type MenuContext } from './context.ts';
 import { loggedInApps } from './data.ts';
-import { inputArgs, pickCsvAndPreview } from './input.ts';
+import { pickCsvAndPreview } from './input.ts';
 import { back, go, replace, type Nav } from './nav.ts';
 import { askReportPath } from './output.ts';
 import { askLine, confirm } from './prompts.ts';
+import { runCheck } from './run.ts';
 import { pickMany } from './widgets.ts';
 
 /**
@@ -82,7 +83,7 @@ export async function checkScreen(menu: MenuContext): Promise<Nav> {
   recentsFor(menu, cfg)?.add(input.path);
 
   say(t(menu, 'checkStarting', { apps: apps.join(', ') }));
-  const result = await runCommand(menu, ['check', '--out', target.out, ...(target.force ? ['--force'] : []), '--apps', apps.join(','), ...inputArgs(input), '--', input.path]);
+  const result = await runCheck(menu, { input, apps, ...target, wait: false });
   await closeRun(menu, target.out, result, true);
   return back;
 }

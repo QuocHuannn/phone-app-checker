@@ -55,7 +55,7 @@ async function walk(answers: string[], options: { loginWorks?: boolean } = {}) {
 
 describe('a login started because the check had no account', () => {
   it('goes on with the check, and from there back to the main menu', async () => {
-    const { runs, screen, count } = await walk(['1', 'y', '3', '', csv, '', '', '0']);
+    const { runs, screen, count } = await walk(['1', 'y', '3', '', csv, '1', 'b', '0']);
     expect(runs.map((args) => args[0])).toEqual(['login', 'check']);
     expect(runs[1]).toContain(csv);
     // The main menu only before and after; nobody is told to choose 1 again.

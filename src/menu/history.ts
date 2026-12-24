@@ -152,7 +152,7 @@ async function openRun(menu: MenuContext, saved: SavedRun, job: Job | undefined)
         break;
       case 'continue':
         // In place of this list: after the check the main menu follows, as its closing screen says.
-        return replace({ to: 'check', params: { job } });
+        return replace(go('check', { job }));
       case 'remake':
         menu.lastCsv = run.csv;
         return go('rebuild');

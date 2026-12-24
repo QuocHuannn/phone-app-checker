@@ -44,10 +44,9 @@ describe.skipIf(!pythonPty.available())('the menu in a real terminal, Vietnamese
     writeTestWorkbook(list, [{ name: 'Tháng 12', rows: [['Tên', 'SĐT', 'Ghi chú'], ['Chị Lan', '0901 234 567', 'VIP'], ['Anh Minh', 912345678, null], ['Chị Lan', '+84901234567', 'trùng'], ['Cô Hoa', '09012', null]] }]);
     const journey: Step[] = [
       { see: vi('menuCheck'), type: '1' },
-      { see: 'File CSV (b = quay lại):', type: `'${list}'`, press: 'enter' },
-      { see: 'Dùng file này?', press: 'enter' },
-      { see: vi('appsTitle'), press: 'enter' },
-      { see: 'File báo cáo (Enter =', press: 'enter' },
+      { see: `${vi('listAsk')} (${vi('keyHintBack')}):`, type: `'${list}'`, press: 'enter' },
+      { see: '4 dòng: 2 số khác nhau, 1 trùng, 1 sai số' },
+      { see: `❯ ${vi('planStart')}`, press: 'enter' },
       { see: vi('closeToMenu'), type: '0' },
       { see: vi('menuCheck'), type: '0' },
       { see: vi('goodbye') },

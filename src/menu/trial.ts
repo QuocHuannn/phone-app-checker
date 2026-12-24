@@ -10,7 +10,7 @@ import { formatLocalTime, type Paint, type Ui } from '../ui.ts';
 import { UserError } from '../user-error.ts';
 import { configOrReport, errorText, recentsFor, shown, type MenuContext } from './context.ts';
 import type { InputChoice, TrialFile } from './data.ts';
-import { normalizeDroppedPath, pickCsvAndPreview } from './input.ts';
+import { normalizeDroppedPath, pickList } from './input.ts';
 import { appChoice, appChoices, roomCell, shouldRetry, whyNotAsked, type AppChoice } from './lookup.ts';
 import { back, go, replace, type Nav } from './nav.ts';
 import { askText } from './prompts.ts';
@@ -226,7 +226,7 @@ async function makeTemplate(menu: MenuContext, cfg: Config): Promise<Nav | undef
 
 /** Let the user pick a filled file. */
 async function pickFile(menu: MenuContext, cfg: Config): Promise<Nav | undefined> {
-  const chosen = await pickCsvAndPreview(menu, cfg);
+  const chosen = await pickList(menu, cfg);
   if (chosen === undefined) return undefined;
   const { path, sheet, column } = chosen;
   return tryFile(menu, cfg, { path, sheet, column });

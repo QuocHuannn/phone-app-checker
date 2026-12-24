@@ -95,7 +95,7 @@ describe.skipIf(!pythonPty.available()).each([
       { see: vi('menuHistory'), type: '4' },
       { see: vi('savedPart', { done: 3, total: 4 }), type: 'r' },
       // Nothing is made before a list is chosen.
-      { see: vi('pickCsvType'), press: 'esc' },
+      { see: vi('listAsk'), press: 'esc' },
       { see: vi('savedPart', { done: 3, total: 4 }), press: 'enter' },
       { see: vi('savedRemakeThis'), press: 'esc' },
       { see: vi('savedRemake'), press: 'esc' },

@@ -222,7 +222,7 @@ export async function homeScreen(menu: MenuContext): Promise<Nav> {
       return quit;
     case 'continue': {
       const found = await job;
-      return found === undefined ? back : { to: 'check', params: { job: found } };
+      return found === undefined ? back : go('check', { job: found });
     }
     case 'retry':
       return back;

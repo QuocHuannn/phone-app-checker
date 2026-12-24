@@ -307,9 +307,9 @@ export async function closeRun(menu: MenuContext, asked: string, result: Command
       case 'login':
         return replace(go('login', { app: appToLogIn(accounts, outcome.apps) }));
       case 'continue':
-        return replace({ to: 'check', params: { job } });
+        return replace(go('check', { job }));
       case 'missing':
-        return replace({ to: 'check', params: { list: list?.path } });
+        return replace(go('check', { list: list?.path }));
       default:
         return back;
     }

@@ -44,7 +44,7 @@ export const back: Nav = { to: 'back' };
 export const quit: Nav = { to: 'quit' };
 
 /** Open a screen on top of this one: `back` from there runs this one again. */
-export function go<K extends ScreenId>(to: K, ...[params]: undefined extends ScreenParams[K] ? [] : [params: ScreenParams[K]]): Target {
+export function go<K extends ScreenId>(to: K, ...[params]: undefined extends ScreenParams[K] ? [params?: ScreenParams[K]] : [params: ScreenParams[K]]): Target {
   return { to, params } as Target;
 }
 

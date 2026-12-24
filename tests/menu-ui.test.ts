@@ -12,7 +12,7 @@ import { Store } from '../src/store.ts';
 import type { App } from '../src/types.ts';
 import { displayWidth, formatLocalTime, stripAnsi } from '../src/ui.ts';
 import { fakeTty, type FakeTty } from './helpers/fake-tty.ts';
-import { scriptedTerminal } from './helpers/menu-io.ts';
+import { scriptedTerminal, wayTo } from './helpers/menu-io.ts';
 import { screenGrid } from './helpers/screen-grid.ts';
 
 const ESC = '\u001b';
@@ -128,9 +128,22 @@ async function settle(condition: () => boolean): Promise<void> {
   expect(condition()).toBe(true);
 }
 
-/** The menu is drawn again after every action; quit from it (needs the banner, so a window of 20 rows or more). */
+/** The top of the main menu, which is drawn again after every action. */
+const HOME = '╭─ Phone App Checker v9.9.9';
+/** What a numbered list asks on the main menu. */
+const TYPED = 'Type the number or letter in front of a line (0 = Quit): ';
+
+/** Open a screen from the main menu by its way in; returns the position to wait from. */
+async function openScreen(tty: FakeTty, ...way: Parameters<typeof wayTo>): Promise<number> {
+  const [first = '', ...rest] = wayTo(...way);
+  let at = await answer(tty, 'q quit', first);
+  for (const key of rest) at = await answer(tty, 'Esc or b back', key, at);
+  return at;
+}
+
+/** Quit from the main menu, once it is back. */
 async function quitFrom(tty: FakeTty, from: number): Promise<void> {
-  const again = await until(tty, 'Accounts ready:', from);
+  const again = await until(tty, HOME, from);
   await answer(tty, '↑↓ move · Enter select', '0', again);
 }
 
@@ -142,22 +155,21 @@ async function chooseCsv(tty: FakeTty, csv: string): Promise<number> {
 }
 
 describe('rich main menu (arrow keys on a real terminal)', () => {
-  it('shows the banner with name, version and the accounts strip, the rows with their keys, and the hint footer', async () => {
+  it('shows name, version and accounts, the rows with their keys, and the hint footer', async () => {
     const tty = fakeTty({ columns: 100 });
     const { host } = build(tty.io, { accounts: { whatsapp: ['default'] } });
     const done = runMenu(host);
-    await until(tty, '↑↓ move · Enter select · q quit');
+    await until(tty, 'q quit');
     const screen = view(tty);
-    expect(screen).toContain('╭─ Phone App Checker v9.9.9');
-    expect(screen).toContain('Accounts ready:');
+    expect(screen).toContain(HOME);
     // Icon and word together: the state never rests on a symbol or a colour alone.
-    expect(screen).toContain('✔ whatsapp 1 account');
-    for (const app of ['telegram', 'zalo', 'viber', 'line']) expect(screen).toContain(`○ ${app} none`);
-    for (const row of ['1 Check a CSV file', '2 Log in an app account', '3 View logged-in accounts', '4 Rebuild the latest report', '5 View run history', '6 Guide / warnings', '7 Settings', '0 Quit']) {
+    expect(screen).toContain('✔ whatsapp default 300 of 300 numbers left today');
+    expect(screen).toContain('○ no account yet: telegram, zalo, viber, line, threema, matrix');
+    for (const row of ['2 Check one number', '3 Accounts', '4 Saved results and history', '5 Trial run', '6 Personal data', '7 Settings', 'H Guide', '0 Quit']) {
       expect(screen).toContain(row);
     }
     expect(screen).toContain('L Language / Ngôn ngữ / Bahasa / 언어 / 语言: English');
-    expect(screen).toContain('❯ 1 Check a CSV file');
+    expect(screen).toContain('❯ 1 Check a new file (Excel or CSV)');
     // No double-width emoji in the chrome: they misalign the columns in many terminals.
     expect(screen).not.toMatch(/[✅⬜🔍🔑👤📖🚪🌐]/u);
     await tty.send('0');
@@ -170,10 +182,10 @@ describe('rich main menu (arrow keys on a real terminal)', () => {
     const { host, runs } = build(tty.io, { accounts: { telegram: ['a'] }, results: [{ code: 0 }] });
     const done = runMenu(host);
     let at = await answer(tty, 'q quit', `${DOWN}${DOWN}\r`);
-    at = await until(tty, '› View logged-in accounts', at);
+    at = await until(tty, '› Accounts', at);
     at = await until(tty, 'Enter log in again', at);
     await tty.send('b');
-    at = await until(tty, 'Accounts ready:', at);
+    at = await until(tty, HOME, at);
     await answer(tty, 'q quit', 'q', at);
     expect(await done).toBe(0);
     expect(runs).toEqual([]);
@@ -182,7 +194,7 @@ describe('rich main menu (arrow keys on a real terminal)', () => {
 
   it('↑ from the first row wraps to the last (Quit); Esc also quits', async () => {
     const tty = fakeTty();
-    const { host } = build(tty.io);
+    const { host } = build(tty.io, { accounts: { telegram: ['a'] } });
     const done = runMenu(host);
     await answer(tty, 'q quit', UP);
     await until(tty, '❯ 0 Quit');
@@ -191,14 +203,13 @@ describe('rich main menu (arrow keys on a real terminal)', () => {
     expect(view(tty)).toContain('Goodbye.');
   });
 
-  it('number keys pick at once: 6 shows the guide in a box and waits for Enter before the menu comes back, then 0 quits', async () => {
+  it('the key of a row picks it at once: h opens the guide, b leads back, then 0 quits', async () => {
     const tty = fakeTty();
     const { host, runs } = build(tty.io);
     const done = runMenu(host);
-    let at = await answer(tty, 'q quit', '6');
-    at = await until(tty, '╭─ GUIDE AND WARNINGS', at);
-    expect(view(tty)).toContain('│ - Only check numbers of people who agreed to be contacted.');
-    at = await answer(tty, 'Press Enter for the menu.', '\r', at);
+    let at = await openScreen(tty, 'guide');
+    at = await until(tty, '╭─ Guide · page 1 of', at);
+    at = await answer(tty, 'Esc or b back', 'b', at);
     await quitFrom(tty, at);
     expect(await done).toBe(0);
     expect(runs).toEqual([]);
@@ -215,18 +226,18 @@ describe('rich main menu (arrow keys on a real terminal)', () => {
     expect(runs).toEqual([]);
   });
 
-  it('L opens the language list (arrow keys, current language starred) and a number switches it at once', async () => {
+  it('L opens the language list (the current one marked) and a number switches it at once', async () => {
     const tty = fakeTty();
-    const { host } = build(tty.io);
+    const { host } = build(tty.io, { accounts: { telegram: ['a'] } });
     const saved: string[] = [];
     host.saveLanguage = (lang) => void saved.push(lang);
     const done = runMenu(host);
     const at = await answer(tty, 'q quit', 'l');
-    await until(tty, '❯ 1 English *', at);
+    await until(tty, '❯ 1 English in use', at);
     await tty.send('2');
     await until(tty, 'Ngôn ngữ: Tiếng Việt.');
     // The whole menu is now Vietnamese.
-    await until(tty, '↑↓ di chuyển · Enter chọn · q thoát');
+    await until(tty, 'q thoát');
     await tty.send('0');
     await done;
     expect(saved).toEqual(['vi']);
@@ -243,14 +254,14 @@ describe('rich main menu (arrow keys on a real terminal)', () => {
     expect(tty.screen()).toContain(`${ESC}[?25h`);
   });
 
-  it('falls back to the numbered prompt when raw mode is not available (banner and colours stay)', async () => {
+  it('falls back to the numbered prompt when raw mode is not available', async () => {
     const tty = fakeTty({ rawMode: false });
     const { host } = build(tty.io);
     const done = runMenu(host);
-    await until(tty, 'Choose 0-7 or L, then Enter: ');
+    await until(tty, TYPED);
     const screen = view(tty);
-    expect(screen).toContain('╭─ Phone App Checker v9.9.9');
-    expect(screen).toContain('1. Check a CSV file');
+    expect(screen).toContain('Phone App Checker v9.9.9');
+    expect(screen).toContain('1. Check a new file');
     expect(screen).not.toContain('↑↓ move');
     await tty.send('0\r');
     expect(await done).toBe(0);
@@ -261,20 +272,21 @@ describe('rich main menu (arrow keys on a real terminal)', () => {
     ['TERM=dumb', { TERM: 'dumb' }],
     ['no TERM', {}],
     ['PHONE_APP_CHECKER_PLAIN', { TERM: 'xterm-256color', PHONE_APP_CHECKER_PLAIN: '1' }],
-  ])('%s: the classic numbered menu, no escape sequence of ours at all', async (_name, env) => {
+  ])('%s: the numbered menu, no escape sequence of ours at all', async (_name, env) => {
     // Node's own readline redraws the prompt line with cursor escapes unless the host TERM is "dumb"; that is
     // not ours and depends on the shell running the tests, so pin it. `env` below is what the menu itself sees.
     vi.stubEnv('TERM', 'dumb');
     const tty = fakeTty();
-    const { host } = build(tty.io, { env });
+    const { host } = build(tty.io, { env, accounts: { telegram: ['a'] } });
     const done = runMenu(host);
-    await until(tty, 'Choose 0-7 or L, then Enter: ');
-    expect(tty.screen()).toContain('=== Phone App Checker v9.9.9 ===');
+    await until(tty, TYPED);
+    expect(tty.screen()).toContain('Phone App Checker v9.9.9');
     expect(tty.screen()).not.toMatch(/\u001b\[(?!\?)/);
     expect(tty.screen()).not.toContain('╭');
     expect(tty.screen()).not.toMatch(/[✅⬜✔○]/u);
     // The accounts are still shown, in words and ASCII.
-    expect(view(tty)).toContain('Accounts ready: [ ] telegram none');
+    expect(view(tty)).toContain('[ok] telegram a 200 of 200 numbers left today');
+    expect(view(tty)).toContain('[ ] no account yet: whatsapp');
     await tty.send('0\r');
     await done;
   });
@@ -288,9 +300,13 @@ describe('a configuration that cannot be read', () => {
     const done = runMenu(host);
     await until(tty, 'q quit');
     const screen = view(tty).replaceAll('│ ', '');
-    expect(screen).toContain('The configuration file cannot be used, so checks and logins will not work: Config error: maxAgeDays must be a non-negative number');
-    expect(screen.replaceAll(' ', '')).toContain(configFile);
-    expect(screen).not.toContain('Accounts ready');
+    expect(screen).toContain('The settings file cannot be read, so nothing can be checked for now. Config error: maxAgeDays must be a non-negative number');
+    expect(screen.replaceAll(' ', '')).toContain(`open${configFile}`);
+    expect(screen).not.toContain('Check a new file');
+    // Once the file is mended, reading it again is enough.
+    writeFileSync(configFile, JSON.stringify({ dataDir: join(dir, 'data') }));
+    await tty.send('1');
+    await until(tty, 'Check a new file');
     await tty.send('0');
     await done;
   });
@@ -311,7 +327,7 @@ describe('the menu on a screen grid (what the user actually sees)', () => {
     const lines = open.text();
     for (const line of lines) expect(displayWidth(line)).toBeLessThanOrEqual(columns);
     // The highlighted row and the hint are on screen even when the window is small.
-    expect(lines.some((line) => line.startsWith('❯') && line.includes('Check a CSV file'))).toBe(true);
+    expect(lines.some((line) => line.startsWith('❯') && line.includes('Check a new file'))).toBe(true);
     expect(lines.some((line) => line.includes('q quit'))).toBe(true);
 
     await tty.send('0');
@@ -320,29 +336,26 @@ describe('the menu on a screen grid (what the user actually sees)', () => {
     closed.feed(tty.screen());
     const snapshot = closed.snapshot();
     expect(snapshot).toContain('Goodbye.');
-    expect(snapshot).not.toContain('Log in an app account');
+    expect(snapshot).not.toContain('Saved results');
     for (const line of closed.text()) expect(displayWidth(line)).toBeLessThanOrEqual(columns);
   });
 
-  it('the plain tier wraps every line to a narrow window and still shows the accounts status line', async () => {
+  it('the plain tier wraps every line to a narrow window and still shows the accounts', async () => {
     vi.stubEnv('TERM', 'dumb');
     const columns = 40;
     const tty = fakeTty({ columns, rows: 24 });
     const { host } = build(tty.io, { env: { NO_COLOR: '1' }, accounts: { telegram: ['a'] } });
     const done = runMenu(host);
-    const prompt = await until(tty, 'Choose 0-7 or L, then Enter: ');
-    const menu = stripAnsi(tty.screen()).slice(0, stripAnsi(tty.screen()).indexOf('Choose 0-7 or L, then Enter: '));
-    for (const line of menu.split('\n')) expect(displayWidth(line)).toBeLessThanOrEqual(columns - 1);
-    expect(view(tty)).toContain('Accounts ready: [ok] telegram 1 account');
-    expect(view(tty)).toContain('[ ] whatsapp none');
+    const prompt = await until(tty, TYPED);
+    expect(view(tty)).toContain('[ok] telegram a 200 of 200 numbers left today');
+    expect(view(tty)).toContain('[ ] no account yet: whatsapp');
 
-    await tty.send('6\r');
-    const paused = await until(tty, 'Press Enter for the menu.', prompt);
-    const guide = stripAnsi(tty.screen()).slice(stripAnsi(tty.screen()).indexOf('GUIDE AND WARNINGS'), stripAnsi(tty.screen()).lastIndexOf('Press Enter for the menu.'));
-    expect(guide.length).toBeGreaterThan(100);
-    for (const line of guide.split('\n')) expect(displayWidth(line)).toBeLessThanOrEqual(columns - 1);
-    await tty.send('\r');
-    await answer(tty, 'Choose 0-7 or L, then Enter: ', '0\r', paused);
+    await tty.send('h\r');
+    // The end of the guide, and then its only prompt.
+    const read = await until(tty, 'When someone asks to be erased, press 6.', prompt);
+    const paused = await answer(tty, 'Esc or b back: ', '\r', read);
+    for (const line of stripAnsi(tty.screen()).split(/[\r\n]+/)) expect(displayWidth(line)).toBeLessThanOrEqual(columns);
+    await answer(tty, TYPED, '0\r', paused);
     await done;
   });
 });
@@ -369,36 +382,6 @@ describe('settings', () => {
     await until(tty, 'q quit', at);
     await tty.send('0');
     await done;
-  });
-});
-
-describe('guide pages', () => {
-  it('splits the guide into pages that fit a short window: Enter reads the next page, the last one waits for Enter', async () => {
-    const tty = fakeTty({ columns: 80, rows: 14 });
-    const { host } = build(tty.io);
-    const done = runMenu(host);
-    let at = await answer(tty, 'q quit', '6');
-    at = await until(tty, 'Guide and warnings · page 1 of 2', at);
-    const first = view(tty).slice(at);
-    expect(first).toContain('agreed to be contacted');
-    expect(first).not.toContain('Zalo only checks');
-    at = await answer(tty, 'Enter = next page · b back', '\r', at);
-    at = await until(tty, 'Guide and warnings · page 2 of 2', at);
-    expect(view(tty).slice(at)).toContain('Zalo only checks Vietnamese numbers (+84)');
-    at = await answer(tty, 'Press Enter for the menu.', '\r', at);
-    await answer(tty, 'q quit', '0', at);
-    expect(await done).toBe(0);
-  });
-
-  it('b stops after the first page and goes straight back to the menu', async () => {
-    const tty = fakeTty({ columns: 80, rows: 14 });
-    const { host } = build(tty.io);
-    const done = runMenu(host);
-    let at = await answer(tty, 'q quit', '6');
-    at = await answer(tty, 'Enter = next page · b back', 'b\r', at);
-    await answer(tty, 'q quit', '0', at);
-    expect(await done).toBe(0);
-    expect(view(tty)).not.toContain('page 2 of 2');
   });
 });
 
@@ -738,7 +721,7 @@ describe('the file step: recent files, preview, app checklist', () => {
     at = await answer(tty, 'Choose the phone list (CSV)', '/nowhere/b.csv', at);
     await vi.waitFor(() => expect(view(tty).slice(at)).toContain('File not found: /nowhere/b.csv'));
     at = await answer(tty, 'CSV file (b = back): ', ESC, at);
-    await vi.waitFor(() => expect(view(tty).slice(at)).toContain('Accounts ready:'));
+    await vi.waitFor(() => expect(view(tty).slice(at)).toContain(HOME));
     await quitFrom(tty, at);
     await done;
     expect(runs).toEqual([]);
@@ -1023,27 +1006,6 @@ describe('accounts view with actions', () => {
     await done;
     expect(view(tty)).not.toContain('anyway?');
     expect(runs).toEqual([]);
-  });
-
-  it('the home screen shows resting and disabled accounts as such, not as ready', async () => {
-    const tty = fakeTty({ columns: 120 });
-    const { host } = build(tty.io, { accounts: { telegram: ['a', 'b', 'c'], whatsapp: ['w'], zalo: ['z'], line: ['l'] } });
-    record(host, [
-      { app: 'telegram', name: 'b', cooldownUntil: NOW + HOUR },
-      { app: 'telegram', name: 'c', disabledReason: 'banned' },
-      { app: 'whatsapp', name: 'w', cooldownUntil: NOW + 2 * HOUR },
-      { app: 'zalo', name: 'z', disabledReason: 'logged out' },
-      { app: 'line', name: 'l', cooldownUntil: NOW - HOUR },
-    ]);
-    const done = runMenu(host);
-    await until(tty, 'q quit');
-    const screen = view(tty).replaceAll('│ ', '');
-    expect(screen).toContain('✔ telegram 1 account (1 resting, 1 disabled)');
-    expect(screen).toContain(`◷ whatsapp resting until ${formatLocalTime(NOW + 2 * HOUR, translator(), NOW)}`);
-    expect(screen).toContain('✖ zalo not usable');
-    expect(screen).toContain('✔ line 1 account');
-    await tty.send('0');
-    await done;
   });
 
   it('Enter on an account logs it in again, after asking before replacing the old session', async () => {

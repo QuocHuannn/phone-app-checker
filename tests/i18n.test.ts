@@ -85,14 +85,19 @@ describe('catalogs', () => {
 
     it('keeps the technical tokens that users must still recognise', () => {
       const tokens: Record<string, string[]> = {
-        menuPrompt: ['0-7', 'L'],
-        menuInvalid: ['0', '7', 'L'],
         configFixHint: ['doctor'],
-        guideNotFound: ['not_found'],
-        guideLine: ['HK / JP / KR / TW / TH'],
-        guideZalo: ['+84'],
-        guideBan: ['ban'],
-        guideDetails: ['README.md', 'docs/install-macos.md'],
+        // The keys of the main menu, which the texts send people to.
+        homeBlocked: ['3'],
+        homeLoggedOut: ['3'],
+        homeNoAccountNext: ['3', 'H'],
+        languageLater: ['L'],
+        guideStartLogin: ['3'],
+        guideStartCheck: ['1'],
+        guidePlanContinue: ['C'],
+        guideAnswerScope: ['+84'],
+        guideAnswerTrial: ['5'],
+        guideBlockedOut: ['3'],
+        guideDataText: ['6'],
         hintTelegram: ['+84'],
         hintViber: ['docs/viber-setup.md'],
         hintLine: ['docs/line-setup.md'],
@@ -121,7 +126,6 @@ describe('catalogs', () => {
         whatsappPairingSteps: ['WhatsApp'],
         telegramPhonePrompt: ['+84901234567'],
         checkStarting: ['Ctrl+C'],
-        languagePrompt: ['1-'],
         telegramApiIdLooksLikeHash: ['api_hash', 'api_id'],
         telegramApiHashLooksLikeId: ['api_hash', 'api_id'],
         telegramApiHashLength: ['api_hash', '32', '0-9', 'a-f'],
@@ -182,7 +186,7 @@ describe('catalogs', () => {
   });
 
   it('translate fills in the parameters', () => {
-    expect(translate('en', 'menuInvalid', { choice: 'zz' })).toContain('"zz"');
+    expect(translate('en', 'keyPromptUnknown', { input: 'zz' })).toContain('"zz"');
     expect(translate('vi', 'commandFailed', { code: 7 })).toContain('mã 7');
     expect(translate('zh', 'goodbye')).toBe('再见。');
     expect(translate('ko', 'reportSavedTo', { path: '/a/b.csv' })).toContain('/a/b.csv');

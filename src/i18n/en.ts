@@ -12,21 +12,15 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
  */
 export const en = {
   // Main menu.
-  menuCheck: 'Check a CSV file',
-  menuLogin: 'Log in an app account',
-  menuAccounts: 'View logged-in accounts',
-  menuReport: 'Rebuild the latest report',
-  menuHistory: 'View run history',
-  menuGuide: 'Guide / warnings',
-  menuSettings: 'Settings',
+  menuCheck: 'Check a new file (Excel or CSV)',
+  menuAccounts: 'Accounts',
+  menuHistory: 'Saved results and history',
+  menuGuide: 'Guide',
+  menuSettings: 'Settings: apps, limits, language, colours',
   menuQuit: 'Quit',
-  menuPrompt: 'Choose 0-7 or L, then Enter: ',
-  menuInvalid: ({ choice }: { choice: string }) => `Invalid choice: "${choice}". Type a number from 0 to 7, or L, then press Enter.`,
   goodbye: 'Goodbye.',
 
   // Language chooser.
-  languageHeader: 'Choose a language:',
-  languagePrompt: ({ max }: { max: number }) => `Language (number 1-${max} or code, Enter to go back): `,
   languageUnknown: ({ input }: { input: string }) => `Did not understand "${input}". Type a number from the list, or a code such as en or vi.`,
   languageChanged: ({ language }: { language: string }) => `Language: ${language}.`,
   languageSaveFailed: 'Could not save the language choice; it applies to this session only.',
@@ -277,7 +271,6 @@ export const en = {
   durationAbout: ({ time }: { time: string }) => `about ${time}`,
   dayAndTime: ({ day, month, time }: { day: number; month: number; time: string }) =>
     `${String(day).padStart(2, '0')} ${MONTHS[month - 1] ?? month} ${time}`,
-  bannerAccounts: 'Accounts ready:',
   emptyAccounts: 'No account is logged in yet. Choose "Log in an app account" first, then come back here.',
   loginPickApp: 'Log in to which app?',
   reportSavedTo: ({ path }: { path: string }) => `Report saved to ${path}`,
@@ -351,30 +344,13 @@ export const en = {
   settingsDataDir: ({ path }: { path: string }) => `Data folder: ${path}`,
   settingsConfigFile: ({ path }: { path: string }) => `Config file: ${path}`,
 
-  // First-run welcome (shown once, when nothing is logged in and no check has run).
-  welcomeTitle: 'WELCOME',
-  welcomeBody: 'Welcome to Phone App Checker. No accounts are logged in yet; a check needs at least one.',
-  welcomeLogin: 'Press 2 to log in an app account.',
-  welcomeGuide: 'Press 6 to read the guide and warnings first.',
-
-
   // 5 - run history.
   historyTitle: 'Saved results',
   historyReportMissing: 'The result file is not there any more: it was deleted, renamed or moved.',
   historyEmpty: 'No check has run yet. The last 20 checks will be listed here.',
-  // 6 - guide and warnings.
-  guideTitle: 'GUIDE AND WARNINGS',
-  guideConsent: '- Only check numbers of people who agreed to be contacted. The tool does not verify consent for you.',
-  guideNotFound: '- "not_found" does not necessarily mean there is no account: the user may hide their phone number from search (privacy).',
-  guideLine: '- LINE is only meaningful for HK / JP / KR / TW / TH numbers; for other countries it gives almost no information.',
-  guideZalo: '- Zalo only checks Vietnamese numbers (+84).',
-  guideBan: '- Use the company\'s own disposable SIM / accounts: accounts can be restricted or banned.',
-  guideEvidence: '- A result is only an observation at the time of checking, not evidence.',
-  guideDetails: '- Details: README.md and docs/install-macos.md.',
 
   // v0.2.0: recent files, CSV preview, checklist, QR gate, accounts actions, guide pages.
   accountsWord: ({ count }: { count: number }) => (count === 1 ? '1 account' : `${count} accounts`),
-  accountsNone: 'none',
   pickCsvTitle: 'Choose the phone list (CSV)',
   pickCsvDrag: 'Drag a CSV file from Finder into this window, or pick one you used before.',
   pickCsvType: 'Type or paste a path',
@@ -397,8 +373,6 @@ export const en = {
   appsPickNone: 'Tick at least one app with the space bar.',
   accountsTitle: 'Accounts',
   pressEnterForMenu: 'Press Enter for the menu.',
-  guidePage: ({ n, m }: { n: number; m: number }) => `Guide and warnings · page ${n} of ${m}`,
-  guideNext: 'Enter = next page · b back',
   qrGateTooSmall: ({ cols, rows, needCols, needRows }: { cols: number; rows: number; needCols: number; needRows: number }) =>
     `This window is ${cols} x ${rows}; the code needs ${needCols} x ${needRows}.`,
   qrGateEnlarge: 'Enlarge the window (drag a corner), or press Cmd+minus once to shrink the text.',
@@ -553,9 +527,6 @@ export const en = {
   themeHighContrast: 'High contrast',
 
   // v0.4.0: report updates, column choice, history counts, account states.
-  homeRestingCount: ({ count }: { count: number }) => `${count} resting`,
-  homeDisabledCount: ({ count }: { count: number }) => `${count} disabled`,
-  homeConfigProblem: ({ reason }: { reason: string }) => `The configuration file cannot be used, so checks and logins will not work: ${reason}`,
   previewColumns: ({ list }: { list: string }) => `Columns: ${list} (type a number to use another one)`,
   previewPromptNone: 'No usable phone number in this column. Type the number of another column, or b = pick another file: ',
   appsOff: 'turned off in the config',
@@ -596,7 +567,84 @@ export const en = {
   previewPromptPick: 'Type the number of the column to check, or b = pick another file: ',
 
   // #region home
+  menuSingle: 'Check one number',
+  menuTrial: 'Trial run with numbers you know the answers for',
+  menuPrivacy: 'Personal data: erase a person, clear old results',
 
+  homeAttention: ({ count }: { count: number }) => `${count} ${count === 1 ? 'needs' : 'need'} attention`,
+  homeLeftToday: ({ left, cap }: { left: number; cap: number }) => `${left} of ${cap} numbers left today`,
+  homeUsedUp: ({ time }: { time: string }) => `today's limit is used up, goes on from ${time}`,
+  homeLimited: ({ time }: { time: string }) => `limited until ${time}`,
+  homeBlocked: 'blocked or logged out, press 3 to fix it',
+  homeLoggedOut: 'login is gone, press 3 to log in again',
+  homeSomeLimited: ({ count }: { count: number }) => `${count} limited`,
+  homeNotSetUp: ({ apps }: { apps: string }) => `no account yet: ${apps}`,
+  homeNoAccount: 'No account is logged in yet, so no number can be checked.',
+  homeNoAccountNext: 'Press 3 to log in an account, or H to read the guide first.',
+  homeContinue: ({ file }: { file: string }) => `Continue ${file}`,
+  homeJobLeft: ({ count }: { count: number }) => `${count} ${count === 1 ? 'check' : 'checks'} left`,
+  homeJobWrite: 'only the result file is missing',
+  homeJobChanged: 'file changed',
+  homeJobChangedMore: 'The file was changed after the last run. You see the plan again before anything is checked.',
+  homeJobReading: 'Continue the unfinished check (reading its list...)',
+  homeJobMissing: ({ file, folder, left }: { file: string; folder: string; left: string }) =>
+    `The unfinished check of ${file} (${left}) cannot go on: the file is no longer in ${folder}. Put it back there to continue.`,
+  homeConfigProblem: 'The settings file cannot be read, so nothing can be checked for now.',
+  homeConfigFix: ({ file }: { file: string }) => `To fix it: open ${file}, correct what is named above and save the file.`,
+  homeConfigReset: ({ retry }: { retry: string }) =>
+    `Or rename that file, then choose "${retry}": the program makes a new one. Accounts stay logged in; only the Telegram API key has to be typed again.`,
+  homeConfigRetry: 'Read the settings again',
+  homeConfigShow: 'Show the file in its folder',
+  homeConfigShowFailed: 'The folder could not be opened. Its place is named on this screen.',
+
+  languageNow: 'in use',
+  languageLater: 'You can change it at any time: press L in the main menu.',
+  languageKeep: ({ language }: { language: string }) => `Esc keeps ${language}`,
+
+  welcomeTitle: 'Welcome to Phone App Checker',
+  welcomeWhat: 'This program tells you which messaging apps the people on your list use.',
+  welcomeStepLogin: '1. Log in an account that you keep for this work only (Telegram, WhatsApp, Zalo and others).',
+  welcomeStepFile: '2. Give the program an Excel file with the numbers of people who agreed to this.',
+  welcomeStepResult: '3. Get a new Excel file: all your columns, plus one for each app.',
+  welcomeOnlyAsks: 'It only looks numbers up. It sends no messages, calls or friend requests.',
+  welcomeLogin: 'Log in the first account',
+  welcomeGuide: 'Read the guide first',
+  welcomeMenu: 'Go to the main menu',
+  welcomeKeyMenu: 'Esc main menu',
+
+  guideTitle: 'Guide',
+  guidePage: ({ n, m }: { n: number; m: number }) => `page ${n} of ${m}`,
+  guideNext: 'Next page',
+  guidePrevious: 'Previous page',
+  guideDone: 'Close the guide',
+  guideStart: 'How it works',
+  guideStartWhat: 'You give the program an Excel or CSV file with a column of phone numbers. It asks each app which of them have an account.',
+  guideStartLogin: '1. Press 3 and log in at least one account.',
+  guideStartCheck: '2. Press 1 and drag your file into this window. Look at the plan, then start.',
+  guideStartResult: '3. Open the result: an Excel file with all your rows and columns, plus one column for each app. Your own file is not changed.',
+  guideConsent: 'Only people who agreed',
+  guideConsentText: 'Check only numbers of people who agreed to it. The program cannot know who agreed.',
+  guideConsentColumn: 'If your file has a column with their answers, choose it as the consent column: only rows with a clear yes are then looked up.',
+  guidePlan: 'The plan and the daily limits',
+  guidePlanText: 'The plan shows how many numbers will be looked up and when the check can be done at the earliest. No app is asked before you start.',
+  guidePlanLimit: 'Each account looks up only so many numbers a day and rests in between. That makes it less likely to be blocked.',
+  guidePlanContinue: 'When the limit for today is used up, the program saves the result and stops, unless you told it to wait. Press C the next day to continue.',
+  guideAnswers: 'What the answers mean',
+  guideAnswerYes: ({ answer }: { answer: string }) => `"${answer}": the app says this number has an account.`,
+  guideAnswerNotFound: ({ answer }: { answer: string }) =>
+    `"${answer}": the app did not find this number. The person may still use the app and have hidden the number.`,
+  guideAnswerUnknown: ({ answer }: { answer: string }) => `"${answer}": no answer yet. Check the same file again to ask once more.`,
+  guideAnswerScope: 'Zalo is only asked about Vietnamese numbers (+84). LINE is only useful for numbers from Hong Kong, Japan, South Korea, Taiwan and Thailand.',
+  guideAnswerTrial: 'To see whether an app answers correctly, press 5 and try it with numbers you already know.',
+  guideAccounts: 'Use spare accounts',
+  guideAccountsText:
+    'Use a SIM card and accounts kept for this work, never your own account or the one your customers write to. The apps do not want mass lookups: they can limit an account or block it for good.',
+  guideBlocked: 'When an account stops working',
+  guideBlockedLimited: 'Limited: leave it alone. It can be used again from the time shown on the main screen.',
+  guideBlockedOut:
+    'Blocked or logged out: open the app on the phone to see why. If the account still works there, press 3 and log it in again. If not, remove it here and use another spare account.',
+  guideData: 'Personal data',
+  guideDataText: 'Results and logins are kept on this computer only. The apps do receive the numbers you look up. When someone asks to be erased, press 6.',
   // #endregion home
 
   // #region plan

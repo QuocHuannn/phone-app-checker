@@ -1,8 +1,36 @@
-import { LANGS, LANGUAGE_NAMES, parseLang, type Lang } from '../i18n/index.ts';
-import { canSelect, type SelectItem } from '../select.ts';
-import { shown, t, type MenuContext } from './context.ts';
+import { DEFAULT_LANG, LANG_ENV, LANGS, LANGUAGE_LABEL, LANGUAGE_NAMES, parseLang, translator, type Lang, type Translator } from '../i18n/index.ts';
+import { shown, t, type MenuContext, type MenuHost } from './context.ts';
 import { back, type Nav } from './nav.ts';
-import { askLine, backHint, pickRow } from './prompts.ts';
+import { showPanel, type Panel } from './widgets.ts';
+
+/**
+ * The languages, each in its own script. `current`: the one the menu is in. `isFirst`: the question of the first start,
+ * where nothing is behind the panel and going back keeps `current`. The title stands in every language.
+ */
+export function languagePanel(current: Lang, tr: Translator, isFirst = false): Panel<string> {
+  return {
+    title: LANGUAGE_LABEL,
+    rows: LANGS.map((code, index) => ({
+      value: code,
+      key: String(index + 1),
+      cells: [LANGUAGE_NAMES[code], !isFirst && code === current ? tr('languageNow') : ''],
+    })),
+    ...(isFirst ? { notes: [tr('languageLater')], backHint: tr('languageKeep', { language: LANGUAGE_NAMES[current] }) } : {}),
+  };
+}
+
+/** The language a row stands for, or the code or name somebody typed. */
+const languageFrom = (text: string): Lang | undefined => parseLang(text) ?? LANGS.find((code) => LANGUAGE_NAMES[code].toLowerCase() === text.toLowerCase());
+
+async function pickLanguage(menu: MenuContext, isFirst: boolean): Promise<Lang | undefined> {
+  for (;;) {
+    const result = await showPanel(menu, languagePanel(menu.lang, translator(menu.lang), isFirst), { focus: menu.lang, fromText: String });
+    if (result === undefined) return undefined;
+    const picked = languageFrom(result.value);
+    if (picked !== undefined) return picked;
+    menu.say(t(menu, 'languageUnknown', { input: shown(result.value) }));
+  }
+}
 
 /** Switch the menu to `picked` and save the choice when the host can; a failed save keeps it for this session and says so. */
 function applyLanguage(menu: MenuContext, picked: Lang): void {
@@ -17,37 +45,26 @@ function applyLanguage(menu: MenuContext, picked: Lang): void {
   }
 }
 
-/**
- * Choose a language (each in its own script, current one starred) and switch to it: an arrow-key list on a rich terminal,
- * else a numbered list where a number, code or name works. The choice is saved when the host can; a failed save keeps it
- * for this session and says so, it never ends the menu. Enter on an empty answer (q / Esc / b in the list) goes back.
- */
+/** The language of the computer when it is one of ours, else English. The locale variables come first: a terminal sets them for the programs in it. */
+export function systemLanguage(env: NodeJS.ProcessEnv, system = Intl.DateTimeFormat().resolvedOptions().locale): Lang {
+  const locale = [env.LC_ALL, env.LC_MESSAGES, env.LANG].find((value) => value !== undefined && value !== '') ?? system;
+  return parseLang(/^[a-z]+/i.exec(locale)?.[0]) ?? DEFAULT_LANG;
+}
+
+/** Whether somebody has already said which language to use, also when it was a word we do not know. */
+export function isLanguageGiven({ langFlag, env, readLanguage }: MenuHost): boolean {
+  return [langFlag, env[LANG_ENV], readLanguage?.()].some((value) => value !== undefined && value.trim() !== '');
+}
+
+/** The question of the first start. Going back keeps the language that is proposed, and that is saved as well: it is asked only once. */
+export async function askFirstLanguage(menu: MenuContext): Promise<void> {
+  menu.lang = systemLanguage(menu.host.env);
+  applyLanguage(menu, (await pickLanguage(menu, true)) ?? menu.lang);
+}
+
+/** `L`: choose a language and switch to it at once. */
 export async function languageScreen(menu: MenuContext): Promise<Nav> {
-  const { host, say } = menu;
-  if (canSelect(host.io, menu.ui)) {
-    const rows = LANGS.map((code, index): SelectItem<Lang> => ({
-      value: code,
-      label: `${LANGUAGE_NAMES[code]}${code === menu.lang ? ' *' : ''}`,
-      key: String(index + 1),
-    }));
-    const picked = await pickRow(menu, t(menu, 'languageHeader'), rows, backHint(menu), LANGS.indexOf(menu.lang));
-    if (picked !== undefined) applyLanguage(menu, picked);
-    return back;
-  }
-  say(t(menu, 'languageHeader'));
-  LANGS.forEach((code, index) => say(`  ${index + 1}. ${LANGUAGE_NAMES[code]}${code === menu.lang ? ' *' : ''}`));
-  for (;;) {
-    const answer = await askLine(menu, t(menu, 'languagePrompt', { max: LANGS.length }));
-    if (answer === undefined || answer === '') return back;
-    const picked =
-      (/^\d+$/.test(answer) ? LANGS[Number(answer) - 1] : undefined) ??
-      parseLang(answer) ??
-      LANGS.find((code) => LANGUAGE_NAMES[code].toLowerCase() === answer.toLowerCase());
-    if (picked === undefined) {
-      say(t(menu, 'languageUnknown', { input: shown(answer) }));
-      continue;
-    }
-    applyLanguage(menu, picked);
-    return back;
-  }
+  const picked = await pickLanguage(menu, false);
+  if (picked !== undefined) applyLanguage(menu, picked);
+  return back;
 }

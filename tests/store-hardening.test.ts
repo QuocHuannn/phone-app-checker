@@ -6,15 +6,19 @@ import { join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { main } from '../src/cli.ts';
+import { HOME_ENV } from '../src/config.ts';
 import { Store } from '../src/store.ts';
 import type { App, CheckStatus } from '../src/types.ts';
+import { scriptedTerminal } from './helpers/menu-io.ts';
 import { Prng } from './helpers/prng.ts';
 
 const dirs: string[] = [];
 const opened: Store[] = [];
 
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const store of opened.splice(0)) {
     try {
       store.close();
@@ -57,7 +61,7 @@ describe('migration', () => {
     const store = openIn(dir);
     expect(userVersion(store.db)).toBe(4);
     const tables = store.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as { name: string }[];
-    expect(tables.map((t) => t.name)).toEqual(['accounts', 'failed_checks', 'results']);
+    expect(tables.map((t) => t.name)).toEqual(['accounts', 'failed_checks', 'results', 'unanswered_checks']);
     expect((store.db.prepare('PRAGMA journal_mode').get() as { journal_mode: string }).journal_mode).toBe('wal');
     expect(mode(dir)).toBe(0o700);
     expect(mode(join(dir, 'checker.db'))).toBe(0o600);
@@ -277,6 +281,96 @@ describe('upgrade from schema 3 (0.2.0 and 0.3.0)', () => {
     expect(userVersion(other)).toBe(3);
     expect(readdirSync(dir).filter((name) => name.endsWith('.bak'))).toEqual([]);
     other.close();
+  });
+
+  it.each([
+    ['a full disk', { code: 'ERR_SQLITE_ERROR', errcode: 13 }, /disk is full.*intact.*free some space/],
+    ['a read-only disk', { code: 'ERR_SQLITE_ERROR', errcode: 8 }, /cannot be read or written here.*intact/],
+    ['a lock held elsewhere', { code: 'ERR_SQLITE_ERROR', errcode: 261 }, /Another program is using it.*intact/],
+    ['a full disk seen by the file system', { code: 'ENOSPC' }, /disk is full.*intact/],
+    ['a folder without write access', { code: 'EACCES' }, /cannot be read or written here.*intact/],
+  ])('%s during the upgrade is not called damage, and leaves the database and no backup', (_name, failure, message) => {
+    const { dir, path } = v3Dir();
+    const exec = DatabaseSync.prototype.exec;
+    const broken = vi.spyOn(DatabaseSync.prototype, 'exec').mockImplementation(function (this: DatabaseSync, sql: string) {
+      if (sql.includes('needs_recheck')) {
+        // The backup is complete by now, and the upgrade is rolled back.
+        expect(existsSync(`${path}.v3.bak`)).toBe(true);
+        throw Object.assign(new Error('low-level reason'), failure);
+      }
+      exec.call(this, sql);
+    });
+    let text = '';
+    try {
+      Store.open(dir);
+    } catch (error) {
+      text = (error as Error).message;
+    }
+    expect(text).toMatch(message);
+    expect(text).toContain(path);
+    expect(text).not.toMatch(/damaged|move it aside/);
+    expect(readdirSync(dir).filter((name) => /bak|tmp/.test(name))).toEqual([]);
+    broken.mockRestore();
+    const store = openIn(dir);
+    expect(store.allResults('whatsapp').size).toBe(3);
+    expect(store.upgradeBackup).toBe(`${path}.v3.bak`);
+    store.close();
+    expect(openIn(dir).upgradeBackup).toBeUndefined();
+  });
+
+  it('killed during the copy, it leaves no file under a backup name, and the next upgrade cleans up', () => {
+    const { dir, path } = v3Dir();
+    const script = `
+      import { writeFileSync } from 'node:fs';
+      import { DatabaseSync } from 'node:sqlite';
+      import { Store } from ${JSON.stringify(fileURLToPath(new URL('../src/store.ts', import.meta.url)))};
+      const prepare = DatabaseSync.prototype.prepare;
+      DatabaseSync.prototype.prepare = function (sql) {
+        if (!sql.startsWith('VACUUM')) return prepare.call(this, sql);
+        return { run(target) {
+          writeFileSync(target, 'half a copy');
+          process.kill(process.pid, 'SIGKILL');
+          while (true) {}
+        } };
+      };
+      Store.open(process.argv[1]);
+    `;
+    expect(() => execFileSync(process.execPath, ['--disable-warning=ExperimentalWarning', '--input-type=module', '-e', script, dir], { stdio: 'ignore' })).toThrow();
+    expect(readdirSync(dir).filter((name) => name.endsWith('.bak'))).toEqual([]);
+    expect(readdirSync(dir)).toContain('checker.db.backup.tmp');
+
+    openIn(dir);
+    expect(readdirSync(dir).filter((name) => /bak|tmp/.test(name))).toEqual(['checker.db.v3.bak']);
+    const copy = new DatabaseSync(`${path}.v3.bak`, { readOnly: true });
+    expect(userVersion(copy)).toBe(3);
+    copy.close();
+  });
+
+  it.each([
+    ['accounts', ['accounts'], []],
+    ['doctor', ['doctor'], []],
+    ['the menu', [], ['0']],
+  ])('%s says once where the previous database was kept', async (_name, args, answers) => {
+    const home = tempDir();
+    const { path } = v3Dir();
+    mkdirSync(join(home, 'data'), { mode: 0o700 });
+    renameSync(path, join(home, 'data', 'checker.db'));
+    const logged: string[] = [];
+    const open = () =>
+      main(['node', 'phone-app-checker', ...args], {
+        env: { [HOME_ENV]: home, TERM: 'dumb', HOME: home },
+        terminal: scriptedTerminal(answers, true).io,
+        lifecycleDir: join(home, 'lifecycle'),
+        listDevices: async () => [],
+        log: (message) => logged.push(message),
+        print: () => {},
+      });
+    await open();
+    await open();
+    process.exitCode = undefined;
+    expect(logged.filter((line) => line.includes('The previous database was kept at'))).toEqual([
+      `Results database upgraded. The previous database was kept at ${join(home, 'data', 'checker.db.v3.bak')}`,
+    ]);
   });
 
   it('two processes that open the old database together upgrade it once', async () => {

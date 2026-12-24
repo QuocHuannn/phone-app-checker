@@ -368,8 +368,9 @@ describe('rate limiting', () => {
     expect(summary).toMatchObject({ stopped: 'done', remaining: 0 });
     expect(h.calls.map((c) => c.e164s)).toEqual([
       [num(0).e164, num(1).e164],
-      [num(1).e164, num(2).e164],
-      [num(3).e164],
+      // The number the throttle left unanswered goes behind the others.
+      [num(2).e164, num(3).e164],
+      [num(1).e164],
     ]);
     for (const n of numbers(4)) expect(status(h.store, 'telegram', n)).toBe('yes');
   });

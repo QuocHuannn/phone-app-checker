@@ -511,37 +511,58 @@ function answeredNumber(user: BinaryNode, contact: BinaryNode, queried: Readonly
 interface LookupAnswers {
   /** Digits of a queried number -> registered or not. Only explicit answers are here. */
   registered: Map<string, boolean>;
-  /** WhatsApp answered nothing at all, or said that it is throttling the account. */
+  /** There is not a single entry in the reply, and no error that says why. */
+  empty: boolean;
+  /** A 429 anywhere in the reply. */
   throttled: boolean;
+  /** Error code of a refusal that covers the whole lookup. */
+  failed: string | undefined;
+}
+
+/** Code of the error a node carries, undefined when it carries none. */
+function refusalCode(node: BinaryNode | undefined): string | undefined {
+  const error = getBinaryNodeChild(node, 'error');
+  if (error === undefined) return undefined;
+  return /rate-overlimit/i.test(error.attrs.text ?? '') ? '429' : (error.attrs.code ?? 'unknown');
 }
 
 function readLookup(reply: BinaryNode, queried: ReadonlySet<string>): LookupAnswers {
   const usync = getBinaryNodeChild(reply, 'usync');
-  const users = getBinaryNodeChildren(getBinaryNodeChild(usync, 'list'), 'user');
+  const result = getBinaryNodeChild(usync, 'result');
+  const list = getBinaryNodeChild(usync, 'list');
+  const users = getBinaryNodeChildren(list, 'user');
+  const refusals = [reply, usync, result, getBinaryNodeChild(result, 'contact'), list].map(refusalCode).filter((code) => code !== undefined);
+  if (refusals.length === 0 && reply.attrs.type === 'error') refusals.push('unknown');
+  const failed = refusals[0];
+  let throttled = refusals.includes('429');
+
   const registered = new Map<string, boolean>();
-  const isThrottle = (contact: BinaryNode | undefined): boolean => getBinaryNodeChild(contact, 'error')?.attrs.code === '429';
-  let throttled = users.length === 0 || isThrottle(getBinaryNodeChild(getBinaryNodeChild(usync, 'result'), 'contact'));
   for (const user of users) {
     const contact = getBinaryNodeChild(user, 'contact');
-    if (contact === undefined) continue;
-    if (isThrottle(contact)) throttled = true;
+    const refused = [refusalCode(user), refusalCode(contact)];
+    if (refused.includes('429')) throttled = true;
+    // An entry that carries an error proves nothing, whatever its type says.
+    if (contact === undefined || refused.some((code) => code !== undefined)) continue;
     const { type } = contact.attrs;
-    // "in" is registered, "out" is not; anything else (an error, "invalid") proves neither.
-    if (type !== 'in' && type !== 'out') continue;
+    // "in" is registered, "out" is not; anything else ("invalid") proves neither. In a lookup that failed as a
+    // whole, "out" may only mean that WhatsApp did not look; "in" cannot come from not looking.
+    if (type !== 'in' && (type !== 'out' || failed !== undefined)) continue;
     const digits = answeredNumber(user, contact, queried);
     if (digits !== undefined) registered.set(digits, type === 'in' || registered.get(digits) === true);
   }
-  return { registered, throttled };
+  return { registered, empty: users.length === 0 && failed === undefined, throttled, failed };
 }
 
 class WhatsAppSession implements Session {
   private readonly link: Link;
   private readonly words: Wording;
+  private readonly ctx: AdapterContext;
   private closeError: unknown;
 
-  constructor(link: Link, words: Wording) {
+  constructor(link: Link, words: Wording, ctx: AdapterContext) {
     this.link = link;
     this.words = words;
+    this.ctx = ctx;
     link.closed.catch((err: unknown) => {
       this.closeError = err;
     });
@@ -568,19 +589,22 @@ class WhatsAppSession implements Session {
     // Baileys resolves with nothing when no reply came in time.
     if (reply === undefined) throw new WhatsAppError(this.words.say('whatsappErrConnect'), undefined);
 
-    const { registered, throttled } = readLookup(reply, queried);
+    const { registered, empty, throttled, failed } = readLookup(reply, queried);
     for (const [e164, digits] of digitsByNumber) {
       const found = registered.get(digits);
       // A number WhatsApp did not answer for is left out, so it is reported as `unknown`, never as absent.
       if (found !== undefined) out.set(e164, found ? 'yes' : 'not_found');
     }
-    if (throttled) {
-      const { say } = this.words;
-      throw new RateLimited(
-        out.size === 0 ? say('whatsappErrNoAnswers', { count: queried.size }) : say('whatsappErrThrottled'),
-        undefined,
-        out,
-      );
+    const { say } = this.words;
+    if (throttled) throw new RateLimited(say('whatsappErrThrottled'), undefined, out);
+    if (empty) throw new RateLimited(say('whatsappErrNoAnswers', { count: queried.size }));
+    if (failed !== undefined) {
+      const message = Number(failed) >= 500 ? say('whatsappErrServer', { code: failed }) : say('whatsappErrGeneric', { reason: failed });
+      if (out.size === 0) throw new WhatsAppError(message, undefined);
+      // Only RateLimited can hand over answers. The rest is the one an ordinary error gets, and the reason is
+      // logged because the scheduler does not print it for this signal.
+      this.ctx.log(message);
+      throw new RateLimited(message, this.ctx.pacing.errorCooldownMs, out);
     }
     return out;
   }
@@ -714,7 +738,7 @@ export const whatsappAdapter: Adapter = {
     }
 
     try {
-      return new WhatsAppSession(await connect(ctx, options.connectTimeoutMs), words);
+      return new WhatsAppSession(await connect(ctx, options.connectTimeoutMs), words, ctx);
     } catch (err) {
       throw classify(err, words);
     }

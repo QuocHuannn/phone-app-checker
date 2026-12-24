@@ -507,4 +507,10 @@ export const id = {
   resetLoginInstead: 'Masuk lagi sekarang?',
   resetConfirm: 'Tetap pakai akun ini lagi sekarang?',
   resetNothing: ({ app, account }) => `Akun ${app} "${account}" tidak sedang istirahat atau nonaktif; tidak ada yang perlu dihapus.`,
+  previewOtherPhones: ({ list }) =>
+    `Kolom lain juga berisi nomor telepon: ${list}. Pastikan ini kolom orang yang sudah setuju; ketik angka untuk beralih.`,
+  cliOtherPhones: ({ list }) =>
+    `kolom lain juga berisi nomor telepon: ${list}; pastikan kolomnya benar, atau ganti dengan --column <angka>`,
+  reportDiffers: ({ path }) =>
+    `File ${path} adalah laporan dengan nomor lain, atau dibuat dari file atau kolom telepon lain. Timpa`,
 } satisfies Catalog;

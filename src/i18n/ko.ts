@@ -505,4 +505,10 @@ export const ko = {
   resetLoginInstead: '지금 다시 로그인할까요?',
   resetConfirm: '그래도 이 계정을 바로 다시 사용할까요?',
   resetNothing: ({ app, account }) => `${app} 계정 "${account}"은(는) 휴식 중도 비활성화 상태도 아니어서 지울 것이 없습니다.`,
+  previewOtherPhones: ({ list }) =>
+    `다른 열에도 전화번호가 있습니다: ${list}. 동의한 사람들의 열이 맞는지 확인하세요. 바꾸려면 번호를 입력하세요.`,
+  cliOtherPhones: ({ list }) =>
+    `다른 열에도 전화번호가 있습니다: ${list}. 올바른 열인지 확인하거나 --column <번호>로 바꾸세요`,
+  reportDiffers: ({ path }) =>
+    `${path} 파일은 다른 번호가 있거나 다른 파일 또는 전화번호 열로 만든 보고서입니다. 덮어쓸까요`,
 } satisfies Catalog;

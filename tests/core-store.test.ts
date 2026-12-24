@@ -163,12 +163,22 @@ describe('answers that could not be refreshed', () => {
     store.saveResults('telegram', results([['+1', 'yes'], ['+2', 'unknown']]), 10);
     expect(store.unansweredSince('telegram').size).toBe(0);
     store.saveResults('telegram', results([['+1', 'unknown'], ['+2', 'unknown']]), 20);
-    // An `unknown` row carries its own attempt time already.
+    // A stored `unknown` is an answer of its own and carries its time.
     expect([...store.unansweredSince('telegram')]).toEqual([['+1', 20]]);
     expect(store.getResult('+1', 'telegram')).toEqual({ status: 'yes', checkedAt: 10 });
     expect(store.getResult('+2', 'telegram')).toEqual({ status: 'unknown', checkedAt: 20 });
     expect(store.unansweredSince('zalo').size).toBe(0);
     store.saveResults('telegram', results([['+1', 'not_found']]), 30);
     expect(store.unansweredSince('telegram').size).toBe(0);
+  });
+
+  it('are noted when they are sent, without becoming a result', () => {
+    const store = memory();
+    store.recordSent('telegram', ['+1', '+2'], 10);
+    store.recordSent('telegram', ['+1'], 20);
+    expect([...store.unansweredSince('telegram')].sort()).toEqual([['+1', 20], ['+2', 10]]);
+    expect(store.allResults('telegram').size).toBe(0);
+    store.saveResults('telegram', results([['+1', 'unknown']]), 30);
+    expect([...store.unansweredSince('telegram').keys()]).toEqual(['+2']);
   });
 });

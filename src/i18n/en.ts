@@ -568,4 +568,10 @@ export const en = {
   resetConfirm: 'Use this account again right away anyway?',
   resetNothing: ({ app, account }: { app: string; account: string }) =>
     `${app} account "${account}" is neither resting nor disabled; there is nothing to clear.`,
+  previewOtherPhones: ({ list }: { list: string }) =>
+    `Other columns also hold phone numbers: ${list}. Make sure this is the column of the people who agreed; type a number to switch.`,
+  cliOtherPhones: ({ list }: { list: string }) =>
+    `other columns also hold phone numbers: ${list}; make sure this is the right one, or switch with --column <number>`,
+  reportDiffers: ({ path }: { path: string }) =>
+    `File ${path} is a report with other numbers, or made from another file or phone column. Overwrite it`,
 };

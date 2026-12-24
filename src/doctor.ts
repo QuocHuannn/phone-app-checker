@@ -35,6 +35,8 @@ export interface DoctorInput {
   resolveAdapter?: (app: App) => void;
   /** Import every adapter module (the pre-0.2.0 behaviour); without it only the packages' presence is checked. */
   deep?: boolean;
+  /** Opens the database (default: `Store.open`); the CLI reports an upgrade through it. */
+  openStore?: (dataDir: string) => Store;
   listDevices: (adbPath?: string) => Promise<AdbDevice[]>;
   env: NodeJS.ProcessEnv;
 }
@@ -121,9 +123,9 @@ function configCheck(input: DoctorInput): { check: DoctorCheck; config: Config |
 }
 
 /** Opens the results database; `accounts` is what it recorded about them (none when it does not open). */
-function dataCheck(config: Config): { check: DoctorCheck; accounts: AccountState[] } {
+function dataCheck(config: Config, openStore: (dataDir: string) => Store): { check: DoctorCheck; accounts: AccountState[] } {
   try {
-    const store = Store.open(config.dataDir);
+    const store = openStore(config.dataDir);
     try {
       return { check: { name: 'data', level: 'ok', detail: config.dataDir }, accounts: store.listAccounts() };
     } finally {
@@ -206,7 +208,7 @@ export async function runDoctor(input: DoctorInput): Promise<DoctorCheck[]> {
   const { check, config } = configCheck(input);
   checks.push(check);
   if (config === undefined) return checks;
-  const data = dataCheck(config);
+  const data = dataCheck(config, input.openStore ?? Store.open);
   checks.push(data.check);
   for (const app of APPS) checks.push(await appCheck(app, config, input, data.accounts));
   return checks;

@@ -290,10 +290,11 @@ export function isReportHeader(line: string): boolean {
 function looksLikePriorReport(path: string): boolean {
   const fd = openSync(path, constants.O_RDONLY);
   try {
-    const buffer = Buffer.alloc(LONGEST_HEADER + 2);
+    // Room for the byte order mark a spreadsheet adds when it saves the report as UTF-8 again, and for the line break.
+    const buffer = Buffer.alloc(3 + LONGEST_HEADER + 2);
     const read = readSync(fd, buffer, 0, buffer.length, 0);
     if (read === 0) return true;
-    return isReportHeader(buffer.toString('utf8', 0, read).split(/\r?\n/, 1)[0] ?? '');
+    return isReportHeader(buffer.toString('utf8', 0, read).replace(/^\uFEFF/, '').split(/\r?\n/, 1)[0] ?? '');
   } finally {
     closeSync(fd);
   }

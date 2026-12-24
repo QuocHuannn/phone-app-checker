@@ -1,4 +1,4 @@
-import { chmodSync, closeSync, constants, fchmodSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, unlinkSync } from 'node:fs';
+import { chmodSync, closeSync, constants, fchmodSync, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { assertSafeAppRoot } from './paths.ts';
@@ -123,13 +123,46 @@ function describeOpenError(path: string, error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
 }
 
-/** SQLite's own wording ("file is not a database") says neither which file nor what to do about it. */
+/** SQLite primary result codes that say nothing against the file itself. */
+const SQLITE_TROUBLE: Record<number, 'space' | 'access' | 'busy'> = {
+  3: 'access', // PERM
+  5: 'busy', // BUSY
+  6: 'busy', // LOCKED
+  8: 'access', // READONLY
+  10: 'access', // IOERR
+  13: 'space', // FULL
+  14: 'access', // CANTOPEN
+};
+const FS_TROUBLE: Record<string, 'space' | 'access'> = {
+  ENOSPC: 'space',
+  EDQUOT: 'space',
+  EACCES: 'access',
+  EPERM: 'access',
+  EROFS: 'access',
+  EIO: 'access',
+};
+
+/**
+ * What went wrong and what to do about it, which SQLite's own wording never says. Only a file that is corrupt or
+ * not ours is called damaged: whoever moves a healthy database aside loses answers, usage and ban flags.
+ */
 function describeDatabaseError(path: string, error: unknown): Error {
-  if ((error as NodeJS.ErrnoException).code !== 'ERR_SQLITE_ERROR') return error instanceof Error ? error : new Error(String(error));
+  const { code = '', errcode = 0 } = error as NodeJS.ErrnoException & { errcode?: number };
+  const sqlite = code === 'ERR_SQLITE_ERROR';
+  const trouble = sqlite ? SQLITE_TROUBLE[errcode & 0xff] : FS_TROUBLE[code];
+  if (!sqlite && trouble === undefined) return error instanceof Error ? error : new Error(String(error));
   const reason = error instanceof Error ? error.message : String(error);
+  const advice = {
+    space: 'The disk is full. Your saved results are intact: free some space and try again.',
+    access: 'It cannot be read or written here. Your saved results are intact: check that the disk is connected and that you may write to this folder, then try again.',
+    busy: 'Another program is using it. Your saved results are intact: close other windows of this program and try again.',
+  };
   return new Error(
-    `Cannot open the results database ${path}: ${reason}. The file may be damaged or not a database. ` +
-      'It was left untouched: restore a backup, or move it aside to start a new one (earlier results are then not reused).',
+    `Cannot open the results database ${path}: ${reason}. ` +
+      (trouble === undefined
+        ? 'The file may be damaged or not a database. ' +
+          'It was left untouched: restore a backup, or move it aside to start a new one (earlier results are then not reused).'
+        : advice[trouble]),
     { cause: error },
   );
 }
@@ -195,49 +228,59 @@ const SIDECAR_SUFFIXES = ['-wal', '-shm', '-journal'] as const;
 /** Backups one database can accumulate; past that, the names belong to something else. */
 const MAX_BACKUPS = 99;
 
-/** Create the first free `<path>.v<version>.bak` (`.v3-2.bak`, ...), mode 0600, empty. Never follows or reuses an existing file. */
-function createBackupFile(path: string, version: number): string {
+/** Give the finished copy the first free name `<path>.v<version>.bak` (`.v3-2.bak`, ...). Never replaces an existing file. */
+function nameBackup(temporary: string, path: string, version: number): string {
   for (let suffix = 1; suffix <= MAX_BACKUPS; suffix += 1) {
     const backup = suffix === 1 ? `${path}.v${version}.bak` : `${path}.v${version}-${suffix}.bak`;
     try {
-      closeSync(openSync(backup, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | NOFOLLOW, 0o600));
-      return backup;
+      linkSync(temporary, backup);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      if (lstatSync(backup, { throwIfNoEntry: false }) !== undefined) continue;
+      const code = (error as NodeJS.ErrnoException).code ?? '';
+      // A disk without hard links (exFAT, some network drives). The name is free, and only this user can take it.
+      if (!['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS'].includes(code)) throw error;
+      renameSync(temporary, backup);
     }
+    return backup;
   }
   throw new Error(`${MAX_BACKUPS} backups of ${path} already exist; remove some before it can be upgraded`);
 }
 
 /**
- * Copy the last committed state of the database (its WAL included) into a backup next to it. The caller holds
- * the write lock, so nothing can change in between; the copy is read over a second connection because SQLite
- * refuses VACUUM inside a transaction. On any error the unfinished copy is removed and the upgrade must not run.
+ * Copy the last committed state of the database (its WAL included) into a backup next to it and return its path.
+ * The caller holds the write lock, so nothing can change in between and nobody else uses the temporary name; the
+ * copy is read over a second connection because SQLite refuses VACUUM inside a transaction. It gets its real name
+ * only when it is complete and flushed. On any error the upgrade must not run.
  */
-function backupDatabase(path: string, version: number): void {
-  const backup = createBackupFile(path, version);
+function backupDatabase(path: string, version: number): string {
+  const temporary = `${path}.backup.tmp`;
+  // Left behind by an upgrade that was killed.
+  for (const suffix of ['', ...SIDECAR_SUFFIXES]) rmSync(temporary + suffix, { force: true });
   try {
+    closeSync(openSync(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | NOFOLLOW, 0o600));
     const source = new DatabaseSync(path, { readOnly: true });
     try {
-      source.prepare('VACUUM INTO ?').run(backup);
+      source.prepare('VACUUM INTO ?').run(temporary);
     } finally {
       source.close();
     }
     // SQLite does not flush the copy itself, and the upgrade right after it is flushed.
-    const fd = openSync(backup, constants.O_RDWR | NOFOLLOW);
+    const fd = openSync(temporary, constants.O_RDWR | NOFOLLOW);
     try {
       fsyncSync(fd);
     } finally {
       closeSync(fd);
     }
-  } catch (error) {
-    unlinkSync(backup);
-    throw error;
+    return nameBackup(temporary, path, version);
+  } finally {
+    rmSync(temporary, { force: true });
   }
 }
 
 export class Store {
   readonly db: DatabaseSync;
+  /** Copy of the previous database, when opening it upgraded it; the caller tells the user. */
+  readonly upgradeBackup: string | undefined;
   private depth = 0;
   /** Statements are parsed and planned once per store; hot paths run them thousands of times per batch loop. */
   private readonly stmts = new Map<string, StatementSync>();
@@ -258,7 +301,7 @@ export class Store {
       // header, which a database from a newer version must not see.
       this.assertSupportedVersion();
       this.db.exec('PRAGMA journal_mode = WAL');
-      this.migrate(path);
+      this.upgradeBackup = this.migrate(path);
     } catch (error) {
       // Do not leave a handle (and its file locks) behind when the file is unusable.
       this.db.close();
@@ -311,67 +354,80 @@ export class Store {
    * Step 1 creates the tables the first release shipped; step 2 adds `failed_checks`, the table
    * a v1 database (which already has results + accounts) gained; step 3 adds per-account batch
    * latency columns; step 4 adds `needs_recheck` and sets it for every WhatsApp `not_found`, because
-   * versions up to 0.3.0 also stored that when WhatsApp gave no answer at all, and `unanswered_at`.
+   * versions up to 0.3.0 also stored that when WhatsApp gave no answer at all, and `unanswered_checks`.
+   * Returns the backup, if one was needed; it is removed again when the upgrade is rolled back.
    */
-  private migrate(path: string): void {
+  private migrate(path: string): string | undefined {
     // Looked at first without the lock: opening an up-to-date database must not wait for a running check.
-    if (this.schemaVersion() === SCHEMA_VERSION) return;
-    this.transaction(() => {
-      // Read again under the write lock: another process may have upgraded the file in the meantime.
-      const version = this.assertSupportedVersion();
-      if (version === SCHEMA_VERSION) return;
-      if (version > 0) backupDatabase(path, version);
-      if (version < 1) {
-        this.db.exec(`
-          CREATE TABLE IF NOT EXISTS results (
-            e164 TEXT NOT NULL,
-            app TEXT NOT NULL,
-            status TEXT NOT NULL,
-            checked_at INTEGER NOT NULL,
-            PRIMARY KEY (e164, app)
-          );
-          CREATE TABLE IF NOT EXISTS accounts (
-            app TEXT NOT NULL,
-            name TEXT NOT NULL,
-            cooldown_until INTEGER NOT NULL DEFAULT 0,
-            disabled_reason TEXT,
-            day TEXT NOT NULL DEFAULT '',
-            used_today INTEGER NOT NULL DEFAULT 0,
-            next_allowed_at INTEGER NOT NULL DEFAULT 0,
-            PRIMARY KEY (app, name)
-          );
-          PRAGMA user_version = 1;
-        `);
-      }
-      if (version < 2) {
-        this.db.exec(`
-          CREATE TABLE IF NOT EXISTS failed_checks (
-            e164 TEXT NOT NULL,
-            app TEXT NOT NULL,
-            failures INTEGER NOT NULL,
-            last_failed_at INTEGER NOT NULL,
-            PRIMARY KEY (e164, app)
-          );
-          PRAGMA user_version = 2;
-        `);
-      }
-      if (version < 3) {
-        this.db.exec(`
-          ALTER TABLE accounts ADD COLUMN last_batch_ms REAL;
-          ALTER TABLE accounts ADD COLUMN avg_batch_ms REAL;
-          ALTER TABLE accounts ADD COLUMN batches_done INTEGER NOT NULL DEFAULT 0;
-          PRAGMA user_version = 3;
-        `);
-      }
-      if (version < 4) {
-        this.db.exec(`
-          ALTER TABLE results ADD COLUMN needs_recheck INTEGER NOT NULL DEFAULT 0;
-          ALTER TABLE results ADD COLUMN unanswered_at INTEGER;
-          UPDATE results SET needs_recheck = 1 WHERE app = 'whatsapp' AND status = 'not_found';
-          PRAGMA user_version = 4;
-        `);
-      }
-    });
+    if (this.schemaVersion() === SCHEMA_VERSION) return undefined;
+    let backup: string | undefined;
+    try {
+      this.transaction(() => {
+        // Read again under the write lock: another process may have upgraded the file in the meantime.
+        const version = this.assertSupportedVersion();
+        if (version === SCHEMA_VERSION) return;
+        if (version > 0) backup = backupDatabase(path, version);
+        if (version < 1) {
+          this.db.exec(`
+            CREATE TABLE IF NOT EXISTS results (
+              e164 TEXT NOT NULL,
+              app TEXT NOT NULL,
+              status TEXT NOT NULL,
+              checked_at INTEGER NOT NULL,
+              PRIMARY KEY (e164, app)
+            );
+            CREATE TABLE IF NOT EXISTS accounts (
+              app TEXT NOT NULL,
+              name TEXT NOT NULL,
+              cooldown_until INTEGER NOT NULL DEFAULT 0,
+              disabled_reason TEXT,
+              day TEXT NOT NULL DEFAULT '',
+              used_today INTEGER NOT NULL DEFAULT 0,
+              next_allowed_at INTEGER NOT NULL DEFAULT 0,
+              PRIMARY KEY (app, name)
+            );
+            PRAGMA user_version = 1;
+          `);
+        }
+        if (version < 2) {
+          this.db.exec(`
+            CREATE TABLE IF NOT EXISTS failed_checks (
+              e164 TEXT NOT NULL,
+              app TEXT NOT NULL,
+              failures INTEGER NOT NULL,
+              last_failed_at INTEGER NOT NULL,
+              PRIMARY KEY (e164, app)
+            );
+            PRAGMA user_version = 2;
+          `);
+        }
+        if (version < 3) {
+          this.db.exec(`
+            ALTER TABLE accounts ADD COLUMN last_batch_ms REAL;
+            ALTER TABLE accounts ADD COLUMN avg_batch_ms REAL;
+            ALTER TABLE accounts ADD COLUMN batches_done INTEGER NOT NULL DEFAULT 0;
+            PRAGMA user_version = 3;
+          `);
+        }
+        if (version < 4) {
+          this.db.exec(`
+            ALTER TABLE results ADD COLUMN needs_recheck INTEGER NOT NULL DEFAULT 0;
+            CREATE TABLE unanswered_checks (
+              e164 TEXT NOT NULL,
+              app TEXT NOT NULL,
+              sent_at INTEGER NOT NULL,
+              PRIMARY KEY (e164, app)
+            );
+            UPDATE results SET needs_recheck = 1 WHERE app = 'whatsapp' AND status = 'not_found';
+            PRAGMA user_version = 4;
+          `);
+        }
+      });
+    } catch (error) {
+      if (backup !== undefined) rmSync(backup, { force: true });
+      throw error;
+    }
+    return backup;
   }
 
   /** Run `fn` atomically. Re-entrant: nested calls join the outer transaction. */
@@ -411,16 +467,27 @@ export class Store {
   }
 
   /**
-   * When a kept yes/not_found was last asked again and came back `unknown`, by E.164; only numbers for which
-   * that happened since their answer. The answer's own `checkedAt` does not move then, so without this an old
-   * answer that cannot be refreshed would always look like the number tried longest ago.
+   * When numbers were last sent to a platform without a stored answer to show for it: throttled, failed or timed
+   * out, cut off by a crash, or `unknown` while an older yes/not_found was kept. By E.164. It lives in a table of
+   * its own (`unanswered_checks`) because a row in `results` would be an answer nobody gave.
    */
   unansweredSince(app: App): Map<string, number> {
-    const rows = this.stmt('SELECT e164, unanswered_at FROM results WHERE app = ? AND unanswered_at IS NOT NULL').all(app) as unknown as {
+    const rows = this.stmt('SELECT e164, sent_at FROM unanswered_checks WHERE app = ?').all(app) as unknown as {
       e164: string;
-      unanswered_at: number;
+      sent_at: number;
     }[];
-    return new Map(rows.map((row) => [row.e164, row.unanswered_at]));
+    return new Map(rows.map((row) => [row.e164, row.sent_at]));
+  }
+
+  /** Note that these numbers are being sent; `saveResults` removes the note of every number that gets an answer. */
+  recordSent(app: App, e164s: Iterable<string>, sentAt: number): void {
+    const stmt = this.stmt(
+      `INSERT INTO unanswered_checks (e164, app, sent_at) VALUES (?, ?, ?)
+       ON CONFLICT (e164, app) DO UPDATE SET sent_at = excluded.sent_at`,
+    );
+    this.transaction(() => {
+      for (const e164 of e164s) stmt.run(e164, app, sentAt);
+    });
   }
 
   /** Upsert a batch of results in one transaction. An `unknown` leaves an earlier yes/not_found (and its re-check mark) alone. */
@@ -428,15 +495,16 @@ export class Store {
     if (results.size === 0) return;
     const stmt = this.stmt(
       `INSERT INTO results (e164, app, status, checked_at) VALUES (?, ?, ?, ?)
-       ON CONFLICT (e164, app) DO UPDATE SET status = excluded.status, checked_at = excluded.checked_at, needs_recheck = 0, unanswered_at = NULL
+       ON CONFLICT (e164, app) DO UPDATE SET status = excluded.status, checked_at = excluded.checked_at, needs_recheck = 0
        WHERE excluded.status <> 'unknown' OR results.status = 'unknown'`,
     );
-    const kept = this.stmt('UPDATE results SET unanswered_at = ? WHERE e164 = ? AND app = ?');
+    const settled = this.stmt('DELETE FROM unanswered_checks WHERE e164 = ? AND app = ?');
     const answered = this.stmt('DELETE FROM failed_checks WHERE e164 = ? AND app = ?');
     this.transaction(() => {
       for (const [e164, status] of results) {
         // No row changed: an earlier yes/not_found stays, and only the attempt is noted.
-        if (Number(stmt.run(e164, app, status, checkedAt).changes) === 0) kept.run(checkedAt, e164, app);
+        if (Number(stmt.run(e164, app, status, checkedAt).changes) === 0) this.recordSent(app, [e164], checkedAt);
+        else settled.run(e164, app);
         // Any answer, even `unknown`, proves the number itself does not break the check.
         answered.run(e164, app);
       }

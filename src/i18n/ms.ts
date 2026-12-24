@@ -507,4 +507,10 @@ export const ms = {
   resetLoginInstead: 'Log masuk semula sekarang?',
   resetConfirm: 'Tetap guna akaun ini semula sekarang?',
   resetNothing: ({ app, account }) => `Akaun ${app} "${account}" tidak berehat atau dinyahaktifkan; tiada apa-apa untuk dipadam.`,
+  previewOtherPhones: ({ list }) =>
+    `Lajur lain juga mengandungi nombor telefon: ${list}. Pastikan ini lajur orang yang telah bersetuju; taip nombor untuk menukar.`,
+  cliOtherPhones: ({ list }) =>
+    `lajur lain juga mengandungi nombor telefon: ${list}; pastikan lajurnya betul, atau tukar dengan --column <nombor>`,
+  reportDiffers: ({ path }) =>
+    `Fail ${path} ialah laporan dengan nombor lain, atau dibuat daripada fail atau lajur telefon lain. Timpa`,
 } satisfies Catalog;

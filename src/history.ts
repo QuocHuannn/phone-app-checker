@@ -37,6 +37,8 @@ export interface RunEntry {
   report: string;
   /** Absolute path of the dashboard run log, or '' when the run had none (it is pruned on its own schedule). */
   log: string;
+  /** 1-based position of the phone column in the CSV; absent for runs recorded before 0.4.0. */
+  column?: number;
   /** Absent for runs recorded before 0.4.0. */
   counts?: RunCounts;
   /** Absent for runs recorded before 0.4.0, or when the file could not be looked at. */
@@ -91,6 +93,7 @@ function parseRun(entry: unknown): RunEntry | undefined {
     rows: run.rows,
     report: run.report,
     log: run.log ?? '',
+    ...(isCount(run.column) ? { column: run.column } : {}),
     ...(counts === undefined ? {} : { counts }),
     ...(reportStamp === undefined ? {} : { reportStamp }),
   };

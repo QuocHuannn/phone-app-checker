@@ -174,8 +174,10 @@ jobs:
             exit 0
           fi
           # A release that existed before this run keeps its text, but the checksums are always those of the files beside it.
+          # Read first, on its own: in a pipe a failure would go unnoticed, and the text would be replaced by nothing.
+          body="$(gh release view "$TAG" --json body --jq .body)"
           gh release upload "$TAG" "${files[@]}" --clobber
-          gh release view "$TAG" --json body --jq .body | tr -d '\r' | awk '
+          printf '%s\n' "$body" | tr -d '\r' | awk '
             /^<!-- checksums -->$/ { skip = 1; fences = 0; next }
             skip { if (/^```$/ && ++fences == 2) skip = 0; next }
             { print }' > "$notes"

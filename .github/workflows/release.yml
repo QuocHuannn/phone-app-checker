@@ -1,7 +1,7 @@
 name: Release
 
-# Builds the macOS Apple Silicon portable archive for a version tag, verifies it in a clean room,
-# and attaches the archive and its SHA-256 to the GitHub Release (created if it does not exist).
+# Builds the macOS Apple Silicon archive and the Windows x64 zip (beta) for a version tag, verifies each in a clean room,
+# and only when both are fine attaches them and their SHA-256 to the GitHub Release (created if it does not exist).
 # Uses only the automatic GITHUB_TOKEN; no other secrets.
 on:
   push:
@@ -15,22 +15,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build-macos-arm64:
-    name: build and verify (macos-15)
-    runs-on: macos-15
-    timeout-minutes: 45
-    permissions:
-      contents: write
+  check-tag:
+    name: tag, version and changelog
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-node@v7
-        with:
-          node-version: "24"
-          cache: npm
       - name: Tag matches package.json version and sits on main
+        id: tag
         env:
           TAG: ${{ github.ref_name }}
         run: |
@@ -48,7 +45,27 @@ jobs:
             echo "CHANGELOG.md has no non-empty section for $version" >&2
             exit 1
           fi
-          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Hand the changelog section to the last job
+        uses: actions/upload-artifact@v7
+        with:
+          name: changelog-section
+          path: ${{ runner.temp }}/changelog-section.md
+          if-no-files-found: error
+
+  build-macos:
+    name: build and verify (macos-15)
+    needs: check-tag
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
       - run: npm ci
       - run: npm run typecheck
       - run: npm run licenses:check
@@ -61,39 +78,95 @@ jobs:
         run: npm run release:build
       - name: Verify archive (clean room, checks V1-V21)
         run: npm run release:verify
-      - name: Checksums
-        run: |
-          cd dist
-          shasum -a 256 -c "phone-app-checker-${VERSION}-macos-arm64.tar.gz.sha256"
-          ls -l "phone-app-checker-${VERSION}-macos-arm64.tar.gz"*
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v7
         with:
-          name: phone-app-checker-${{ env.VERSION }}-macos-arm64
+          name: phone-app-checker-${{ needs.check-tag.outputs.version }}-macos-arm64
           path: |
-            dist/phone-app-checker-${{ env.VERSION }}-macos-arm64.tar.gz
-            dist/phone-app-checker-${{ env.VERSION }}-macos-arm64.tar.gz.sha256
+            dist/phone-app-checker-${{ needs.check-tag.outputs.version }}-macos-arm64.tar.gz
+            dist/phone-app-checker-${{ needs.check-tag.outputs.version }}-macos-arm64.tar.gz.sha256
           if-no-files-found: error
+
+  build-windows:
+    name: build and verify (windows-2025)
+    needs: check-tag
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - name: Tests
+        env:
+          HOME: ${{ runner.temp }}/home
+          USERPROFILE: ${{ runner.temp }}/home
+        run: |
+          node -e "fs.mkdirSync(process.env.HOME, { recursive: true })"
+          npm test
+      - name: Build zip
+        run: npm run release:build:windows
+      - name: Verify zip (clean room, checks W1-W20)
+        run: npm run release:verify:windows
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: phone-app-checker-${{ needs.check-tag.outputs.version }}-windows-x64
+          path: |
+            dist/phone-app-checker-${{ needs.check-tag.outputs.version }}-windows-x64.zip
+            dist/phone-app-checker-${{ needs.check-tag.outputs.version }}-windows-x64.zip.sha256
+          if-no-files-found: error
+
+  publish:
+    name: publish
+    needs: [check-tag, build-macos, build-windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        env:
+          VERSION: ${{ needs.check-tag.outputs.version }}
+        run: |
+          cd dist
+          cat "phone-app-checker-${VERSION}-macos-arm64.tar.gz.sha256" "phone-app-checker-${VERSION}-windows-x64.zip.sha256" > "$RUNNER_TEMP/checksums.txt"
+          sha256sum --check --strict "$RUNNER_TEMP/checksums.txt"
+          ls -l
       - name: Attach to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.check-tag.outputs.version }}
         run: |
-          archive="dist/phone-app-checker-${VERSION}-macos-arm64.tar.gz"
+          macos="dist/phone-app-checker-${VERSION}-macos-arm64.tar.gz"
+          windows="dist/phone-app-checker-${VERSION}-windows-x64.zip"
+          checksums="$RUNNER_TEMP/checksums.txt"
           notes="$RUNNER_TEMP/notes.md"
           {
             cat .github/release-template.md
             printf '## What is in %s\n\n' "$TAG"
-            cat "$RUNNER_TEMP/changelog-section.md"
+            cat dist/changelog-section.md
             printf '\n<!-- checksums -->\n### SHA-256\n\n```\n'
-            cat "$archive.sha256"
+            cat "$checksums"
             printf '```\n'
           } > "$notes"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --verify-tag --title "phone-app-checker ${VERSION}" --notes-file "$notes"
           fi
-          gh release upload "$TAG" "$archive" "$archive.sha256" --clobber
+          gh release upload "$TAG" "$macos" "$macos.sha256" "$windows" "$windows.sha256" --clobber
           body="$(gh release view "$TAG" --json body --jq .body)"
           case "$body" in
             *"<!-- checksums -->"*) ;;
@@ -101,7 +174,7 @@ jobs:
               # A release that existed before this run keeps its text; only the checksum block is appended.
               {
                 printf '%s\n\n<!-- checksums -->\n### SHA-256\n\n```\n' "$body"
-                cat "$archive.sha256"
+                cat "$checksums"
                 printf '```\n'
               } > "$RUNNER_TEMP/notes-existing.md"
               gh release edit "$TAG" --notes-file "$RUNNER_TEMP/notes-existing.md"

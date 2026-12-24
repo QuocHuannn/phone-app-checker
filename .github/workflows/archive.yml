@@ -1,7 +1,7 @@
 name: Archive
 
-# Builds and verifies the macOS archive on pull requests that can change it, so a broken build, audit
-# gate or V-check shows up before a release tag. Path-filtered, so it must not be a required check:
+# Builds and verifies the macOS archive and the Windows zip on pull requests that can change it, so a broken build, audit
+# gate, V-check or W-check shows up before a release tag. Path-filtered, so it must not be a required check:
 # a required check that never starts would block every other pull request.
 on:
   pull_request:
@@ -12,6 +12,9 @@ on:
       - "release/**"
       - "scripts/**"
       - "src/**"
+      # The checks of the zip use them.
+      - "tests/fixtures/v0.1.0/**"
+      - "tests/helpers/**"
       - "tsconfig.build.json"
 
 permissions:
@@ -44,6 +47,33 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: macos-arm64-preview
+          path: dist/phone-app-checker-*
+          if-no-files-found: error
+          retention-days: 7
+
+  windows:
+    name: build and verify zip (windows-2025)
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - name: Build zip
+        run: npm run release:build:windows
+      - name: Verify zip (clean room, checks W1-W20)
+        run: npm run release:verify:windows
+      # Also when a check failed: then somebody will want to look at it. Not a release.
+      - name: Keep the zip for a week
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-x64-preview
           path: dist/phone-app-checker-*
           if-no-files-found: error
           retention-days: 7

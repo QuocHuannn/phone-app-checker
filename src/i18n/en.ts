@@ -44,9 +44,8 @@ export const en = {
 
   // 1 - check a CSV.
   checkNoAccounts: 'No account is logged in yet, so nothing can be checked.',
-  checkLoginNow: 'Log in an account now?',
   checkStarting: ({ apps }: { apps: string }) =>
-    `Starting the check with: ${apps}. It can take a long time; press Ctrl+C once to stop and save the report.`,
+    `Starting the check with: ${apps}. It can take a long time; press Ctrl+C once to stop and save the result.`,
 
   // Login.
   accountNameInvalid: 'Use only letters without accents, digits, "-" or "_" (up to 32 characters, starting with a letter or digit).',
@@ -63,12 +62,11 @@ export const en = {
     'You need: the username and password of a Matrix account, and the address of its server (usually matrix.org). The password is used once and never saved. An account without a password of its own does not work (see docs/matrix-setup.md).',
 
   // Choosing how to log in.
-  loginMethodInvalid: ({ max }: { max: number }) => `Please type a number from 1 to ${max}.`,
   whatsappMethodIntro: 'How do you want to link WhatsApp?',
   whatsappMethodCode: 'Link with your phone number: type an 8-character code on your phone (recommended)',
   whatsappMethodQr: 'Scan a QR code with your phone',
   whatsappMethodCodeDetail: 'On the phone: WhatsApp > Settings > Linked devices > Link with phone number',
-  whatsappPhonePrompt: 'Phone number of the WhatsApp account you are linking, with country code (for example +84901234567; b = back): ',
+  whatsappPhonePrompt: 'Phone number of the WhatsApp account you are linking, with country code (for example +84901234567 · Esc or b back): ',
   whatsappPhoneInvalid: 'This does not look like a valid phone number. Include the country code, for example +84901234567.',
   telegramMethodIntro: 'How do you want to log in to Telegram?',
   telegramMethodQr: 'Scan a QR code with the Telegram app on your phone',
@@ -87,9 +85,9 @@ export const en = {
   tgOpened: 'Opened in your browser. Come back to this window when you have both codes.',
   tgOpenFailed: 'Could not open the browser. Open the address above by hand.',
   telegramSecretNote: 'Both codes stay on this computer. The api_hash is a secret: it is not shown while you type; never send it to anyone.',
-  telegramApiIdPrompt: 'api_id (digits only; b = back): ',
+  telegramApiIdPrompt: 'api_id (digits only · Esc or b back): ',
   telegramApiIdInvalid: 'The api_id is a number made of digits only, for example 1234567.',
-  telegramApiHashPrompt: 'api_hash (32 characters 0-9 and a-f, hidden while you type; b = back): ',
+  telegramApiHashPrompt: 'api_hash (32 characters 0-9 and a-f, hidden while you type · Esc or b back): ',
   telegramApiHashInvalid: 'The api_hash is exactly 32 characters made of digits 0-9 and letters a-f. Copy it again from my.telegram.org/apps.',
   telegramApiIdLooksLikeHash: 'That looks like the api_hash (the long code). The api_id is the short number shown above it.',
   telegramApiHashLooksLikeId: 'That looks like the api_id (the short number). The api_hash is the long 32-character code shown below it.',
@@ -171,8 +169,8 @@ export const en = {
     `Zalo says this account has searched too many phone numbers (${reason}). Let it rest until tomorrow, and check fewer numbers a day.`,
   zaloErrSession: ({ account, reason }: { account: string; reason: string }) =>
     `Zalo rejected the saved login (${reason}): the account is logged out or blocked. Open Zalo on the phone to check, then log in again: login zalo --account ${account}`,
-  lineEmailPrompt: 'E-mail of the LINE account (b = back): ',
-  linePasswordPrompt: 'LINE password (not shown while you type; b = back): ',
+  lineEmailPrompt: 'E-mail of the LINE account (Esc or b back): ',
+  linePasswordPrompt: 'LINE password (not shown while you type · Esc or b back): ',
   lineErrService:
     "LINE's own service is failing right now (HTTP 404); your account and this computer are fine. Do not scan the code or log in again: that does not help and can end a login that still works. Try again in a few hours.",
   lineErrNoScan: 'Nobody scanned the LINE code in time. Run the login again and scan it with the LINE app right away.',
@@ -223,6 +221,7 @@ export const en = {
   keyHintRowKey: 'or press the key in front of a row',
   keyHintTick: 'Space ticks',
   keyHintDone: 'Enter done',
+  keyHintScroll: 'PgUp/PgDn show more',
   keyHintLogInAgain: 'log in again',
   keyHintEndRest: 'end the rest',
   // The same for a numbered list, where every answer is typed and ends with Enter.
@@ -250,7 +249,7 @@ export const en = {
   // Shown while a login runs (QR codes, pairing codes, prompts).
   qrPlainNote: 'Plain-text QR code (no colours). If it will not scan, use a light terminal theme or a normal colour terminal (without NO_COLOR).',
   qrTooBig: ({ needColumns, needRows, haveColumns, haveRows }: { needColumns: number; needRows: number; haveColumns: number; haveRows: number }) =>
-    `The QR code does not fit in this window (it needs at least ${needColumns} columns x ${needRows} rows; this window is ${haveColumns} x ${haveRows}). Enlarge the window, or press Cmd+minus to make the text smaller: the code is drawn again as soon as it fits.`,
+    `The QR code does not fit in this window (it needs at least ${needColumns} columns x ${needRows} rows; this window is ${haveColumns} x ${haveRows}). Enlarge the window, or choose a smaller text size: the code is drawn again as soon as it fits.`,
   qrRefreshed: ({ count }: { count: number }) =>
     `New QR code (#${count}). The previous code no longer works. This one lasts about 20 seconds, then the next one replaces it automatically.`,
   qrFirst: 'This code lasts about 60 seconds, then a new code replaces it automatically.',
@@ -258,7 +257,7 @@ export const en = {
   whatsappQrReconnecting: ({ attempt, max }: { attempt: number; max: number }) =>
     `The connection to WhatsApp dropped before the code was scanned. Trying again (${attempt}/${max}).`,
   whatsappQrFailedHint:
-    'QR code not working? Use the pairing code instead: choose 2 in the menu, then WhatsApp, then option 1 (or run: login whatsapp --method code --phone +84...).',
+    'QR code not working? Log in again and link by phone number instead (or run: login whatsapp --method code --phone +84...).',
   whatsappQrTitle: 'Scan this QR code with the phone that owns the WhatsApp account.',
   whatsappQrSteps: 'On the phone: WhatsApp > Settings > Linked devices > Link a device, then point the camera at the code.',
   whatsappPairingCode: ({ code }: { code: string }) => `Pairing code: ${code}`,
@@ -267,24 +266,24 @@ export const en = {
   zaloQrTitle: 'Scan this QR code with the Zalo app on your phone.',
   zaloQrSteps: 'In Zalo tap the QR scanner icon next to the search bar, scan the code, then confirm the login on the phone.',
   zaloQrFile: ({ path }: { path: string }) => `This window cannot show the code; scan this picture instead: ${path}`,
-  zaloQrOpened: 'The QR picture was opened on this Mac.',
+  zaloQrOpened: 'The QR picture was opened on this computer.',
   zaloQrScanned: 'QR code scanned. Confirm the login on your phone.',
   zaloQrExpired: ({ attempt, max }: { attempt: number; max: number }) => `The QR code expired. Making a new one (${attempt}/${max}).`,
   zaloQrGaveUp: 'The QR code expired too many times. Run the login again.',
   zaloQrDeclined: 'Zalo login was declined on the phone.',
-  threemaIdPrompt: 'Threema Gateway ID (8 characters, starts with *, for example *ABCDEFG; b = back): ',
-  threemaSecretPrompt: 'Threema Gateway API secret (not shown while you type; b = back): ',
+  threemaIdPrompt: 'Threema Gateway ID (8 characters, starts with *, for example *ABCDEFG · Esc or b back): ',
+  threemaSecretPrompt: 'Threema Gateway API secret (not shown while you type · Esc or b back): ',
   threemaIdInvalid: 'A Gateway ID is "*" followed by 7 capital letters or digits, for example *ABCDEFG. Try again.',
-  matrixHomeserverPrompt: ({ url }: { url: string }) => `Matrix homeserver address (Enter = ${url}; b = back): `,
+  matrixHomeserverPrompt: ({ url }: { url: string }) => `Matrix homeserver address (Enter = ${url} · Esc or b back): `,
   matrixHomeserverInvalid: 'Type an address that starts with https://, for example https://matrix.org. Try again.',
-  matrixUserPrompt: 'Matrix username (for example alice, or @alice:matrix.org; b = back): ',
-  matrixPasswordPrompt: 'Matrix password (not shown while you type; used once, never saved; b = back): ',
+  matrixUserPrompt: 'Matrix username (for example alice, or @alice:matrix.org · Esc or b back): ',
+  matrixPasswordPrompt: 'Matrix password (not shown while you type; used once, never saved · Esc or b back): ',
   matrixTermsIntro: ({ server }: { server: string }) => `The identity server ${server} asks you to accept its terms before it answers lookups. Read them here:`,
-  matrixTermsPrompt: 'Do you accept these terms? (y/n; b = back): ',
+  matrixTermsPrompt: 'Do you accept these terms? (y/n · Esc or b back): ',
   matrixTermsDeclined: 'The terms were not accepted; nothing was saved.',
-  telegramPhonePrompt: 'Telegram phone number (international format, for example +84901234567; b = back): ',
-  telegramCodePrompt: 'Login code sent by Telegram (not shown while you type; b = back): ',
-  telegramPasswordPrompt: 'Two-step verification password (not shown while you type; b = back): ',
+  telegramPhonePrompt: 'Telegram phone number (international format, for example +84901234567 · Esc or b back): ',
+  telegramCodePrompt: 'Login code sent by Telegram (not shown while you type · Esc or b back): ',
+  telegramPasswordPrompt: 'Two-step verification password (not shown while you type · Esc or b back): ',
   telegramInvalidCode: 'Invalid code, try again.',
   telegramInvalidPassword: 'Invalid password, try again.',
   telegramQrTitle: 'Scan this QR code with the Telegram app on your phone.',
@@ -318,7 +317,7 @@ export const en = {
 
   // v0.2.0: recent files, CSV preview, checklist, QR gate, accounts actions, guide pages.
   accountsWord: ({ count }: { count: number }) => (count === 1 ? '1 account' : `${count} accounts`),
-  recentClear: 'Clear the list and stop remembering files',
+  recentClear: 'Forget the recent files and stop remembering them',
   recentConfirm: 'Clear the recent files and stop remembering them?',
   recentCleared: 'Recent files cleared; remembering is now off.',
   recentMissing: 'missing',
@@ -357,7 +356,7 @@ export const en = {
   dashDone: 'done',
   dashCounts: ({ yes, notFound, unknown }: { yes: number; notFound: number; unknown: number }) => `yes ${yes} · not found ${notFound} · unknown ${unknown}`,
   dashRoom: ({ list }: { list: string }) => `Left today: ${list}`,
-  dashHintStop: 'Ctrl+C stops and saves the report (run again to continue)',
+  dashHintStop: 'Ctrl+C stops and saves the result (run again to continue)',
   dashHintPower: 'keep the computer on and plugged in',
   dashStopping: 'Stopping: waiting for the current batch to finish',
   dashDetailsFile: ({ path }: { path: string }) => `Log: ${path}`,
@@ -368,7 +367,6 @@ export const en = {
   notifyIncomplete: ({ done, total }: { done: number; total: number }) => `Check ended early: ${done} of ${total} checks done. The report says what is missing.`,
   progressPercent: ({ percent, done, total }: { percent: number; done: number; total: number }) =>
     `progress ${percent}% ${done}/${total}`,
-  progressRestingUntil: ({ clock }: { clock: string }) => `resting until ${clock}`,
   summaryDone: ({ time, numbers, unfinished }: { time: string; numbers: number; unfinished: number }) =>
     `Done in ${time} · ${numbers} numbers · ${unfinished} unfinished`,
   summaryNumbers: ({ total, valid, invalid }: { total: number; valid: number; invalid: number }) =>
@@ -408,7 +406,7 @@ export const en = {
   cliAccountReady: 'ready',
   cliAccountDisabled: ({ reason }: { reason: string }) => `DISABLED: ${reason}`,
   cliAccountCooling: ({ time }: { time: string }) => `cooling down until ${time}`,
-  cliNoAccounts: 'No accounts yet. Log in first (menu item 2, or run: phone-app-checker login <app> --account <name>).',
+  cliNoAccounts: 'No accounts yet. Log in first (menu item 3, or run: phone-app-checker login <app> --account <name>).',
   cliNoResetState: ({ app, account }: { app: string; account: string }) =>
     `No recorded state for ${app} account "${account}"; nothing to reset.`,
   cliResetDone: ({ app, account }: { app: string; account: string }) =>
@@ -479,13 +477,12 @@ export const en = {
   themeHighContrast: 'High contrast',
 
   // v0.4.0: report updates, column choice, history counts, account states.
-  appsOff: 'turned off in the config',
   reportFolderMissing: ({ path }: { path: string }) => `The folder ${path} does not exist. Create it`,
-  reportFolderFailed: ({ path }: { path: string }) => `The folder ${path} could not be created. Choose another place for the report.`,
-  reportFolderReadOnly: ({ path }: { path: string }) => `The folder ${path} does not allow new files. Choose another place for the report.`,
-  reportIsInput: 'The report cannot replace the phone list itself. Choose another name.',
-  reportInDataFolder: 'The report cannot go in the data folder of this program. Choose another place.',
-  reportPathUnusable: ({ path }: { path: string }) => `This cannot be used as a report file: ${path}`,
+  reportFolderFailed: ({ path }: { path: string }) => `The folder ${path} could not be created. Choose another place for the result file.`,
+  reportFolderReadOnly: ({ path }: { path: string }) => `The folder ${path} does not allow new files. Choose another place for the result file.`,
+  reportIsInput: 'The result file cannot replace the phone list itself. Choose another name.',
+  reportInDataFolder: 'The result file cannot go in the data folder of this program. Choose another place.',
+  reportPathUnusable: ({ path }: { path: string }) => `This cannot be used as a result file: ${path}`,
   historyReportChanged: 'The result file was edited or replaced after this check. The numbers here are those of the check itself.',
   historyFromFile: 'An older version recorded this check without its numbers, so these are read from the result file as it is now.',
   cliAccountNoSession: 'no session: log in again',
@@ -994,10 +991,10 @@ export const en = {
   settingsRecentsStarted: 'Files you use from now on are remembered.',
   settingsAppsIntro: 'The limit is how many people each account may look up in a day. Changes apply from the next check.',
   settingsLimitRisk: 'The higher the limit, the more likely an app restricts or blocks your account.',
-  settingsColUse: 'use',
-  settingsColLimit: 'daily limit',
-  settingsColStandard: 'recommended',
-  settingsColAccounts: 'accounts',
+  settingsColUse: 'USE',
+  settingsColLimit: 'DAILY LIMIT',
+  settingsColStandard: 'RECOMMENDED',
+  settingsColAccounts: 'ACCOUNTS',
   settingsUseOn: 'on',
   settingsUseOff: 'off',
   settingsToggle: 'on/off',
@@ -1042,14 +1039,14 @@ export const en = {
   privOwnFiles: 'Your own files are never changed. Take the person out of these yourself:',
   privFileContains: ({ path }: { path: string }) => `${path} (contains the number)`,
   privFileUnsearched: ({ path }: { path: string }) => `${path} (could not be searched: open it and look)`,
-  privFilesClean: ({ count }: { count: number }) => `Other lists and reports the program knows of, without this number: ${count}.`,
+  privFilesClean: ({ count }: { count: number }) => `Other lists and result files the program knows of, without this number: ${count}.`,
   privElsewhere: 'Not erased: copies made elsewhere (backups, cloud folders, email) and what the messaging apps received when the number was looked up.',
   privLookedUpAgain: 'If the number is still in the next list you check, it will be looked up again.',
   privNothingOlder: ({ days }: { days: number }) => `Nothing stored is older than ${days} ${days === 1 ? 'day' : 'days'}.`,
   privFoundOlder: ({ days }: { days: number }) => `Older than ${days} ${days === 1 ? 'day' : 'days'}, with the copies kept by upgrades:`,
   privPurgeAsk: 'Delete all of this for good?',
   privNotDeleted: ({ path }: { path: string }) => `Could not be deleted, delete it yourself: ${path}`,
-  privForgottenFiles: 'The lists and reports of those runs are your own files, so they are still there:',
+  privForgottenFiles: 'The lists and result files of those runs are your own files, so they are still there:',
   privTitle: 'Personal data',
   privKeeps: ({ path }: { path: string }) =>
     `The program keeps on this computer: numbers with their answers, run logs and history, recent files, and the logins of your accounts. Folder: ${path}`,
@@ -1138,6 +1135,7 @@ export const en = {
   trialShared: "Numbers asked in a trial count towards today's limits, together with your other checks.",
   trialMake: 'Make an empty Excel file to fill in',
   trialUse: 'Use a file I have filled in',
+  trialNeedsAnswers: 'This needs the file with the answers you know: yes or no under each app.',
   trialFileName: 'trial',
   trialWhere: 'Save the empty file as',
   trialNotSaved: ({ folder }: { folder: string }) => `The file could not be saved in ${folder}. Choose another folder that already exists.`,

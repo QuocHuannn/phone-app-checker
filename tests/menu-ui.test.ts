@@ -405,14 +405,12 @@ describe('the file step: recent files, preview, app checklist', () => {
     const tty = fakeTty({ columns: 120 });
     const { host, runs } = build(tty.io, { accounts: { telegram: ['a'] } });
     const done = runMenu(host);
-    let at = await chooseCsv(tty, csv);
-    at = await answer(tty, 'Report file (Enter = ', '\r', at);
+    let at = await startPlan(tty, await chooseCsv(tty, csv));
     at = await until(tty, HOME, at);
     at = await answer(tty, '↑↓ move · Enter select', '1', at);
-    at = await answer(tty, 'Choose the phone list (CSV)', '1', at);
-    expect(view(tty).slice(at)).toContain('customers.csv');
-    at = await answer(tty, 'Use this file? (Enter = continue, b = pick another): ', '\r', at);
-    at = await answer(tty, 'Report file (Enter = ', '\r', at);
+    at = await until(tty, 'Choose your phone list', at);
+    at = await answer(tty, '❯ 1 customers.csv', '1', at);
+    at = await startPlan(tty, await until(tty, PLAN, at));
     await quitFrom(tty, at);
     await done;
     expect(runs.map((run) => run[0])).toEqual(['check', 'check']);

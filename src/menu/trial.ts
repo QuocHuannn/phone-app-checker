@@ -226,7 +226,7 @@ async function makeTemplate(menu: MenuContext, cfg: Config): Promise<Nav | undef
 
 /** Let the user pick a filled file. */
 async function pickFile(menu: MenuContext, cfg: Config): Promise<Nav | undefined> {
-  const chosen = await pickList(menu, cfg);
+  const chosen = await pickList(menu, cfg, { purpose: translator(menu.lang)('trialNeedsAnswers') });
   if (chosen === undefined) return undefined;
   const { path, sheet, column } = chosen;
   return tryFile(menu, cfg, { path, sheet, column });

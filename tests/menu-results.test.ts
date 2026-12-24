@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
@@ -10,7 +10,7 @@ import { closeRun, closingPanel, failedPanel, type ClosingFacts, type RunList } 
 import type { CommandResult, MenuContext, MenuHost } from '../src/menu/context.ts';
 import type { AccountView, HostData, Job } from '../src/menu/data.ts';
 import { historyScreen, savedRunPanel, savedRunsPanel, type SavedRunFacts } from '../src/menu/history.ts';
-import type { Nav } from '../src/menu/nav.ts';
+import { go, type Nav } from '../src/menu/nav.ts';
 import { panelLines, type Panel } from '../src/menu/widgets.ts';
 import type { AppOutcome, RunOutcome } from '../src/outcome.ts';
 import type { App } from '../src/types.ts';
@@ -97,8 +97,8 @@ describe('the closing screen', () => {
       '│ whatsapp   98           18           0',
       '│ zalo       23            7          86   hết hạn mức hôm nay, mai tiếp',
       '│',
-      '│ Phần còn lại đã được ghi nhớ. Từ 25/12 00:00, bấm C ở menu chính để làm tiếp;',
-      '│ số đã xong không bị hỏi lại.',
+      '│ Phần còn lại đã được ghi nhớ. Từ 25/12 00:00, bấm C ở màn hình chính để làm',
+      '│ tiếp; số đã xong không bị hỏi lại.',
       '│ Trong 128 dòng, không tra: 5 dòng trùng số, 3 dòng sai số, 4 dòng chưa đồng',
       '│ ý.',
       '│ "Không thấy" cũng có thể do người đó ẩn số khỏi tìm kiếm.',
@@ -107,7 +107,7 @@ describe('the closing screen', () => {
       '╰──────────────────────────────────────────────────────────────────────────────',
       '❯ O Mở file kết quả',
       '  F Hiện trong thư mục',
-      '  0 Về menu',
+      '  0 Về màn hình chính',
       '↑↓ di chuyển · Enter chọn · hoặc bấm phím đầu dòng · Esc hoặc b quay lại',
     ]);
   });
@@ -127,7 +127,7 @@ describe('the closing screen', () => {
     expect(text).toContain('whatsapp 5 15 96 tài khoản nghỉ tới 16:00');
     expect(text).toContain('zalo 1 0 115 z1 không dùng được');
     expect(text).toContain('Chưa có tài khoản dùng được cho: zalo. Hãy bấm 3');
-    expect(text).toContain('Từ 16:00, bấm C ở menu chính');
+    expect(text).toContain('Từ 16:00, bấm C ở màn hình chính');
     expect(text).toContain('3. Xử lý tài khoản zalo z1');
   });
 
@@ -146,7 +146,7 @@ describe('the closing screen', () => {
     const text = textOf(panelOf(stopped, { canContinue: true }));
     expect(text).toContain('Đã dừng: xong 10/116 lượt');
     expect(text).toContain('bạn đã dừng');
-    expect(text).toContain('Bấm C ở menu chính để làm tiếp');
+    expect(text).toContain('Bấm C ở màn hình chính để làm tiếp');
     expect(text).toContain('C. Làm tiếp ngay bây giờ');
     // Without a job behind it, `C` would lead nowhere.
     expect(textOf(panelOf(stopped))).not.toMatch(/bấm C|C\. Làm/);
@@ -242,7 +242,7 @@ describe('the closing screen', () => {
 
   it('a command that failed says why, without a code', () => {
     const text = textOf(failedPanel(true, 'Ổ đĩa đã đầy.', viTr));
-    expect(text).toContain('[x] Không kiểm tra được Lỗi: Ổ đĩa đã đầy. 0. Về menu');
+    expect(text).toContain('[x] Không kiểm tra được Lỗi: Ổ đĩa đã đầy. 0. Về màn hình chính');
   });
 });
 
@@ -308,7 +308,7 @@ describe('closeRun', () => {
   ] as const)('%s: %s', async (key, _name, data, expected) => {
     const { menu, tty } = menuOn({}, data as Partial<HostData>);
     const nav = close(menu, { code: 0, outcome: TODAY });
-    await press(tty, [['Về menu', key]]);
+    await press(tty, [['Về màn hình chính', key]]);
     expect(await nav).toEqual(expected);
   });
 
@@ -321,7 +321,7 @@ describe('closeRun', () => {
 
     const other = menuOn({}, { lastJob: async () => ({ ...JOB, report: '/elsewhere.xlsx' }) });
     const gone = close(other.menu, { code: 130, outcome });
-    await press(other.tty, [['Về menu', '0']]);
+    await press(other.tty, [['Về màn hình chính', '0']]);
     await gone;
     expect(said(other.tty)).not.toContain('Làm tiếp ngay');
   });
@@ -457,13 +457,26 @@ describe('saved results', () => {
     expect(opened).toEqual([join(dir, 'khach-hang-ket-qua.xlsx')]);
   });
 
-  it('makes the result again: the list of the run is offered first', async () => {
+  it('makes the result of this very list again', async () => {
     remember(runOf());
     const { menu, tty } = menuOn();
     const nav = historyScreen(menu);
     await press(tty, [['Kết quả đã lưu', '\r'], ['Tạo lại file kết quả', 'r']]);
-    expect(await nav).toEqual({ to: 'rebuild', params: undefined });
-    expect(menu.lastCsv).toBe(join(dir, 'khach-hang.xlsx'));
+    expect(await nav).toEqual(go('rebuild', { list: { path: join(dir, 'khach-hang.xlsx') } }));
+  });
+
+  it.each([
+    ['as it was', 0, { column: '2', consentColumn: '3' }],
+    ['changed since, so its columns may stand elsewhere', 5, {}],
+  ])('makes it again from a list that is %s', async (_name, grown, choices) => {
+    const csv = join(dir, 'khach-hang.xlsx');
+    writeFileSync(csv, 'x');
+    const { size, mtimeMs } = statSync(csv);
+    remember(runOf({ id: 'job-1', startedAt: 1, state: 'finished', input: { ...input, size: size + grown, mtimeMs, width: 3, consentColumn: 3 } }));
+    const { menu, tty } = menuOn();
+    const nav = historyScreen(menu);
+    await press(tty, [['Kết quả đã lưu', '\r'], ['Tạo lại file kết quả', 'r']]);
+    expect(await nav).toEqual(go('rebuild', { list: { path: csv, ...choices } }));
   });
 
   it('with nothing checked yet it says so, and Esc leaves', async () => {

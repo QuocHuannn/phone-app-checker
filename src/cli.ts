@@ -397,16 +397,19 @@ export function createProgram(deps: CliDeps = {}): Command {
     const input = await readPhoneFile(csv, { column, sheet, consentColumn, consentYes, defaultRegion: cfg.defaultRegion, table: isWorkbookPath(options.out) });
     // The title comes from the customer's file: print a bounded, control-stripped, digit-masked form only.
     const labelled = input.hasHeader ? tr('cliCsvColumn', { name: safeLabel(input.column) }) : tr('cliCsvColumnIndex', { index: input.column });
-    log(
-      tr('cliCsvRead', {
-        file: input.sheet === undefined ? shownPath(csv) : tr('excelFileSheet', { file: shownPath(csv), sheet: safeLabel(input.sheet.name) }),
-        labelled,
-        rows: input.rows,
-        unique: input.entries.length,
-        invalid: input.entries.filter((e) => e.phone === null).length,
-        duplicates: input.duplicates,
-      }),
-    );
+    // The menu has shown what it read, in its plan.
+    if (deps.embedded !== true) {
+      log(
+        tr('cliCsvRead', {
+          file: input.sheet === undefined ? shownPath(csv) : tr('excelFileSheet', { file: shownPath(csv), sheet: safeLabel(input.sheet.name) }),
+          labelled,
+          rows: input.rows,
+          unique: input.entries.length,
+          invalid: input.entries.filter((e) => e.phone === null).length,
+          duplicates: input.duplicates,
+        }),
+      );
+    }
     if (input.someoneElse) log(tr('csvSomeoneElse', { name: safeLabel(input.column) }));
     const others = describeColumnNumbers(input.titles, input.otherPhoneColumns);
     if (others !== '') log(tr('cliOtherPhones', { list: others }));
@@ -594,6 +597,8 @@ export function createProgram(deps: CliDeps = {}): Command {
         } finally {
           store.close();
         }
+        // The menu says both on its own screen.
+        if (deps.embedded === true) return;
         const lang = loginLanguage(options.lang);
         log(translate(lang, 'loginDone', { app, account: options.account }));
         if (restsUntil > now()) log(translate(lang, 'acctLoginResting', { time: formatLocalTime(restsUntil, translator(lang), now()) }));

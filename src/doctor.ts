@@ -183,7 +183,7 @@ async function appCheck(app: App, config: Config, input: DoctorInput, recorded: 
   for (const { name, disabledReason } of recorded.filter((state) => state.app === app && names.includes(state.name))) {
     if (disabledReason !== null) warnings.push(`account "${name}" is disabled (${message(disabledReason)}): check it on the phone, then run login ${app} --account ${name}`);
   }
-  if (accounts === 0) warnings.push(`no account yet: log in (menu item 2, or: phone-app-checker login ${app} --account <name>)`);
+  if (accounts === 0) warnings.push(`no account yet: log in (menu item 3, or: phone-app-checker login ${app} --account <name>)`);
   if (app === 'telegram') {
     try {
       readTelegramCredentials(settings.options, input.env);

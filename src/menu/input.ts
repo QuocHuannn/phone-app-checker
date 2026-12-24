@@ -2,11 +2,12 @@ import { accessSync, constants, statSync, type Stats } from 'node:fs';
 import { basename, dirname, posix, sep, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Config } from '../config.ts';
+import { formatConsentYes } from '../consent.ts';
 import type { ParsedInput } from '../csv.ts';
 import { translator } from '../i18n/index.ts';
 import type { RecentEntry } from '../recent.ts';
 import { formatLocalTime, truncatePath } from '../ui.ts';
-import { onSheet, pickPhoneColumn, readSettled } from './columns.ts';
+import { onSheet, pickPhoneColumn, pickUnclear, readSettled } from './columns.ts';
 import { recentsFor, shown, t, type MenuContext } from './context.ts';
 import { readInput, type InputChoice } from './data.ts';
 import { askText, confirm } from './prompts.ts';
@@ -90,11 +91,11 @@ const FOLDER_MAX = 32;
 type FileChoice = { kind: 'recent'; path: string } | { kind: 'typed'; text: string } | { kind: 'type' } | { kind: 'clear' };
 
 /** The files used before and the other ways to name one; `problem`: why the last answer could not be used. */
-function filePanel(menu: MenuContext, entries: readonly (RecentEntry & { exists: boolean })[], problem: string | undefined): Panel<FileChoice> {
+function filePanel(menu: MenuContext, entries: readonly (RecentEntry & { exists: boolean })[], purpose: string | undefined, problem: string | undefined): Panel<FileChoice> {
   const { ui } = menu;
   return {
     title: t(menu, 'listTitle'),
-    body: [...(problem === undefined ? [] : [{ text: `${ui.icons.warn} ${problem}`, paint: ui.yellow }]), t(menu, 'listDrop')],
+    body: [...(problem === undefined ? [] : [{ text: `${ui.icons.warn} ${problem}`, paint: ui.yellow }]), ...(purpose === undefined ? [] : [purpose]), t(menu, 'listDrop')],
     rows: entries.map(({ path, at, exists }, index) => ({
       value: { kind: 'recent', path },
       key: String(index + 1),
@@ -110,17 +111,19 @@ function filePanel(menu: MenuContext, entries: readonly (RecentEntry & { exists:
 
 /**
  * Ask for the phone list: one of the last files used, a file dropped on the window, or a path that is typed. Asks again
- * until it is a readable file. `fallback`: what Enter alone means where there is no list of files. `undefined`: back.
+ * until it is a readable file. `purpose`: what will be done with it. `fallback`: what Enter alone means where there is no
+ * list of files. `undefined`: back.
  */
-export async function pickFile(menu: MenuContext, cfg: Config, { fallback, problem }: { fallback?: string | undefined; problem?: string | undefined } = {}): Promise<string | undefined> {
+export async function pickFile(menu: MenuContext, cfg: Config, { fallback, purpose, problem }: { fallback?: string | undefined; purpose?: string | undefined; problem?: string | undefined } = {}): Promise<string | undefined> {
   const { homeDir, cwd } = menu.host;
   const recents = recentsFor(menu, cfg);
   let trouble = problem;
+  if (purpose !== undefined && (recents?.listWithMissing() ?? []).length === 0) menu.say(purpose);
   for (;;) {
     const entries = recents?.listWithMissing() ?? [];
     let text: string | undefined;
     if (entries.length > 0) {
-      const panel = filePanel(menu, entries, trouble);
+      const panel = filePanel(menu, entries, purpose, trouble);
       const first = panel.rows?.find(({ off }) => off === undefined)?.value;
       const answer = (await showPanel<FileChoice>(menu, panel, { ...(first === undefined ? {} : { focus: first }), fromText: (dropped) => ({ kind: 'typed', text: dropped }) }))?.value;
       if (answer === undefined) return undefined;
@@ -153,20 +156,32 @@ export async function pickFile(menu: MenuContext, cfg: Config, { fallback, probl
 
 /**
  * Let the user choose a phone list for something else than a check: the file, and its sheet and phone column where only a
- * person can tell. `fallback`: the file offered to somebody who has no recent ones. `undefined`: back.
+ * person can tell. `first`: the list to begin with, asked for only if it cannot be used. `purpose` and `fallback` as for
+ * `pickFile`. `undefined`: back.
  */
-export async function pickList(menu: MenuContext, cfg: Config, fallback?: string): Promise<ChosenInput | undefined> {
-  let problem: string | undefined;
+export async function pickList(menu: MenuContext, cfg: Config, { first, fallback, purpose }: { first?: InputChoice | undefined; fallback?: string | undefined; purpose?: string } = {}): Promise<ChosenInput | undefined> {
+  let problem = first === undefined ? undefined : inputProblem(menu, first.path);
+  let given = problem === undefined ? first : undefined;
   for (;;) {
-    const path = await pickFile(menu, cfg, { fallback, problem });
-    if (path === undefined) return undefined;
-    const read = (start: InputChoice) => readSettled(menu, start, (choice) => readInput(choice, cfg), (parsed) => parsed);
-    let settled = await read({ path });
+    let start = given;
+    if (start === undefined) {
+      const path = await pickFile(menu, cfg, { fallback, purpose, problem });
+      if (path === undefined) return undefined;
+      start = { path };
+    }
+    given = undefined;
+    const read = (from: InputChoice) => readSettled(menu, from, (choice) => readInput(choice, cfg), (parsed) => parsed);
+    let settled = await read(start);
     if ('choice' in settled && settled.choice.column === undefined && (settled.result.otherPhoneColumns.length > 0 || settled.result.someoneElse)) {
       // There is no plan to look at here, where another column could be taken, so the guess is shown for a yes.
       const { choice, result } = settled;
       const confirmed = await pickPhoneColumn(menu, onSheet(choice, result.sheet), { reason: t(menu, 'columnConfirm'), input: result });
       settled = confirmed === undefined ? {} : await read(confirmed);
+    }
+    if ('choice' in settled && settled.result.consent !== undefined && settled.result.consent.unclear.length > 0) {
+      // What the user took for a yes then is not remembered.
+      const accepted = await pickUnclear(menu, settled.result.consent, []);
+      if (accepted !== undefined) settled = await read({ ...settled.choice, consentYes: formatConsentYes(accepted.map(({ text }) => text)) });
     }
     if ('choice' in settled) return { ...settled.choice, parsed: settled.result };
     problem = settled.problem;

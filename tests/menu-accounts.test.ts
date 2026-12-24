@@ -595,8 +595,8 @@ describe('the login wizard in a window', () => {
     const { visit, see, tty, options } = open(110, 60);
     const cancelled = expect(visit(go('login', { app: 'telegram' }))).rejects.toThrow(PromptCancelled);
     await see('Account name', '\r');
-    await see('api_id (digits only; b = back): ', '1234567\r');
-    await see('hidden while you type; b = back): ', HASH.slice(0, 10));
+    await see('api_id (digits only · Esc or b back): ', '1234567\r');
+    await see('hidden while you type · Esc or b back): ', HASH.slice(0, 10));
     await tty.send('\u007f');
     await tty.send(HASH.slice(9));
     expect(tty.screen()).toContain('•'.repeat(10));

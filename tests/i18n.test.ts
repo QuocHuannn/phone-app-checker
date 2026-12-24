@@ -112,8 +112,8 @@ describe('catalogs', () => {
         telegramStep2: ['App title', 'Short name', 'Platform: Other', 'Create application'],
         telegramStep3: ['api_id', 'api_hash'],
         telegramSecretNote: ['api_hash'],
-        telegramApiIdPrompt: ['api_id', 'b = '],
-        telegramApiHashPrompt: ['api_hash', '0-9', 'a-f', '32', 'b = '],
+        telegramApiIdPrompt: ['api_id', 'Esc'],
+        telegramApiHashPrompt: ['api_hash', '0-9', 'a-f', '32', 'Esc'],
         telegramApiHashInvalid: ['api_hash', '32', '0-9', 'a-f', 'my.telegram.org/apps'],
         telegramSaveFailed: ['api_id / api_hash'],
         telegramCredentialsSaved: ['api_id', 'api_hash'],
@@ -122,7 +122,6 @@ describe('catalogs', () => {
         whatsappPhonePrompt: ['+84901234567'],
         whatsappPhoneInvalid: ['+84901234567'],
         qrPlainNote: ['NO_COLOR'],
-        qrTooBig: ['Cmd+'],
         whatsappPairingSteps: ['WhatsApp'],
         telegramPhonePrompt: ['+84901234567'],
         checkStarting: ['Ctrl+C'],
@@ -168,7 +167,6 @@ describe('catalogs', () => {
   it('translations are really translated: no other language repeats English text', () => {
     // Allowed to match English: only text that is the same in every language by nature.
     const sameEverywhere = new Set<string>([
-      'askCsvHintDefault', // "Enter = <path>"
       'dashStatusCounts',
       'dashCounts',
     ]);

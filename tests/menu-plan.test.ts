@@ -399,12 +399,12 @@ describe('the check screen', () => {
 
   it('goes on with a job under its own name: the same choices, only the number that is left', async () => {
     configure(2);
-    const first = await visit([csv, '1', '']);
+    const first = await visit([csv, '1', 'b']);
     expect(first.flat).toContain('Today zalo can only be asked about 2, the other 1 on later days.');
     expect(first.lastJob).toMatchObject({ left: 1 });
     time = AT + 24 * HOUR;
     asked = [];
-    const { nav, flat, lastJob } = await visit(['1', ''], { job: first.lastJob as Job });
+    const { nav, flat, lastJob } = await visit(['1', 'b'], { job: first.lastJob as Job });
     expect(flat).toContain('Continue the unfinished check Started 24 Dec 10:00.');
     expect(flat).toContain('list-result.xlsx (and .csv), updates the last result');
     expect(flat).toMatch(/\[x\] zalo 1 2 2 /);
@@ -416,7 +416,7 @@ describe('the check screen', () => {
 
   it('b at the plan of a job goes back to whoever opened it, without a word about files', async () => {
     configure(2);
-    const { lastJob } = await visit([csv, '1', '']);
+    const { lastJob } = await visit([csv, '1', 'b']);
     const { nav, flat } = await visit(['b'], { job: lastJob as Job });
     expect(nav).toEqual(back);
     expect(flat).not.toContain('Phone list');
@@ -426,9 +426,9 @@ describe('the check screen', () => {
   it('a job with other apps is a new one: what is left on the old app is still there to continue', async () => {
     configure(2);
     session('telegram', 't');
-    const { lastJob } = await visit([csv, '1', '']);
+    const { lastJob } = await visit([csv, '1', 'b']);
     expect(lastJob).toMatchObject({ apps: ['telegram', 'zalo'] });
-    await visit(['3', '1', '1', ''], { job: lastJob as Job });
+    await visit(['3', '1', '1', 'b'], { job: lastJob as Job });
     expect(runs.at(-1)?.[4]).toBe('telegram');
     expect(option('resume')).toBeUndefined();
     expect(openRunHistory(dataDir)?.list()).toHaveLength(2);
@@ -436,11 +436,11 @@ describe('the check screen', () => {
 
   it('a job whose list is gone asks for the file and starts a new check with it', async () => {
     configure(2);
-    const { lastJob } = await visit([csv, '1', '']);
+    const { lastJob } = await visit([csv, '1', 'b']);
     const moved = join(dir, 'moved.csv');
     writeFileSync(moved, 'phone\n0901234567\n0934567890\n');
     time = AT + 24 * HOUR;
-    const { flat } = await visit([moved, '1', ''], { job: { ...(lastJob as Job), file: 'missing' } });
+    const { flat } = await visit([moved, '1', 'b'], { job: { ...(lastJob as Job), file: 'missing' } });
     expect(flat).toContain('list.csv is not where it was. Choose the file again; answers you already have are used again.');
     expect(option('resume')).toBeUndefined();
     expect(runs.at(-1)?.at(-1)).toBe(moved);
@@ -453,13 +453,13 @@ describe('the check screen', () => {
     configure(1);
     write('name,phone,consent\nAn,0901234567,yes\nBinh,0912345678,no\nChi,0987654321,yes\n');
     // More than a day of work: waiting is a choice of its own, and the consent column the fifth.
-    const { lastJob } = await visit([csv, '5', '4', '1', '']);
+    const { lastJob } = await visit([csv, '5', '4', '1', 'b']);
     expect(lastJob?.input).toMatchObject({ column: '2', consentColumn: '3' });
     write(`${lines.join('\n')}\n`, AT);
     asked = [];
     time = AT + 24 * HOUR;
     // The numbers are in another column now, so the old result is not simply replaced: 1 takes the free name.
-    const { flat } = await visit([column, '5', '1', '1', ''], { job: lastJob as Job });
+    const { flat } = await visit([column, '5', '1', '1', 'b'], { job: lastJob as Job });
     expect(flat).toContain(why);
     expect(flat).toContain('The sheet or the columns are different now, so choose the consent column again.');
     expect([option('column'), option('consent-column'), option('resume')]).toEqual([column, '4', undefined]);
@@ -468,7 +468,7 @@ describe('the check screen', () => {
 
   it('a consent column: the unclear answers are gone through at once, and only who agreed is asked', async () => {
     write('name,phone,consent\nAn,0901234567,yes\nBinh,0912345678,no\nChi,0987654321,"sure, why not"\nDung,0934567890,call back\n');
-    const { flat } = await visit([csv, '4', '4', '2', '1', '']);
+    const { flat } = await visit([csv, '4', '4', '2', '1', 'b']);
     expect(flat).toContain('! column "consent" is not used, everybody is looked up'.replace('!', '[!]'));
     expect(flat).toContain('Which of these answers mean yes?');
     expect(flat).toContain('4 rows: 2 different numbers, 0 repeated, 0 wrong, 2 without consent');
@@ -479,7 +479,7 @@ describe('the check screen', () => {
 
   it('nobody agreed: nothing can be started until another column is chosen', async () => {
     write('name,phone,consent\nAn,0901234567,no\n');
-    const { flat } = await visit([csv, '4', '4', '1', '4', '1', '1', '']);
+    const { flat } = await visit([csv, '4', '4', '1', '4', '1', '1', 'b']);
     expect(flat).toContain('1. Start (nobody has a clear yes)');
     expect(option('consent-column')).toBeUndefined();
     expect(asked).toHaveLength(1);
@@ -490,7 +490,7 @@ describe('the check screen', () => {
     const rows = [['Tên', 'SĐT', 'Đồng ý'], ['An', '0901234567', 'có'], ['Bình', '0912345678', 'không']];
     writeTestWorkbook(book, [{ name: 'Một', rows }, { name: 'Hai', rows: [...rows, ['Chi', '0987654321', 'có']] }]);
     // Sheet 1; its consent column; sheet 2; the consent column again; start.
-    const { flat } = await visit([book, '1', '4', '4', '5', '2', '4', '1', '']);
+    const { flat } = await visit([book, '1', '4', '4', '5', '2', '4', '1', 'b']);
     expect(flat).toContain('More than one sheet of this file has phone numbers.');
     expect(flat).toContain('The sheet or the columns are different now');
     expect([option('sheet'), option('consent-column')]).toEqual(['Hai', '3']);
@@ -505,9 +505,9 @@ describe('the check screen', () => {
 
   it('a result that is open in a spreadsheet program: close it, or take the free name', async () => {
     const target = join(dir, 'list-result.xlsx');
-    await visit([csv, '1', '']);
+    await visit([csv, '1', 'b']);
     writeFileSync(join(dir, '~$list-result.xlsx'), '');
-    const { flat } = await visit([csv, '1', '1', '2', '']);
+    const { flat } = await visit([csv, '1', '1', '2', 'b']);
     expect(flat).toContain('The result file is open in another program. Close it there.');
     // "I have closed it" is not believed while it is still open.
     expect(flat.match(/It cannot be written until you close it there\./g)).toHaveLength(2);
@@ -516,23 +516,23 @@ describe('the check screen', () => {
   });
 
   it('every answer known: writes the file and asks nobody', async () => {
-    await visit([csv, '1', '']);
+    await visit([csv, '1', 'b']);
     asked = [];
-    const { flat } = await visit([csv, '1', '']);
+    const { flat } = await visit([csv, '1', 'b']);
     expect(flat).toContain('1. Write the result file from the answers there are');
     expect(asked).toEqual([]);
   });
 
   it('at the daily limit the default start is off with the reason, and waiting is still there', async () => {
     record('zalo', 'z', { usedToday: 30 });
-    const { flat } = await visit([csv, '1', '2', '']);
+    const { flat } = await visit([csv, '1', '2', 'b']);
     expect(flat).toContain("1. Start, and stop at today's limit (the accounts rest or have used up today's limit)");
     expect(runs.at(-1)).not.toContain('--no-wait');
   });
 
   it('a list too large for a workbook gets a CSV without being asked', async () => {
     const tooBig = new UserError('excelSheetEmpty', [{ sheet: 'x' }]);
-    const { flat } = await visit([csv, '1', ''], undefined, (real) => ({ plan: async (request) => ({ ...(await real.plan(request)), workbookProblem: tooBig }) }));
+    const { flat } = await visit([csv, '1', 'b'], undefined, (real) => ({ plan: async (request) => ({ ...(await real.plan(request)), workbookProblem: tooBig }) }));
     expect(flat).toContain('so the result is saved as .csv.');
     expect(out()).toBe(join(dir, 'list-result.csv'));
   });
@@ -543,7 +543,7 @@ describe('the check screen', () => {
     expect(nav).toEqual(replace(go('login', { then: { to: 'check', params: { list: csv } } })));
     rmSync(join(dataDir, 'sessions'), { recursive: true });
     const params = { list: csv };
-    expect((await visit(['y'], params)).nav).toEqual(replace(go('login', { then: { to: 'check', params } })));
+    expect((await visit(['1'], params)).nav).toEqual(replace(go('login', { then: { to: 'check', params } })));
   });
 
   it('a file that cannot be read says why, in front of the same question', async () => {

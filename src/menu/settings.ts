@@ -65,7 +65,7 @@ export function appSettingsPanel(apps: readonly AppSettingView[], ui: Ui, tr: Tr
     title: tr('settingsApps'),
     body: [tr('settingsAppsIntro'), { text: `${icons.warn} ${tr('settingsLimitRisk')}`, paint: ui.yellow }],
     columns: [
-      { title: tr('cliColApp') },
+      { title: tr('dashColApp') },
       { title: tr('settingsColUse') },
       { title: tr('settingsColLimit'), align: 'right' },
       { title: tr('settingsColStandard'), align: 'right' },

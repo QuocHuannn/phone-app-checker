@@ -296,6 +296,7 @@ describe('showPanel on a terminal', () => {
     const body = Array.from({ length: 30 }, (_, i) => `line ${i}`);
     const pending = showPanel(menu, { title: 'Guide', body });
     expect(grid()).toContain('│ line 0');
+    expect(grid().at(-1)).toBe('PgUp/PgDn show more · Esc or b back');
     await tty.send(DOWN);
     expect(grid()).not.toContain('│ line 0');
     for (let page = 0; page < 6; page += 1) await tty.send(`${ESC}[6~`);
@@ -306,6 +307,27 @@ describe('showPanel on a terminal', () => {
     expect(grid()).toContain('│ line 0');
     await tty.send('\r');
     expect(await pending).toBeUndefined();
+  });
+
+  it('names the keys that show the rest only while something is cut', () => {
+    const cut = textOf(PLAN, window(60, 12)).at(-1);
+    expect(cut).toBe('Enter chọn · PgUp/PgDn xem tiếp · Esc hoặc b quay lại');
+    expect(textOf(PLAN, window(80, 24)).join()).not.toContain('PgDn');
+  });
+
+  it('takes facts found while it is open: the highlight stays on its choice, and nothing is drawn after it is closed', async () => {
+    const { menu, tty, grid } = richMenu();
+    const panel = (first: string[]): Panel<string> => ({ title: 'Home', actions: [...first, 'check', 'quit'].map((value) => ({ value, label: value })) });
+    let update = (_panel: Panel<string>): void => {};
+    const pending = showPanel(menu, panel([]), { onOpen: (show) => (update = show) });
+    expect(grid()).toContain('❯ check');
+    update(panel(['continue']));
+    expect(grid()).toEqual(expect.arrayContaining(['  continue', '❯ check']));
+    await tty.send('\r');
+    expect(await pending).toEqual({ value: 'check' });
+    const before = tty.screen();
+    update(panel([]));
+    expect(tty.screen()).toBe(before);
   });
 
   it('is drawn again when the window changes', async () => {

@@ -187,7 +187,7 @@ function tableLines<V>(panel: Panel<V>, ui: Ui, width: number, lead: (row: Panel
 }
 
 /** The keys that work now, as one dim line; a narrow window drops the obvious ones, then breaks the line between two keys. */
-function hintLines<V>(panel: Panel<V>, ui: Ui, tr: Translator, choices: readonly Choice<V>[], at: Choice<V> | undefined, isChecklist: boolean): string[] {
+function hintLines<V>(panel: Panel<V>, ui: Ui, tr: Translator, choices: readonly Choice<V>[], at: Choice<V> | undefined, isChecklist: boolean, isCut: boolean): string[] {
   const enter = panel.enterLabel === undefined ? tr(isChecklist ? 'keyHintDone' : 'keyHintSelect') : `Enter ${panel.enterLabel}`;
   const hints = [
     ...(choices.length > 1 ? [tr('keyHintNavigate')] : []),
@@ -195,6 +195,7 @@ function hintLines<V>(panel: Panel<V>, ui: Ui, tr: Translator, choices: readonly
     ...(isChecklist || (at !== undefined && at.off === undefined) ? [at?.label === undefined ? enter : tr('keyHintSelect')] : []),
     ...(choices.some(({ key }) => key !== undefined) ? [tr('keyHintRowKey')] : []),
     ...(at?.keys ?? []).map(({ key, label }) => `${key} ${label}`),
+    ...(isCut ? [tr('keyHintScroll')] : []),
     panel.backHint ?? tr('keyHintBack'),
   ];
   const width = ui.columns - 1;
@@ -211,8 +212,11 @@ interface Layout {
   maxScroll: number;
 }
 
-/** The framed screen for a terminal with single keys: at most `ui.rows - 1` rows of at most `ui.columns - 1` columns. */
-function framed<V>(panel: Panel<V>, ui: Ui, tr: Translator, view: PanelView<V>): Layout {
+/**
+ * The framed screen for a terminal with single keys: at most `ui.rows - 1` rows of at most `ui.columns - 1` columns.
+ * `isCut`: the content is known not to fit, so the hint line names the keys that show the rest.
+ */
+function framed<V>(panel: Panel<V>, ui: Ui, tr: Translator, view: PanelView<V>, isCut = false): Layout {
   const { icons } = ui;
   const { ticked } = view;
   const { rows = [], actions = [], tone } = panel;
@@ -254,7 +258,7 @@ function framed<V>(panel: Panel<V>, ui: Ui, tr: Translator, view: PanelView<V>):
   const detail = [...problem, ...detailOf(at)];
   // Room for the longest detail keeps the rows below in place while the highlight moves.
   const tallest = Math.max(0, ...choices.map((choice) => detailOf(choice).length));
-  const hint = hintLines(panel, ui, tr, choices, at, ticked !== undefined);
+  const hint = hintLines(panel, ui, tr, choices, at, ticked !== undefined, isCut);
 
   const sections = [flow(panel.body ?? [], inner), [...table.header, ...table.rows.flat()], flow(panel.notes ?? [], inner)];
   const join = (gap: readonly string[]): { content: string[]; tableAt: number } => {
@@ -296,6 +300,9 @@ function framed<V>(panel: Panel<V>, ui: Ui, tr: Translator, view: PanelView<V>):
     }
   }
 
+  // The longer hint line can take a row more, so what fits is worked out anew with it.
+  if (contentRoom < content.length && !isCut) return framed(panel, ui, tr, view, true);
+
   const rowAt = rows.findIndex((row) => row.value !== undefined && isAt(row));
   let from = view.scroll ?? 0;
   let to = from + Math.max(1, contentRoom - 2);
@@ -320,7 +327,7 @@ function framed<V>(panel: Panel<V>, ui: Ui, tr: Translator, view: PanelView<V>):
     ...visibleActions.lines,
     ...hint,
   ];
-  return { lines: lines.slice(0, Math.max(1, ui.rows - 1)), page: Math.max(1, contentRoom - 2), maxScroll: content.length > contentRoom ? content.length - contentRoom + 2 : 0 };
+  return { lines: lines.slice(0, Math.max(1, ui.rows - 1)), page: Math.max(1, contentRoom - 2), maxScroll: isCut ? content.length - contentRoom + 2 : 0 };
 }
 
 /** The top of the frame; a state's icon and colour are on the title alone. */
@@ -415,6 +422,7 @@ function runPanel<V, R>(
     key?: (key: string, choice: Choice<V>) => Closing<R | undefined> | undefined;
     tick?: (choice: Choice<V>) => undefined;
     text?: (text: string) => Closing<R | undefined>;
+    open?: (redraw: () => void) => void;
   },
 ): Promise<R | undefined> {
   const tr = translator(menu.lang);
@@ -431,6 +439,7 @@ function runPanel<V, R>(
       return layout.lines;
     },
     ...(act.text === undefined ? {} : { onText: act.text }),
+    ...(act.open === undefined ? {} : { onOpen: act.open }),
     onKey: (key) => {
       const choices = choicesOf(panelOf());
       const at = choices[view.focus];
@@ -489,15 +498,22 @@ export interface PanelOptions<V> {
   focus?: V;
   /** The panel takes files: what a dropped or pasted text (or, in a numbered list, a typed one) means. Absent: such text is ignored. */
   fromText?: (text: string) => V;
+  /**
+   * Called once the panel is on screen, with what puts a newer one in its place: for facts that are found out while the
+   * user is already looking. The highlight stays on its choice. Not for a numbered list, which is printed once.
+   */
+  onOpen?: (update: (panel: Panel<V>) => void) => void;
 }
 
 /**
  * Show a panel until the user chooses a row or an action; `undefined`: the user goes back. A panel without a choice waits
  * for Enter, Esc or `b`. A terminal without single keys gets the numbered list and a prompt.
  */
-export async function showPanel<V>(menu: MenuContext, panel: Panel<V>, { focus, fromText }: PanelOptions<V> = {}): Promise<PanelResult<V> | undefined> {
+export async function showPanel<V>(menu: MenuContext, panel: Panel<V>, { focus, fromText, onOpen }: PanelOptions<V> = {}): Promise<PanelResult<V> | undefined> {
   if (!canSelect(menu.host.io, menu.ui)) return askPanel(menu, panel, fromText);
-  return runPanel<V, PanelResult<V>>(menu, () => panel, { focus: firstFocus(panel, focus) }, {
+  let current = panel;
+  const view = { focus: firstFocus(panel, focus) };
+  return runPanel<V, PanelResult<V>>(menu, () => current, view, {
     enter: (choice) => {
       if (choice === undefined) return { result: undefined };
       if (choice.off !== undefined) return undefined;
@@ -505,6 +521,16 @@ export async function showPanel<V>(menu: MenuContext, panel: Panel<V>, { focus, 
     },
     key: (key, { value }) => ({ result: { value, key } }),
     ...(fromText === undefined ? {} : { text: (text: string) => ({ result: { value: fromText(text) } }) }),
+    ...(onOpen === undefined
+      ? {}
+      : {
+          open: (redraw: () => void) =>
+            onOpen((next) => {
+              view.focus = firstFocus(next, choicesOf(current)[view.focus]?.value);
+              current = next;
+              redraw();
+            }),
+        }),
   });
 }
 

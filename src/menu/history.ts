@@ -1,13 +1,13 @@
 import { basename } from 'node:path';
 import { openRunHistory, readReportRows, stampOf, summaryOf, type RunEntry } from '../history.ts';
 import { translator, type Translator } from '../i18n/index.ts';
-import { isRunning } from '../job.ts';
+import { inputState, isRunning } from '../job.ts';
 import { summarize, type ReportSummary } from '../report.ts';
 import { safeStat } from '../safe-stat.ts';
 import { formatLocalTime, type Ui } from '../ui.ts';
 import { fileActions, fileChoices, progressOf, resultTable, tableNotes, useFile, type AppResult, type FileAction } from './closing.ts';
 import { configOrReport, shown, type MenuContext } from './context.ts';
-import type { Job } from './data.ts';
+import { choiceOf, type Job } from './data.ts';
 import { back, go, replace, type Nav } from './nav.ts';
 import { showPanel, type Panel, type PanelRow, type Text } from './widgets.ts';
 
@@ -154,8 +154,8 @@ async function openRun(menu: MenuContext, saved: SavedRun, job: Job | undefined)
         // In place of this list: after the check the main menu follows, as its closing screen says.
         return replace(go('check', { job }));
       case 'remake':
-        menu.lastCsv = run.csv;
-        return go('rebuild');
+        // In a list that was changed the columns may stand elsewhere.
+        return go('rebuild', { list: run.input !== undefined && inputState(run) === 'same' ? choiceOf(run.csv, run.input) : { path: run.csv } });
       default:
         return undefined;
     }

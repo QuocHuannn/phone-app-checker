@@ -113,7 +113,8 @@ export function registerTrial(program: Command, context: CommandContext): void {
           maxAgeMs,
           wait: options.wait,
           inScope,
-          log: progress?.wrapLog(log) ?? log,
+          // Over the menu's dashboard, which shows the latest event, and its result screen, which says why something is missing.
+          log: context.embedded && mode === 'bar' ? () => {} : (progress?.wrapLog(log) ?? log),
           // The dashboard shows what the lines about batches say.
           ...(mode === 'bar' ? { logDetail: () => {} } : {}),
           tr,

@@ -292,7 +292,7 @@ const MASKED_DIGIT_COUNT = 5;
 export function safeLabel(text: string): string {
   // Escape sequences first: their parameters ("[2K") are digits that are not customer data.
   const clean = terminalSafe(text, Number.POSITIVE_INFINITY);
-  if ((clean.match(/\p{Nd}/gu)?.length ?? 0) >= MASKED_DIGIT_COUNT) return '<digits hidden>';
+  if ((clean.match(/\p{Nd}/gu)?.length ?? 0) >= MASKED_DIGIT_COUNT) return '*****';
   return terminalSafe(clean, MAX_DESCRIBED_CELL);
 }
 

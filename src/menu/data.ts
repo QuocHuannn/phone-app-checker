@@ -201,6 +201,14 @@ export function loggedInApps(cfg: Config): Map<App, string[]> {
   return found;
 }
 
+/** How a remembered run read its list. */
+export const choiceOf = (path: string, { column, sheet, consentColumn }: RunInput): InputChoice => ({
+  path,
+  column: String(column),
+  ...(sheet === undefined ? {} : { sheet }),
+  ...(consentColumn === undefined ? {} : { consentColumn: String(consentColumn) }),
+});
+
 /** The one place where the menu reads a phone list. */
 export function readInput({ path, column, sheet, consentColumn, consentYes }: InputChoice, cfg: Config): Promise<ParsedInput> {
   // With the original rows, which the result repeats: the check then finds the workbook already read.
@@ -301,13 +309,7 @@ export function hostData(source: DataSource, lang: () => Lang): HostData {
       const { run, interrupted, apps } = found;
       const { id, startedAt, input: described } = run;
       if (id === undefined || startedAt === undefined || described === undefined) return undefined;
-      const { column, sheet, consentColumn } = described;
-      const choice: InputChoice = {
-        path: run.csv,
-        column: String(column),
-        ...(sheet === undefined ? {} : { sheet }),
-        ...(consentColumn === undefined ? {} : { consentColumn: String(consentColumn) }),
-      };
+      const choice = choiceOf(run.csv, described);
       const file = inputState(run);
       let { progress } = run;
       if (interrupted && file === 'same') {

@@ -771,7 +771,7 @@ describe('whatsapp QR login when the connection breaks before the scan', () => {
     expect((error as Error).message).toContain('428');
     const text = logs.join('\n');
     expect(text).toContain('(3/3)');
-    expect(text).toContain('QR code not working? Use the pairing code instead');
+    expect(text).toContain('QR code not working? Log in again and link by phone number instead');
   });
 
   it('does not retry a refusal (401), and the pairing code login never prints the QR hint', async () => {

@@ -57,7 +57,7 @@ export function roomCell(choice: AppChoice, ui: Ui, tr: Translator, now: number)
   if (why !== undefined) return why;
   const time = formatLocalTime(again, tr, now);
   const text = state === 'ready' ? tr('oneRoom', { count: room }) : state === 'resting' ? tr('dashResting', { clock: time }) : tr('oneRoomUsedUp', { time });
-  return { text: enabled ? text : `${text} · ${tr('appsOff')}`, ...(state === 'ready' ? {} : { paint: ui.yellow }) };
+  return { text: enabled ? text : `${text} · ${tr('planAppOff')}`, ...(state === 'ready' ? {} : { paint: ui.yellow }) };
 }
 
 /** Instead of a screen that has no account to ask with. `then`: that screen, to come back to after a login. */

@@ -1,5 +1,5 @@
 import type { App } from '../types.ts';
-import type { Job } from './data.ts';
+import type { InputChoice, Job } from './data.ts';
 
 export interface LoginParams {
   /** Absent: the user picks one. */
@@ -22,7 +22,8 @@ export interface ScreenParams {
   single: undefined;
   trial: undefined;
   privacy: undefined;
-  rebuild: undefined;
+  /** `list`: the list to make the result of again; absent: the user picks one. */
+  rebuild: { list: InputChoice } | undefined;
   history: undefined;
   guide: undefined;
   settings: undefined;

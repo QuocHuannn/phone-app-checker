@@ -180,9 +180,9 @@ describe('telegram login()', () => {
     fake.startAnswers.length = 0;
     await telegramAdapter.login(ctx());
     expect(fake.startAnswers).toEqual([
-      'phone:visible:Telegram phone number (international format, for example +84901234567; b = back): ',
-      'code:hidden:Login code sent by Telegram (not shown while you type; b = back): ',
-      'password:hidden:Two-step verification password (not shown while you type; b = back): ',
+      'phone:visible:Telegram phone number (international format, for example +84901234567 · Esc or b back): ',
+      'code:hidden:Login code sent by Telegram (not shown while you type · Esc or b back): ',
+      'password:hidden:Two-step verification password (not shown while you type · Esc or b back): ',
     ]);
     expect(fake.instances[0]?.destroyed).toBe(true);
     // The success line ("Logged in ...") is printed once by the login command, not by each adapter.
@@ -192,7 +192,7 @@ describe('telegram login()', () => {
   it('asks in the language it was given', async () => {
     fake.startAnswers.length = 0;
     await telegramAdapter.login({ ...ctx(), lang: 'vi' });
-    expect(fake.startAnswers[0]).toBe('phone:visible:Số điện thoại Telegram (dạng quốc tế, ví dụ +84901234567; b = quay lại): ');
+    expect(fake.startAnswers[0]).toBe('phone:visible:Số điện thoại Telegram (dạng quốc tế, ví dụ +84901234567 · Esc hoặc b quay lại): ');
     expect(logs.join('\n')).not.toContain('đã đăng nhập');
   });
 
@@ -219,7 +219,7 @@ describe('telegram login()', () => {
       fake.qrPassword = true;
       fake.startAnswers.length = 0;
       await telegramAdapter.login(qr());
-      expect(fake.startAnswers).toEqual(['password:hidden:Two-step verification password (not shown while you type; b = back): ']);
+      expect(fake.startAnswers).toEqual(['password:hidden:Two-step verification password (not shown while you type · Esc or b back): ']);
     });
 
     it('gives up with a clear message when nobody scans in time', async () => {

@@ -106,7 +106,7 @@ async function lookUp(menu: MenuContext, phone: PhoneNumber, apps: readonly App[
       menu.say(tr('oneNotAsked'));
       return 'number';
     }
-    menu.say(tr('oneStopHint'));
+    menu.say(`${tr('oneAsking', { number: phone.e164, apps: apps.join(', ') })} ${tr('oneStopHint')}`);
     const result = await runSingleCheck(menu, phone, apps);
     if (result.answers === undefined) {
       if (await shouldRetry(menu, result)) continue;
@@ -154,7 +154,7 @@ export async function singleScreen(menu: MenuContext): Promise<Nav> {
   for (;;) {
     const choices = appChoices(menu.data);
     if (choices.every((choice) => whyNotAsked(choice, tr) !== undefined)) return showNoAccounts(menu, tr('oneTitle'), choices, go('single'));
-    if (isFirst) for (const line of ['', menu.ui.bold(tr('oneTitle')), tr('oneIntro'), tr('oneNoTrace'), '']) menu.say(line);
+    if (isFirst) for (const line of [tr('oneIntro'), tr('oneNoTrace'), '']) menu.say(line);
     isFirst = false;
     const typed = await askText(menu, {
       question: tr('trialColPhone'),

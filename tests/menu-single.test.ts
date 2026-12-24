@@ -107,7 +107,7 @@ describe('the answers', () => {
       expect.stringMatching(/^╰─+$/),
       '❯ Tra số khác',
       '  Xem các tài khoản',
-      '  Về menu',
+      '  Về màn hình chính',
       '↑↓ di chuyển · Enter chọn · Esc hoặc b quay lại',
     ]);
   });

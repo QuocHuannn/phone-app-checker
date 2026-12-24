@@ -66,7 +66,7 @@ describe.skipIf(!pythonPty.available())('accounts and login in a real terminal, 
       { see: '❯ whatsapp wa1 20/300 ✔ sẵn sàng' },
     ]);
     for (const row of screen()) expect(displayWidth(row)).toBeLessThanOrEqual(80);
-    await play([{ see: vi('acctAdd'), press: 'esc' }, { see: vi('menuAccounts'), type: '0' }, { see: vi('goodbye') }]);
+    await play([{ see: vi('acctAdd'), press: 'esc' }, { see: vi('menuCheck'), type: '0' }, { see: vi('goodbye') }]);
     expect(await exited).toBe(0);
     expect(accountsOf('whatsapp').sort()).toEqual(['wa1', 'wa2']);
     expect(accountsOf('zalo')).toEqual([]);
@@ -92,7 +92,7 @@ describe.skipIf(!pythonPty.available())('accounts and login in a real terminal, 
       { see: 'Tên tài khoản (Enter = zalo2', press: 'esc' },
       { see: vi('loginPickApp'), press: 'esc' },
       { see: vi('acctAdd'), press: 'esc' },
-      { see: vi('menuAccounts'), type: '0' },
+      { see: vi('menuCheck'), type: '0' },
       { see: vi('goodbye') },
     ]);
     expect(await exited).toBe(0);

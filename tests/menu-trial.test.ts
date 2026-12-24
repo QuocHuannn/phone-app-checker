@@ -230,7 +230,7 @@ describe('the screen', () => {
 
   it('runs a filled file with the chosen apps and stops at the limits instead of waiting', async () => {
     const path = filled(KNOWN);
-    const { nav, runs, screen } = await visit(['2', path, '', '1', '1']);
+    const { nav, runs, screen } = await visit(['2', path, '1', '1']);
     expect(nav).toEqual(back);
     expect(runs).toEqual([['trial', '--apps', 'telegram', '--no-wait', '--', path]]);
     expect(screen).toContain('Result of the trial');
@@ -239,26 +239,26 @@ describe('the screen', () => {
   it('asks again on request, with the option of the command', async () => {
     const path = filled(KNOWN);
     const saved = { code: 0, trial: run([score('telegram', { saved: 20 })]) };
-    const { runs } = await visit(['2', path, '', '', '2', '1'], { results: [saved] });
+    const { runs } = await visit(['2', path, '', '2', '1'], { results: [saved] });
     expect(runs.map((args) => args.includes('--ask-again'))).toEqual([false, true]);
   });
 
   it('a file without a column named after an app says what the columns are called, not which option to add', async () => {
-    const { screen, runs } = await visit(['2', filled('name,phone\nLan,0901234567\n'), '', 'b', 'b']);
+    const { screen, runs } = await visit(['2', filled('name,phone\nLan,0901234567\n'), 'b', 'b']);
     expect(screen).toContain('one of these names: telegram, whatsapp, zalo');
     expect(screen).not.toContain('--template');
     expect(runs).toEqual([]);
   });
 
   it('without an account for its apps it leads to the login and back here', async () => {
-    const { nav, screen, runs } = await visit(['2', filled(KNOWN), '', '1'], { accounts: [] });
+    const { nav, screen, runs } = await visit(['2', filled(KNOWN), '1'], { accounts: [] });
     expect(screen).toContain('No app can be asked yet');
     expect(nav).toEqual(replace(go('login', { then: go('trial') })));
     expect(runs).toEqual([]);
   });
 
   it('a run that failed says why and can be tried again', async () => {
-    const { runs, screen } = await visit(['2', filled(KNOWN), '', '', '1', '1'], { results: [{ code: 1, error: 'another check is running' }] });
+    const { runs, screen } = await visit(['2', filled(KNOWN), '', '1', '1'], { results: [{ code: 1, error: 'another check is running' }] });
     expect(screen).toContain('another check is running');
     expect(runs).toHaveLength(2);
   });

@@ -182,6 +182,21 @@ describe('selectMenu: arrow keys, number keys, q / Esc', () => {
     await expect(pending).resolves.toMatchObject({ value: 'lang' });
   });
 
+  it('Esc read together with the key that closed the screen goes back in the next one; other keys are not for a screen nobody has seen', async () => {
+    const { tty, start } = open();
+    const first = start();
+    await tty.send(`\r${ESC}`);
+    await expect(first).resolves.toMatchObject({ value: 'check' });
+    await expect(start()).resolves.toEqual({ picked: false });
+
+    const third = start();
+    await tty.send(`\r${ESC}[B0\r`);
+    await expect(third).resolves.toMatchObject({ value: 'check' });
+    const last = start();
+    await tty.send('2');
+    await expect(last).resolves.toMatchObject({ value: 'login' });
+  });
+
   it('a dropped file never presses the hotkeys in its path, however many chunks it arrives in', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const { tty, start } = open();

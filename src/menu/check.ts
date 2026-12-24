@@ -9,10 +9,10 @@ import { onSheet, pickConsentColumn, pickPhoneColumn, pickSheet, pickUnclear, re
 import { configOrReport, errorText, recentsFor, shown, t, type MenuContext } from './context.ts';
 import { loggedInApps, type CheckPlan, type InputChoice, type Job } from './data.ts';
 import { inputProblem, pickFile, shownFolder, type ChosenInput } from './input.ts';
+import { showNoAccounts } from './lookup.ts';
 import { back, go, replace, type Nav, type ScreenParams } from './nav.ts';
 import { choosePlace, confirmPlace, placeProblem, type Place } from './output.ts';
 import { appsPanel, morePanel, planPanel, type PlanAction, type PlanView } from './plan.ts';
-import { confirm } from './prompts.ts';
 import { runCheck } from './run.ts';
 import { pickMany, showPanel } from './widgets.ts';
 
@@ -131,7 +131,8 @@ async function start(menu: MenuContext, cfg: Config, draft: Draft, { parsed }: C
   const { choice, job } = draft;
   menu.lastCsv = choice.path;
   recentsFor(menu, cfg)?.add(choice.path);
-  menu.say(t(menu, 'checkStarting', { apps: apps.join(', ') }));
+  // The dashboard of a terminal that has one names the apps and the way to stop itself.
+  if (!menu.ui.rich) menu.say(t(menu, 'checkStarting', { apps: apps.join(', ') }));
   // With other apps it is another job: under the old name, what is left to do on the old ones would be forgotten.
   const isSameJob = job !== undefined && job.apps.length === apps.length && job.apps.every((app) => apps.includes(app));
   const result = await runCheck(menu, { input: choice, apps, out: target.path, force, wait, ...(isSameJob ? { resume: job.id } : {}) });
@@ -204,11 +205,7 @@ export async function checkScreen(menu: MenuContext, params: ScreenParams['check
   const cfg = configOrReport(menu);
   if (cfg === undefined) return back;
   const available = [...loggedInApps(cfg).keys()];
-  if (available.length === 0) {
-    menu.say(t(menu, 'checkNoAccounts'));
-    // In place of this screen: whoever gives up the login wants the main menu, not the same question again.
-    return (await confirm(menu, t(menu, 'checkLoginNow'), true)) ? replace(go('login', { then: go('check', params) })) : back;
-  }
+  if (available.length === 0) return showNoAccounts(menu, t(menu, 'planTitle'), [], go('check', params));
   const apps: Apps = { available, off: new Set(available.filter((app) => !cfg.apps[app].enabled)) };
   const { job, list } = params ?? {};
   const given = job?.input ?? (list === undefined ? undefined : { path: list });

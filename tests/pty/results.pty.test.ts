@@ -34,10 +34,9 @@ const vi = translator('vi');
 /** From the main menu to the closing screen of a check. */
 const check = (): Step[] => [
   { see: vi('menuCheck'), type: '1' },
-  { see: 'File CSV (b = quay lại):', type: `'${list}'`, press: 'enter' },
-  { see: 'Dùng file này?', press: 'enter' },
-  { see: vi('appsTitle'), press: 'enter' },
-  { see: 'File báo cáo (Enter =', press: 'enter' },
+  { see: `${vi('listAsk')} (${vi('keyHintBack')}):`, type: `'${list}'`, press: 'enter' },
+  // Zalo cannot do the whole list today.
+  { see: `❯ ${vi('planStartToday')}`, press: 'enter' },
 ];
 
 describe.skipIf(!pythonPty.available()).each([
@@ -70,9 +69,8 @@ describe.skipIf(!pythonPty.available()).each([
       { see: vi('menuHistory'), type: '4' },
       { see: vi('savedPart', { done: 3, total: 4 }), press: 'enter' },
       { see: vi('savedRemakeThis'), type: 'r' },
-      { see: 'khách hàng.xlsx', type: '1' },
-      { see: 'Dùng file này?', press: 'enter' },
-      { see: 'File báo cáo (Enter =', type: again, press: 'enter' },
+      // The list of this run is known: only the place is asked.
+      { see: vi('placeAsk'), type: again, press: 'enter' },
       { see: vi('closeTitleRebuiltPartly', { left: 1, total: 4 }), type: '0' },
       { see: vi('savedPart', { done: 3, total: 4 }), press: 'esc' },
       { see: vi('menuCheck'), type: '0' },
@@ -95,7 +93,7 @@ describe.skipIf(!pythonPty.available()).each([
       { see: vi('menuHistory'), type: '4' },
       { see: vi('savedPart', { done: 3, total: 4 }), type: 'r' },
       // Nothing is made before a list is chosen.
-      { see: vi('listAsk'), press: 'esc' },
+      { see: vi('listTitle'), press: 'esc' },
       { see: vi('savedPart', { done: 3, total: 4 }), press: 'enter' },
       { see: vi('savedRemakeThis'), press: 'esc' },
       { see: vi('savedRemake'), press: 'esc' },

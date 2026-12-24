@@ -1072,8 +1072,8 @@ describe('version, doctor and app home', () => {
     expect(statSync(join(home, 'data', 'checker.db')).isFile()).toBe(true);
     expect(env.logs.filter((line) => line.startsWith('First run: created'))).toHaveLength(1);
     expect(env.printed).toEqual([
-      'No accounts yet. Log in first (menu item 2, or run: phone-app-checker login <app> --account <name>).',
-      'No accounts yet. Log in first (menu item 2, or run: phone-app-checker login <app> --account <name>).',
+      'No accounts yet. Log in first (menu item 3, or run: phone-app-checker login <app> --account <name>).',
+      'No accounts yet. Log in first (menu item 3, or run: phone-app-checker login <app> --account <name>).',
     ]);
   });
 

@@ -195,13 +195,13 @@ describe('QrScreen', () => {
     expect(decode(rasterize(logs[0] ?? '', DARK))).toBe(WHATSAPP);
   });
 
-  it('prints an "enlarge the window / Cmd+minus" hint instead of a wrapped code when it does not fit', () => {
+  it('prints an "enlarge the window" hint instead of a wrapped code when it does not fit', () => {
     const stream = fakeStream({ isTTY: true, columns: 80, rows: 24 });
     const { screen, logs } = screenOn(stream);
     screen.show(WHATSAPP);
     expect(logs).toHaveLength(1);
     expect(logs[0]).not.toContain('\u2580');
-    expect(logs[0]).toContain('Cmd+minus');
+    expect(logs[0]).toContain('choose a smaller text size');
     expect(logs[0]).toMatch(/needs at least \d+ columns x \d+ rows; this window is 80 x 24/);
   });
 

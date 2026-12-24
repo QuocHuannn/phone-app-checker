@@ -372,7 +372,7 @@ export async function loginScreen(menu: MenuContext, params: LoginParams): Promi
   }
 
   if (params.then !== undefined) {
-    menu.say(t(menu, 'acctDoneThen'));
+    menu.say(`${t(menu, 'loginDone', { app, account: shown(account) })} ${t(menu, 'acctDoneThen')}`);
     return replace(params.then);
   }
   const view = menu.data.accountViews().find((candidate) => candidate.app === app && candidate.name === account);

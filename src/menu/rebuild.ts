@@ -5,17 +5,16 @@ import { closeRun } from './closing.ts';
 import { configOrReport, recentsFor, t, type MenuContext } from './context.ts';
 import { loggedInApps } from './data.ts';
 import { pickList } from './input.ts';
-import { back, type Nav } from './nav.ts';
+import { back, type Nav, type ScreenParams } from './nav.ts';
 import { askReportPath } from './output.ts';
 import { runRebuild } from './run.ts';
 
 /** Make the result file of a list again from the saved answers, without asking any app. */
-export async function rebuildScreen(menu: MenuContext): Promise<Nav> {
-  const { host, say } = menu;
+export async function rebuildScreen(menu: MenuContext, params: ScreenParams['rebuild']): Promise<Nav> {
+  const { host } = menu;
   const cfg = configOrReport(menu);
   if (cfg === undefined) return back;
-  say(t(menu, 'reportIntro'));
-  const input = await pickList(menu, cfg, menu.lastCsv);
+  const input = await pickList(menu, cfg, { first: params?.list, fallback: menu.lastCsv, purpose: t(menu, 'reportIntro') });
   if (input === undefined) return back;
   const target = await askReportPath(menu, input);
   if (target === undefined) return back;

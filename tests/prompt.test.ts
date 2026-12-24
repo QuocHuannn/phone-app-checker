@@ -117,6 +117,25 @@ describe('Esc and b go back at every prompt', () => {
     expect(await second).toBe('n');
   });
 
+  it.each([
+    ['Esc after Enter', '/a.csv\r\u001b', PromptBack],
+    ['Esc after Esc', '\u001b\u001b', PromptBack],
+    ['Ctrl+C after Enter', '/a.csv\r\u0003', PromptCancelled],
+  ])('%s, read together because the program was busy, goes to the next question', async (_name, keys, why) => {
+    vi.stubEnv('TERM', 'xterm-256color');
+    const t = terminal();
+    const first = askVisible('File: ', t.io).catch(() => 'back');
+    t.input.write(keys);
+    await first;
+    await expect(askVisible('Name: ', t.io)).rejects.toBeInstanceOf(why);
+
+    const hidden = askHidden('Code: ', t.io).catch(() => 'back');
+    t.input.write(keys);
+    await hidden;
+    await expect(askHidden('Password: ', t.io)).rejects.toBeInstanceOf(why);
+    vi.unstubAllEnvs();
+  });
+
   it('going back counts as cancelling for a caller that does not know about it', () => {
     expect(new PromptBack()).toBeInstanceOf(PromptCancelled);
   });

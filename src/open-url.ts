@@ -11,7 +11,7 @@ export interface OpenUrlDeps {
   /** Whether stdout is a terminal: a script or a pipe never gets a browser window. */
   stdoutIsTTY?: boolean;
   /** Process spawner (a test seam). */
-  spawn?: (command: string, args: string[], options: { stdio: 'ignore'; detached: true }) => Pick<ChildProcess, 'once' | 'unref'>;
+  spawn?: (command: string, args: string[], options: { stdio: 'ignore'; detached: true }) => Pick<ChildProcess, 'once'>;
 }
 
 /**
@@ -29,7 +29,6 @@ export function openUrl(url: string, deps: OpenUrlDeps = {}): Promise<boolean> {
     const child = start('/usr/bin/open', [url], { stdio: 'ignore', detached: true });
     child.once('error', () => resolve(false));
     child.once('exit', (code) => resolve(code === 0));
-    child.unref();
   } catch {
     resolve(false);
   }
@@ -48,10 +47,10 @@ function openPath(args: string[], deps: OpenUrlDeps): Promise<boolean> {
   const start = deps.spawn ?? spawn;
   const { promise, resolve } = Promise.withResolvers<boolean>();
   try {
+    // Never unref'd: nothing else keeps the menu running while it waits for the answer, so the whole program would end here.
     const child = start('/usr/bin/open', args, { stdio: 'ignore', detached: true });
     child.once('error', () => resolve(false));
     child.once('exit', (code) => resolve(code === 0));
-    child.unref();
   } catch {
     resolve(false);
   }

@@ -153,46 +153,23 @@ export function problemPanel({ version, lang, reason, file, canReveal }: Problem
  */
 async function askHome(menu: MenuContext, accounts: readonly AccountView[]): Promise<{ choice: HomeChoice | undefined; job: Promise<Job | undefined> }> {
   const { host, ui, lang } = menu;
-  const facts: HomeFacts = { version: host.version, lang, now: menu.now(), accounts, job: undefined };
-  const panel = homePanel(facts, ui);
+  const now = menu.now();
+  const panelWith = (job: HomeFacts['job']): Panel<HomeChoice> => homePanel({ version: host.version, lang, now, accounts, job }, ui);
   const hasSession = accounts.some(({ state }) => state !== 'no_session');
-  let isOpen = false;
-  const update = (job: HomeFacts['job']): void => {
-    facts.job = job;
-    Object.assign(panel, homePanel(facts, ui));
-    // An open panel looks at its data again whenever the window changes, and this is the only way to tell it to.
-    if (isOpen) host.io.output.emit('resize');
-  };
-  const readJob = (): { job: Promise<Job | undefined>; known: Promise<void> } => {
-    // Without a login there is nothing to go on with. A run that cannot be read is no reason to have no home screen.
-    const job = hasSession ? menu.data.lastJob().catch(() => undefined) : Promise.resolve(undefined);
-    let isKnown = false;
-    const found = job.then((value) => {
-      isKnown = true;
-      if (value !== undefined) update(value);
-    });
-    // Whatever needs no reading is there before the next turn of the event loop. The row then keeps its place.
-    const waited = new Promise((resolve) => setImmediate(resolve)).then(() => {
-      if (!isKnown) update('reading');
-    });
-    return { job, known: Promise.race([found, waited]) };
-  };
+  // Without a login there is nothing to go on with. A run that cannot be read is no reason to have no home screen.
+  const job = hasSession ? menu.data.lastJob().catch(() => undefined) : Promise.resolve(undefined);
+  // Whatever needs no reading is there before the next turn of the event loop. The row then keeps its place.
+  const first = await Promise.race([job, new Promise<'reading'>((resolve) => setImmediate(resolve, 'reading'))]);
+  const panel = panelWith(first);
 
-  if (!canSelect(host.io, ui)) {
-    const { job, known } = readJob();
-    await known;
-    return { choice: (await showPanel(menu, forTyping(menu, panel)))?.value, job };
-  }
+  if (!canSelect(host.io, ui)) return { choice: (await showPanel(menu, forTyping(menu, panel)))?.value, job };
   menu.say();
-  const focus: HomeChoice = hasSession ? 'check' : 'accounts';
-  const answer = showPanel(menu, panel, { focus });
-  isOpen = true;
-  const { job } = readJob();
-  try {
-    return { choice: (await answer)?.value, job };
-  } finally {
-    isOpen = false;
-  }
+  const focus: HomeChoice = first !== undefined ? 'continue' : hasSession ? 'check' : 'accounts';
+  const answer = await showPanel(menu, panel, {
+    focus,
+    ...(first === 'reading' ? { onOpen: (update) => void job.then((found) => update(panelWith(found))) } : {}),
+  });
+  return { choice: answer?.value, job };
 }
 
 async function askProblem(menu: MenuContext, error: unknown): Promise<{ choice: HomeChoice | undefined }> {

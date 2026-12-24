@@ -90,11 +90,11 @@ describe('runDoctor', () => {
     writeConfig({});
     const checks = byName(await runDoctor(input()));
     expect(checks.telegram?.level).toBe('warn');
-    expect(checks.telegram?.detail).toContain('no account yet: log in (menu item 2, or: phone-app-checker login telegram --account <name>)');
+    expect(checks.telegram?.detail).toContain('no account yet: log in (menu item 3, or: phone-app-checker login telegram --account <name>)');
     expect(checks.telegram?.detail).toContain(`the menu asks for them when you log in; or set apps.telegram.options.apiId/apiHash in ${join(home, 'checker.config.json')}`);
     expect(checks.telegram?.detail).toContain('TELEGRAM_API_ID');
     expect(checks.zalo).toMatchObject({ level: 'warn' });
-    expect(checks.zalo?.detail).toContain('no account yet: log in (menu item 2, or: phone-app-checker login zalo --account <name>)');
+    expect(checks.zalo?.detail).toContain('no account yet: log in (menu item 3, or: phone-app-checker login zalo --account <name>)');
   });
 
   it('warns about an account the app has shut out, but not about the leftovers of a removed one', async () => {
@@ -379,7 +379,7 @@ describe('formatDoctor', () => {
   });
 
   it('wraps a long fix instruction to the window with a hanging indent and loses no word', () => {
-    const detail = 'no account yet: log in (menu item 2, or: phone-app-checker login telegram --account <name>); api_id/api_hash: the menu asks for them when you log in';
+    const detail = 'no account yet: log in (menu item 3, or: phone-app-checker login telegram --account <name>); api_id/api_hash: the menu asks for them when you log in';
     const prefix = 'WARN  telegram  ';
     for (const columns of [40, 60, 80]) {
       const rows = formatDoctor([{ name: 'telegram', level: 'warn', detail }], columns).split('\n\n')[0]?.split('\n') ?? [];

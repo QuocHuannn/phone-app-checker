@@ -157,7 +157,7 @@ describe('ProgressRenderer on a rich terminal (dashboard)', () => {
       '│ Left today: telegram 344 · whatsapp 184 · zalo 14',
       '│ 10:43 zalo z1: 1 checked, 100 left',
       '╰──────────────────────────────────────────────────────────────────────────────',
-      'Ctrl+C stops and saves the report (run again to continue)',
+      'Ctrl+C stops and saves the result (run again to continue)',
     ]);
     t.renderer.finish();
   });

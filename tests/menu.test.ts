@@ -213,7 +213,7 @@ describe('simple actions', () => {
   });
 
   it('a failing command shows its message and the menu keeps going', async () => {
-    const f = fixture(['1', CSV_PATH(), '', '', 'b', 'h', '', '0'], { accounts: { telegram: ['a'] }, results: [{ code: 1, error: 'database is locked' }] });
+    const f = fixture(['1', CSV_PATH(), '1', 'b', 'h', '', '0'], { accounts: { telegram: ['a'] }, results: [{ code: 1, error: 'database is locked' }] });
     expect(await runMenu(f.host)).toBe(0);
     const screen = f.flat();
     expect(screen).toContain('Error: database is locked');
@@ -369,13 +369,13 @@ describe('1 - check a list', () => {
   });
 
   it('says so when nobody is logged in and offers to log in', async () => {
-    const f = fixture(['1', 'y', '', '0']);
+    const f = fixture(['1', '1', 'b', '0']);
     await runMenu(f.host);
     expect(f.flat()).toContain('No account is logged in yet');
     expect(f.flat()).toContain('Log in to which app?');
     expect(f.runs).toEqual([]);
 
-    const declined = fixture(['1', 'n', '0']);
+    const declined = fixture(['1', 'b', '0']);
     await runMenu(declined.host);
     expect(declined.flat()).not.toContain('Log in to which app?');
   });
@@ -514,8 +514,8 @@ describe('1 - where the report goes', () => {
     const inData = join(dir, 'data', 'r.csv');
     const f = fixture(['1', CSV_PATH(), '5', CSV_PATH(), inData, 'b', 'b', 'b', '0'], { accounts: { telegram: ['a'] } });
     await runMenu(f.host);
-    expect(f.flat()).toContain('The report cannot replace the phone list itself.');
-    expect(f.flat()).toContain('The report cannot go in the data folder of this program.');
+    expect(f.flat()).toContain('The result file cannot replace the phone list itself.');
+    expect(f.flat()).toContain('The result file cannot go in the data folder of this program.');
     expect(f.flat()).not.toContain('Replace');
     expect(f.runs).toEqual([]);
   });
@@ -542,7 +542,7 @@ describe('paths that cannot even be looked at', () => {
     const f = fixture(['1', PASTED, CSV_PATH(), '5', PASTED, '', '1', '0'], { accounts: { telegram: ['a'] } });
     expect(await runMenu(f.host)).toBe(0);
     expect(f.flat()).toContain('File not found:');
-    expect(f.flat()).toContain('This cannot be used as a report file:');
+    expect(f.flat()).toContain('This cannot be used as a result file:');
     expect(f.runs).toHaveLength(1);
   });
 
@@ -588,7 +588,7 @@ describe('the numbered app question', () => {
 
 describe('4 - make a result file again', () => {
   it('rebuilds the report for the CSV used last, with the logged-in apps', async () => {
-    const f = fixture(['1', CSV_PATH(), '1', 'b', '4', 'r', '', '', 'b', 'b', '0'], { accounts: { telegram: ['a'], zalo: ['z'] } });
+    const f = fixture(['1', CSV_PATH(), '1', 'b', '4', 'r', '1', '', 'b', 'b', '0'], { accounts: { telegram: ['a'], zalo: ['z'] } });
     await runMenu(f.host);
     expect(f.runs).toEqual([
       ['check', '--out', REPORT_PATH(), '--apps', 'telegram,zalo', '--with-csv', '--no-wait', '--', CSV_PATH()],
@@ -601,6 +601,22 @@ describe('4 - make a result file again', () => {
     await runMenu(f.host);
     expect(f.screen()).toContain('Phone list (Esc or b back)');
     expect(f.runs).toEqual([['report', '--out', REPORT_PATH(), '--with-csv', '--', CSV_PATH()]]);
+  });
+
+  it('makes the result of an earlier check again without asking for its list or its columns, and asks about unclear consents again', async () => {
+    const list = join(work, 'consent.csv');
+    writeFileSync(list, 'name,phone,consent\nAn,0901234567,yes\nBinh,0912345678,maybe\n');
+    const csvStat = statSync(list);
+    mkdirSync(join(dir, 'data'), { recursive: true });
+    openRunHistory(join(dir, 'data'))?.add({
+      id: 'job-1', startedAt: 1, state: 'finished', at: Date.now(), csv: list, apps: ['telegram'], rows: 2, report: join(work, 'consent-result.xlsx'), log: '',
+      input: { format: 'csv', size: csvStat.size, mtimeMs: csvStat.mtimeMs, width: 3, column: 2, consentColumn: 3 },
+    });
+    const f = fixture(['4', '1', 'r', '1', '', 'b', 'b', '0'], { accounts: { telegram: ['a'] } });
+    await runMenu(f.host);
+    expect(f.flat()).toContain('Which of these answers mean yes?');
+    expect(f.flat()).not.toContain('Phone list (Esc or b back)');
+    expect(f.runs).toEqual([['report', '--out', join(work, 'consent-result.xlsx'), '--apps', 'telegram', '--column=2', '--consent-column=3', '--consent-yes=maybe', '--with-csv', '--', list]]);
   });
 
   it('b without a CSV goes back', async () => {
@@ -907,7 +923,7 @@ describe('menu through main()', () => {
     const printed: string[] = [];
     const d = deps(terminal, printed, []);
     expect(await main(['node', 'phone-app-checker', 'accounts'], d)).toBe(0);
-    expect(printed).toEqual(['No accounts yet. Log in first (menu item 2, or run: phone-app-checker login <app> --account <name>).']);
+    expect(printed).toEqual(['No accounts yet. Log in first (menu item 3, or run: phone-app-checker login <app> --account <name>).']);
     expect(terminal.screen()).not.toContain('Phone App Checker');
   });
 
@@ -1108,7 +1124,7 @@ describe('language', () => {
 
     it('renders the main menu, the guide and a failing check without throwing', async () => {
       const f = fixture(
-        ['', 'x', 'h', '', '3', 'b', '7', 'b', '1', 'nope.csv', 'b', 'L', 'zz', 'b', '1', CSV_PATH(), '', '', '', '0'],
+        ['', 'x', 'h', '', '3', 'b', '7', 'b', '1', 'nope.csv', 'b', 'L', 'zz', 'b', '1', CSV_PATH(), '1', 'b', '0'],
         { accounts: { telegram: ['a'], zalo: ['z'] }, results: [{ code: 1, error: 'boom' }], host: { langFlag: lang } },
       );
       expect(await runMenu(f.host)).toBe(0);

@@ -423,6 +423,7 @@ export const ko = {
   reportFolderReadOnly: ({ path }) => `${path} 폴더에 쓸 수 없습니다. 결과 파일을 저장할 다른 위치를 선택하세요.`,
   reportIsInput: '결과 파일로 전화번호 목록 자체를 덮어쓸 수 없습니다. 다른 이름을 선택하세요.',
   reportInDataFolder: '이 프로그램의 데이터 폴더에는 결과 파일을 저장할 수 없습니다. 다른 위치를 선택하세요.',
+  reportInProgramFolder: '결과 파일은 프로그램 폴더에 저장할 수 없습니다. 업데이트하거나 제거하면 그 안의 내용이 삭제됩니다. 다른 위치를 선택하세요.',
   reportPathUnusable: ({ path }) => `결과 파일로 사용할 수 없습니다: ${path}`,
   historyReportChanged: '이 확인 뒤에 결과 파일이 수정되었거나 바뀌었습니다. 여기의 숫자는 그 확인 자체의 결과입니다.',
   historyFromFile: '이전 버전은 이 확인의 숫자를 기록하지 않았으므로 지금 있는 결과 파일에서 읽었습니다.',
@@ -818,6 +819,8 @@ export const ko = {
   // #region accounts
   acctRemoveAsk: ({ app, account }) => `이 컴퓨터에서 ${app} 계정 "${account}"을(를) 제거할까요? 다시 쓰려면 다시 로그인해야 합니다.`,
   acctRemoveNone: ({ app, account }) => `이 컴퓨터에는 ${app} 계정 "${account}"이(가) 없습니다.`,
+  acctLoginBusy: ({ app, account }) =>
+    `${app} 계정 "${account}"의 이전 로그인 파일이 아직 사용 중이라 삭제할 수 없습니다. 이 프로그램의 다른 창을 닫고 1분 뒤에 다시 시도하거나 다른 이름을 고르세요.`,
   acctRemoveBusy: ({ app, account }) => `${app} 계정 "${account}"의 파일이 사용 중이라 아무것도 제거하지 않았습니다. 이 프로그램의 다른 창을 닫고 다시 시도하세요.`,
   acctRemoved: ({ app, account }) => `${app} 계정 "${account}"을(를) 이 컴퓨터에서 제거했습니다.`,
   acctRemoveLater: '일부 파일은 아직 삭제하지 못했습니다. 더 이상 쓰이지 않으며, 다음에 프로그램을 쓸 때 삭제됩니다.',
@@ -1192,6 +1195,7 @@ export const ko = {
   errFolderSynced: ({ path, example }) =>
     `${path}은(는) 클라우드(iCloud, Dropbox, Google Drive, OneDrive, Box)로 복사됩니다. 전화번호와 로그인 정보는 이 컴퓨터에만 있어야 하니 ${example} 같은 다른 폴더를 선택하세요.`,
   errFolderShared: ({ path, example }) => `${path}에는 사용자의 파일이 들어 있습니다. ${example}처럼 이 프로그램만 쓸 폴더를 선택하세요.`,
+  errNoLauncher: '"Phone App Checker" 파일로 프로그램을 여세요. 다른 방법으로 열면 프로그램이 데이터의 위치를 알 수 없습니다.',
   errFolderInstall: ({ path, example }) => `${path}은(는) 프로그램이 설치된 곳이라 업데이트할 때마다 비워집니다. ${example} 같은 다른 폴더를 선택하세요.`,
   errFolderGone: ({ path }) => `${path} 폴더가 더 이상 없습니다. 다시 만들거나 결과를 저장할 다른 위치를 선택하세요.`,
   errFileTaken: ({ path }) => `${path}에 이미 다른 파일이 있습니다. 결과 파일의 이름을 다르게 지정하세요.`,

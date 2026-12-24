@@ -414,6 +414,7 @@ export const zh = {
   reportFolderReadOnly: ({ path }) => `无法写入文件夹 ${path}。请为结果文件选择其他位置。`,
   reportIsInput: '结果文件不能覆盖电话号码列表本身。请选择其他名称。',
   reportInDataFolder: '结果文件不能保存在本程序的数据文件夹中。请选择其他位置。',
+  reportInProgramFolder: '结果文件不能保存在程序文件夹中：更新或卸载时其中的内容会被删除。请选择其他位置。',
   reportPathUnusable: ({ path }) => `不能用作结果文件: ${path}`,
   historyReportChanged: '这次检查之后，结果文件被修改或替换过。这里的数字属于这次检查本身。',
   historyFromFile: '旧版本没有记录这次检查的数字，因此数字读自现有的结果文件。',
@@ -804,6 +805,8 @@ export const zh = {
   // #region accounts
   acctRemoveAsk: ({ app, account }) => `要从这台电脑移除 ${app} 账号 "${account}" 吗? 以后要用需重新登录。`,
   acctRemoveNone: ({ app, account }) => `这台电脑上没有 ${app} 账号 "${account}"。`,
+  acctLoginBusy: ({ app, account }) =>
+    `${app} 账号 "${account}" 上次登录的文件仍在使用，暂时无法删除。请关闭本程序的其他窗口，等一分钟后重试，或换一个名称。`,
   acctRemoveBusy: ({ app, account }) => `${app} 账号 "${account}" 的文件正在使用，因此没有移除任何内容。请关闭本程序的其他窗口后重试。`,
   acctRemoved: ({ app, account }) => `已从这台电脑移除 ${app} 账号 "${account}"。`,
   acctRemoveLater: '还有一些文件暂时无法删除。它们已不再使用，下次使用本程序时会被删除。',
@@ -1174,6 +1177,7 @@ export const zh = {
   errFolderSynced: ({ path, example }) =>
     `${path} 会被复制到云端 (iCloud、Dropbox、Google Drive、OneDrive 或 Box)。电话号码和登录信息只能留在这台电脑上，请选择其他文件夹，例如 ${example}。`,
   errFolderShared: ({ path, example }) => `${path} 中有你自己的文件。请选择一个只供本程序使用的文件夹，例如 ${example}。`,
+  errNoLauncher: '请用“Phone App Checker”文件打开程序。用其他方式打开时，程序不知道您的数据在哪里。',
   errFolderInstall: ({ path, example }) => `${path} 是本程序的安装位置，每次更新都会被清空。请选择其他文件夹，例如 ${example}。`,
   errFolderGone: ({ path }) => `文件夹 ${path} 已不存在。请重新创建，或为结果选择其他位置。`,
   errFileTaken: ({ path }) => `${path} 处已有另一个文件。请为结果选择其他名称。`,

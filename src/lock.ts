@@ -348,7 +348,9 @@ function publishRunLock(
 // barrier FIRST and only then looks for registered commands. Both sides write before they read, so
 // they cannot miss each other. Registrations of dead processes are ignored by maintenance (and
 // deleted there). A barrier whose owner died is never broken: everything fails closed until a
-// person has checked that nothing runs and removed it (see barrierError).
+// person has checked that nothing runs and removed it (see barrierError). Windows is the exception, because
+// there it is certain: whoever installs keeps the barrier open, nobody can delete it meanwhile, and Windows
+// closes it with the process. One that can be deleted was left behind (see standingBarrier).
 // release/install.sh and release/uninstall.sh implement the maintenance side of the same protocol;
 // on Windows that side is `acquireLifecycleExclusive`, used by release/windows/setup.ts.
 // ---------------------------------------------------------------------------------------------
@@ -383,9 +385,9 @@ function barrierError(barrier: string, owner: number, alive: boolean): Error {
     // apart from the real owner here: the message must say how a person gets out.
     return new UserError('errInstalling', [{ path: barrier }], {
       message:
-        `An install or uninstall of phone-app-checker is in progress (pid ${owner}, ${barrier}); nothing was opened. ` +
-        'Wait for it to finish, then run the command again. ' +
-        `If nothing is running, delete ${barrier} (the pid may have been reused after a crash or power cut; check with: ${IS_WINDOWS ? `tasklist /fi "PID eq ${owner}"` : `ps -p ${owner}`}) and run the command again.`,
+        `An install or uninstall of phone-app-checker is in progress (${IS_WINDOWS ? '' : `pid ${owner}, `}${barrier}); nothing was opened. ` +
+        'Wait for it to finish, then run the command again.' +
+        (IS_WINDOWS ? '' : ` If nothing is running, delete ${barrier} (the pid may have been reused after a crash or power cut; check with: ps -p ${owner}) and run the command again.`),
     });
   }
   return new UserError('errInstallBroken', [{ path: barrier }], {
@@ -393,21 +395,38 @@ function barrierError(barrier: string, owner: number, alive: boolean): Error {
       `An earlier install or uninstall of phone-app-checker was interrupted: ${barrier} was left by ` +
       (owner > 0 ? `pid ${owner}, which is no longer running` : 'a process that cannot be identified') +
       '. Nothing was opened. ' +
-      `Repair: make sure no ${IS_WINDOWS ? 'installation or uninstallation' : 'install.sh / uninstall.sh'} and no other phone-app-checker command is running; if nothing is running, delete ${barrier}. ` +
-      `If the installation looks incomplete afterwards, ${IS_WINDOWS ? 'install it' : 'run install.sh'} from the downloaded bundle again.`,
+      `Repair: make sure no install.sh / uninstall.sh and no other phone-app-checker command is running; if nothing is running, delete ${barrier}. ` +
+      'If the installation looks incomplete afterwards, run install.sh from the downloaded bundle again.',
   });
 }
 
-/**
- * Publish the registration `mine`. Returns what ends it. On Windows the file stays open for nobody else as long as the command
- * runs, for the same reason as the file of `takeHold`: its process number alone proves nothing after a crash.
- */
-function register(mine: string, content: string): () => void {
-  if (!IS_WINDOWS) {
-    if (!tryPublish(mine, content)) throw new Error(`Could not register as ${mine}`);
-    return () => unlinkSync(mine);
+/** Throws when somebody installs or uninstalls now, or broke off doing so where that cannot be told apart for certain. */
+function standingBarrier(barrier: string, isAlive: (pid: number) => boolean): void {
+  if (IS_WINDOWS) {
+    try {
+      unlinkSync(barrier);
+    } catch (error) {
+      if (errorCode(error) !== 'ENOENT') throw barrierError(barrier, -1, true);
+    }
+    return;
   }
-  const fd = openSync(mine, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | EXCLUSIVE_OPEN, 0o600);
+  const owner = readLockPid(barrier);
+  if (owner !== undefined) throw barrierError(barrier, owner, owner > 0 && isAlive(owner));
+}
+
+/**
+ * Make the file `mine`, a registration or the barrier; undefined when it exists. Returns what removes it. On Windows it stays
+ * open for nobody else until then, for the same reason as the file of `takeHold`: a process number alone proves nothing after a crash.
+ */
+function publishHeld(mine: string, content: string): (() => void) | undefined {
+  if (!IS_WINDOWS) return tryPublish(mine, content) ? () => unlinkSync(mine) : undefined;
+  let fd: number;
+  try {
+    fd = openSync(mine, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | EXCLUSIVE_OPEN, 0o600);
+  } catch (error) {
+    if (errorCode(error) === 'EEXIST' || errorCode(error) === 'EBUSY') return undefined;
+    throw error;
+  }
   try {
     writeFully(fd, content);
   } catch (error) {
@@ -432,11 +451,12 @@ export function acquireLifecycleShared(dir: string, options: LifecycleOptions = 
   const mine = join(shared, `${pid}.${randomBytes(8).toString('hex')}`);
 
   // A finishing uninstall may remove the (then empty) directories between mkdir and publish: retry.
-  let unregister: () => void;
+  let unregister: (() => void) | undefined;
   for (let attempt = 0; ; attempt++) {
     mkdirSync(shared, { recursive: true, mode: 0o700 });
     try {
-      unregister = register(mine, newToken(pid));
+      unregister = publishHeld(mine, newToken(pid));
+      if (unregister === undefined) throw new Error(`Could not register in ${shared}`);
       break;
     } catch (error) {
       if (errorCode(error) !== 'ENOENT' || attempt >= 3) throw error;
@@ -449,16 +469,14 @@ export function acquireLifecycleShared(dir: string, options: LifecycleOptions = 
     released = true;
     process.off('exit', release);
     try {
-      unregister();
+      unregister?.();
     } catch {
       // Already removed (a finished maintenance run cleans registrations of dead processes).
     }
   };
   try {
     options.afterRegistered?.();
-    const barrier = join(dir, LIFECYCLE_BARRIER);
-    const owner = readLockPid(barrier);
-    if (owner !== undefined) throw barrierError(barrier, owner, owner > 0 && isAlive(owner));
+    standingBarrier(join(dir, LIFECYCLE_BARRIER), isAlive);
   } catch (error) {
     release();
     throw error;
@@ -498,15 +516,21 @@ export async function acquireLifecycleExclusive(dir: string, { pid = process.pid
   const barrier = join(dir, LIFECYCLE_BARRIER);
   const shared = join(dir, LIFECYCLE_SHARED);
   mkdirSync(shared, { recursive: true, mode: 0o700 });
-  const mine = newToken(pid);
-  if (!tryPublish(barrier, mine)) {
-    const owner = readLockPid(barrier) ?? -1;
-    throw barrierError(barrier, owner, owner > 0 && isAlive(owner));
+  let remove: (() => void) | undefined;
+  while (remove === undefined) {
+    standingBarrier(barrier, isAlive);
+    remove = publishHeld(barrier, newToken(pid));
   }
+  let released = false;
   const release = (): void => {
+    if (released) return;
+    released = true;
     process.off('exit', release);
-    // Only a barrier that is still ours.
-    if (readText(barrier) === mine) rmSync(barrier, { force: true });
+    try {
+      remove();
+    } catch {
+      // Already removed by an operator, or on Windows by a command that came between closing and deleting it.
+    }
   };
   process.on('exit', release);
   const deadline = Date.now() + waitMs;

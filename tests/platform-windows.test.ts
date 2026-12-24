@@ -13,12 +13,12 @@ import { isRunning } from '../src/job.ts';
 import { keepAwake } from '../src/keep-awake.ts';
 import { acquireRunLock, LOCK_FILE } from '../src/lock.ts';
 import { revealPath } from '../src/open-url.ts';
-import { assertSafeAppRoot, syncedFolderOf } from '../src/paths.ts';
+import { assertSafeAppRoot, googleDriveOf, syncedFolderOf } from '../src/paths.ts';
 import { assertWritableFolder, isPossibleFileName, localAppData, openNoFollow, windowsProgram } from '../src/platform.ts';
 import { isOpenInSpreadsheet } from '../src/replace-file.ts';
 import { checkReportFolder, checkReportTarget, writeReport } from '../src/report.ts';
 import { Store } from '../src/store.ts';
-import { createUi } from '../src/ui.ts';
+import { createUi, truncatePath } from '../src/ui.ts';
 import { userMessage } from '../src/user-error.ts';
 import { allow, deny } from './helpers/permissions.ts';
 import { POWERSHELL, POWERSHELL_ENV } from './helpers/powershell.ts';
@@ -79,12 +79,22 @@ describe('the name of a result', () => {
   });
 });
 
+describe('the drive of Google Drive', () => {
+  it('is known by the folder that Google puts into it; any other drive is left alone', () => {
+    const exists = (path: string): boolean => path === 'G:\\.shortcut-targets-by-id';
+    expect(googleDriveOf('G:\\My Drive\\phone-checks', exists)).toBe('G:\\');
+    expect(googleDriveOf('D:\\phone-checks', exists)).toBeUndefined();
+  });
+});
+
 describe('who may open a folder', () => {
   it('names the groups of other people that Windows lets in, however it writes them, and nobody else', () => {
     // The user, SYSTEM and the administrators: a normal profile folder.
     expect(groupsLetIn('data\r\nD:AI(A;OICIID;FA;;;SY)(A;OICIID;FA;;;BA)(A;OICIID;FA;;;S-1-5-21-1-2-3-1001)\r\n')).toEqual([]);
     expect(groupsLetIn('D:(A;OICIID;0x1200a9;;;BU)(A;ID;LC;;;BU)(A;OICIIOID;SDGXGWGR;;;AU)(A;;FR;;;S-1-1-0)')).toEqual(['Users', 'Authenticated Users', 'Everyone']);
     expect(groupsLetIn('D:(D;OICI;FA;;;WD)(A;OICI;FA;;;SY)')).toEqual([]); // a refusal lets nobody in
+    // C:\\Users\\Public, a computer of a company, and groups that a company made.
+    expect(groupsLetIn('D:(A;OICI;0x1301bf;;;IU)(A;;FR;;;S-1-5-4)(A;OICI;FR;;;DU)(A;;FR;;;S-1-5-21-1-2-3-513)(A;;FR;;;BG)')).toEqual(['Interactive', 'Domain Users', 'Guests']);
   });
 });
 
@@ -196,6 +206,10 @@ describe.runIf(WINDOWS)('on a real Windows', () => {
     refused(join(cloud, 'x')).toThrow(/synced folder/);
     expect(syncedFolderOf(join(cloud, 'x', 'result.xlsx'))).toBe(cloud);
     expect(syncedFolderOf(join(dir, 'result.xlsx'))).toBeUndefined();
+  });
+
+  it('cuts a long path at a backslash', () => {
+    expect(truncatePath(`C:\\Users\\An\\${'x'.repeat(40)}\\Khách hàng\\danh sách.xlsx`, 32)).toBe('…\\Khách hàng\\danh sách.xlsx');
   });
 
   it('refuses the names of devices for a new account', () => {
@@ -342,6 +356,8 @@ describe.runIf(WINDOWS)('on a real Windows', () => {
     expect(outside.data).toMatchObject({ level: 'warn', detail: expect.stringContaining('can open this folder (Users') as string });
     expect(outside.threema).toMatchObject({ level: 'ok' });
     expect((await doctor(join(dir, 'home', 'data'))).data).toMatchObject({ level: 'ok' });
+    vi.stubEnv('SystemRoot', join(dir, 'nowhere')); // no icacls
+    expect((await doctor(open)).data).toMatchObject({ level: 'warn', detail: expect.stringContaining('could not tell') as string });
   });
 
   // It opens a window, so only where nobody is looking. Which row is highlighted the runner does not tell.

@@ -1,6 +1,6 @@
-import { readdirSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join, parse, resolve, sep } from 'node:path';
+import { basename, dirname, join, parse, resolve, sep, win32 } from 'node:path';
 import { IS_WINDOWS, localAppData } from './platform.ts';
 import { UserError } from './user-error.ts';
 
@@ -155,6 +155,15 @@ function sameFile(a: string, b: string): boolean {
 }
 
 /**
+ * The root of the drive letter that Google Drive for Windows makes, when `path` is on it. Its name and its folders are in the
+ * language of the user, but this hidden folder is not. Where Google leaves that out, the drive is not recognised.
+ */
+export function googleDriveOf(path: string, exists: (path: string) => boolean = existsSync): string | undefined {
+  const { root } = win32.parse(path);
+  return exists(win32.join(root, '.shortcut-targets-by-id')) ? root : undefined;
+}
+
+/**
  * The folder that iCloud, Dropbox, Google Drive, OneDrive or Box copies to the cloud and that is, or holds, `path`.
  * `undefined` when there is none that can be recognised.
  */
@@ -163,6 +172,8 @@ export function syncedFolderOf(path: string): string | undefined {
   const userHome = canonicalPath(userHomeDir());
   const root = syncedRoots(userHome).find((candidate) => isSameOrInside(real, candidate) || isSameOrInside(real, canonicalPath(candidate)));
   if (root !== undefined) return root;
+  const drive = IS_WINDOWS ? googleDriveOf(real) : undefined;
+  if (drive !== undefined) return drive;
   const first = isSameOrInside(real, userHome) ? real.slice(userHome.length + 1).split(sep)[0] : undefined;
   return first !== undefined && SYNCED_HOME_FOLDER.test(first) ? join(userHome, first) : undefined;
 }

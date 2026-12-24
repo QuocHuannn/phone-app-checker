@@ -427,6 +427,7 @@ export const vi = {
   reportFolderReadOnly: ({ path }) => `Không ghi được vào thư mục ${path}. Hãy chọn chỗ khác để lưu file kết quả.`,
   reportIsInput: 'File kết quả không được ghi đè lên chính danh sách số điện thoại. Hãy chọn tên khác.',
   reportInDataFolder: 'Không lưu được file kết quả trong thư mục dữ liệu của chương trình. Hãy chọn chỗ khác.',
+  reportInProgramFolder: 'Không lưu được file kết quả trong thư mục của chương trình: khi cập nhật hoặc gỡ cài đặt, những gì trong đó sẽ bị xóa. Hãy chọn chỗ khác.',
   reportPathUnusable: ({ path }) => `Không dùng được đường dẫn này làm file kết quả: ${path}`,
   historyReportChanged: 'File kết quả đã được sửa hoặc thay sau lần kiểm tra này. Các con số ở đây là của chính lần đó.',
   historyFromFile: 'Phiên bản cũ không ghi lại con số của lần này, nên bảng được đọc từ file kết quả hiện có.',
@@ -826,6 +827,8 @@ export const vi = {
   // #region accounts
   acctRemoveAsk: ({ app, account }) => `Xóa tài khoản "${account}" của ${app} khỏi máy này? Muốn dùng lại thì phải đăng nhập lại.`,
   acctRemoveNone: ({ app, account }) => `Trên máy này không có tài khoản "${account}" của ${app}.`,
+  acctLoginBusy: ({ app, account }) =>
+    `Chưa xóa được file của lần đăng nhập trước vào tài khoản "${account}" (${app}) vì còn đang được dùng. Hãy đóng các cửa sổ khác của chương trình, đợi một phút rồi thử lại, hoặc đặt tên khác.`,
   acctRemoveBusy: ({ app, account }) =>
     `File của tài khoản "${account}" (${app}) đang được dùng nên chưa xóa gì. Hãy đóng các cửa sổ khác của chương trình này rồi thử lại.`,
   acctRemoved: ({ app, account }) => `Đã xóa tài khoản "${account}" của ${app} khỏi máy này.`,
@@ -1213,6 +1216,7 @@ export const vi = {
   errFolderSynced: ({ path, example }) =>
     `${path} được sao chép lên mạng (iCloud, Dropbox, Google Drive, OneDrive hoặc Box). Số điện thoại và thông tin đăng nhập chỉ được nằm trên máy này: hãy chọn thư mục khác, ví dụ ${example}.`,
   errFolderShared: ({ path, example }) => `${path} đang chứa file của bạn. Hãy chọn một thư mục chỉ dành cho chương trình, ví dụ ${example}.`,
+  errNoLauncher: 'Hãy mở chương trình bằng file "Phone App Checker". Nếu mở bằng cách khác, chương trình không biết dữ liệu của bạn nằm ở đâu.',
   errFolderInstall: ({ path, example }) => `${path} là chỗ cài chương trình, mỗi lần cập nhật đều bị xóa đi. Hãy chọn thư mục khác, ví dụ ${example}.`,
   errFolderGone: ({ path }) => `Thư mục ${path} không còn nữa. Hãy tạo lại, hoặc chọn chỗ khác để lưu kết quả.`,
   errFileTaken: ({ path }) => `Đã có một file khác ở ${path}. Hãy đặt tên khác cho file kết quả.`,

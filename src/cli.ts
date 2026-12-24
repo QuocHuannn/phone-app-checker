@@ -13,6 +13,7 @@ import {
   accountDirPath,
   assertAccountName,
   configFilePath,
+  DISCARDED_LOGIN,
   ensureAccountDir,
   HOME_ENV,
   listAccountNames,
@@ -587,6 +588,8 @@ export function createProgram(deps: CliDeps = {}): Command {
       try {
         const adapter = await loadAdapter(app);
         const accountDir = accountDirPath(cfg, app, options.account);
+        // `lockDataDir` could not delete it, and the next command that can would take the new login for the old one.
+        if (existsSync(join(accountDir, DISCARDED_LOGIN))) throw new UserError('acctLoginBusy', [{ app, account: options.account }]);
         const isNew = !existsSync(accountDir);
         ensureAccountDir(cfg, app, options.account);
         // A half-created directory would otherwise show up as an account that cannot open.

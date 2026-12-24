@@ -425,6 +425,7 @@ export const id = {
   reportFolderReadOnly: ({ path }) => `Tidak dapat menulis di folder ${path}. Pilih tempat lain untuk file hasil.`,
   reportIsInput: 'File hasil tidak boleh menimpa daftar nomor itu sendiri. Pilih nama lain.',
   reportInDataFolder: 'File hasil tidak boleh disimpan di folder data program ini. Pilih tempat lain.',
+  reportInProgramFolder: 'File hasil tidak boleh disimpan di folder program: isinya dihapus saat program diperbarui atau dicopot. Pilih tempat lain.',
   reportPathUnusable: ({ path }) => `Ini tidak dapat dipakai sebagai file hasil: ${path}`,
   historyReportChanged: 'File hasil diubah atau diganti setelah pemeriksaan ini. Angka di sini berasal dari pemeriksaan itu sendiri.',
   historyFromFile: 'Versi lama tidak mencatat angka pemeriksaan ini, jadi angkanya dibaca dari file hasil yang ada sekarang.',
@@ -825,6 +826,8 @@ export const id = {
   // #region accounts
   acctRemoveAsk: ({ app, account }) => `Hapus akun ${app} "${account}" dari komputer ini? Untuk memakainya lagi, Anda harus masuk lagi.`,
   acctRemoveNone: ({ app, account }) => `Tidak ada akun ${app} "${account}" di komputer ini.`,
+  acctLoginBusy: ({ app, account }) =>
+    `File dari login sebelumnya ke akun ${app} "${account}" belum bisa dihapus karena masih dipakai. Tutup jendela lain program ini, tunggu satu menit lalu coba lagi, atau pilih nama lain.`,
   acctRemoveBusy: ({ app, account }) =>
     `File akun ${app} "${account}" sedang dipakai, jadi tidak ada yang dihapus. Tutup jendela lain program ini lalu coba lagi.`,
   acctRemoved: ({ app, account }) => `Akun ${app} "${account}" sudah dihapus dari komputer ini.`,
@@ -1214,6 +1217,7 @@ export const id = {
   errFolderSynced: ({ path, example }) =>
     `${path} disalin ke cloud (iCloud, Dropbox, Google Drive, OneDrive atau Box). Nomor telepon dan data masuk harus tetap di komputer ini: pilih folder lain, misalnya ${example}.`,
   errFolderShared: ({ path, example }) => `${path} berisi file Anda sendiri. Pilih folder khusus untuk program ini, misalnya ${example}.`,
+  errNoLauncher: 'Buka program dengan file "Phone App Checker". Jika dibuka dengan cara lain, program tidak tahu di mana data Anda.',
   errFolderInstall: ({ path, example }) => `${path} adalah tempat program ini dipasang dan dikosongkan setiap kali diperbarui. Pilih folder lain, misalnya ${example}.`,
   errFolderGone: ({ path }) => `Folder ${path} sudah tidak ada. Buat lagi, atau pilih tempat lain untuk hasilnya.`,
   errFileTaken: ({ path }) => `Sudah ada file lain di ${path}. Pilih nama lain untuk hasilnya.`,

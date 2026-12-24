@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { Adb, AdbError, isTransientAdbError, listDevices, parseTar, shQuote, sqlQuote } from '../src/android/adb.ts';
+import { Adb, AdbError, adbProgram, isTransientAdbError, listDevices, parseTar, shQuote, sqlQuote } from '../src/android/adb.ts';
 
 let dir: string;
 
@@ -79,6 +79,26 @@ describe('error classification', () => {
       expect(isTransientAdbError(new AdbError(kind, 'x'))).toBe(false);
     }
     expect(isTransientAdbError(new Error('x'))).toBe(false);
+  });
+});
+
+describe('which adb is started on Windows', () => {
+  const found = (name: string, env: NodeJS.ProcessEnv, files: string[]) => adbProgram(name, { platform: 'win32', env, exists: (file) => files.includes(file) });
+
+  it('only one from a folder of PATH that is named in full, never one from the current folder', () => {
+    const PATH = '.;tools;;"C:\\Android SDK\\platform-tools";D:\\adb';
+    expect(found('adb', { PATH }, ['adb.exe', 'tools\\adb.exe', 'D:\\adb\\adb.exe'])).toBe('D:\\adb\\adb.exe');
+    expect(found('adb', { PATH }, ['C:\\Android SDK\\platform-tools\\adb.exe'])).toBe('C:\\Android SDK\\platform-tools\\adb.exe');
+    expect(found('adb', { PATH }, ['adb.exe', '.\\adb.exe', 'tools\\adb.exe'])).toBeUndefined();
+  });
+
+  it('a path from the settings has to be a whole one', () => {
+    expect(found('E:\\sdk\\adb.exe', {}, [])).toBe('E:\\sdk\\adb.exe');
+    for (const path of ['.\\adb.exe', 'sdk\\adb.exe', '\\sdk\\adb.exe', 'C:adb.exe']) expect(found(path, { PATH: 'C:\\x' }, [path, `C:\\x\\${path}`]), path).toBeUndefined();
+  });
+
+  it('elsewhere the system looks for it', () => {
+    expect(adbProgram('adb', { platform: 'darwin' })).toBe('adb');
   });
 });
 

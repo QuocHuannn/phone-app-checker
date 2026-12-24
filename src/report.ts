@@ -1,9 +1,11 @@
 import { closeSync, constants, existsSync, lstatSync, openSync, readdirSync, readSync, realpathSync, statSync, unlinkSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { stringify } from 'csv-stringify/sync';
 import { stringify as createCsvStringifier } from 'csv-stringify';
 import { APP_SCOPE } from './adapters/index.ts';
 import type { InputEntry } from './csv.ts';
+import { programFolders } from './package-root.ts';
 import { assertWritableFolder, isPossibleFileName } from './platform.ts';
 import { replaceFile, writeAll } from './replace-file.ts';
 import { safeStat } from './safe-stat.ts';
@@ -312,11 +314,12 @@ export function isPriorReport(path: string): boolean {
 }
 
 /** Why a path cannot take the report. `foreign` and `symlink` give way to `force`; the others never do. */
-export type ReportTargetProblem = 'input' | 'data' | 'symlink' | 'not_a_file' | 'foreign' | 'no_folder' | 'read_only_folder' | 'bad_name';
+export type ReportTargetProblem = 'input' | 'data' | 'program' | 'symlink' | 'not_a_file' | 'foreign' | 'no_folder' | 'read_only_folder' | 'bad_name';
 
 const TARGET_TEXT = {
   input: 'reportIsInput',
   data: 'reportInDataFolder',
+  program: 'reportInProgramFolder',
   symlink: 'reportPathUnusable',
   not_a_file: 'reportPathUnusable',
   foreign: 'errFileTaken',
@@ -329,7 +332,7 @@ const TARGET_TEXT = {
 export class ReportTargetError extends UserError<(typeof TARGET_TEXT)[ReportTargetProblem]> {
   readonly problem: ReportTargetProblem;
   constructor(problem: ReportTargetProblem, path: string, message: string) {
-    // Two of the texts name no path and ignore it.
+    // Some of the texts name no path and ignore it.
     super(TARGET_TEXT[problem], [{ path }] as never, { message });
     this.name = 'ReportTargetError';
     this.problem = problem;
@@ -365,9 +368,21 @@ export function freeSibling(path: string): string {
   }
 }
 
+/** Refuse a file of the user in a folder that an update or uninstalling empties (see `programFolders`). */
+export function refuseProgramFolder(path: string): void {
+  const real = realpathLoose(resolve(path));
+  const folder = programFolders().find((candidate) => isInsideProtectedDir(real, realpathLoose(candidate)));
+  if (folder === undefined) return;
+  throw new ReportTargetError(
+    'program',
+    path,
+    `${path} is in the folder of the program (${folder}), and an update or uninstalling deletes what is there; choose another place, for example ${join(homedir(), basename(path))}`,
+  );
+}
+
 /**
  * Validate that `path` is a safe place for the report and return its absolute form. Refuses the
- * input CSV (by path, symlink or hardlink), anything inside the data directory, non-regular files,
+ * input CSV (by path, symlink or hardlink), anything inside the data directory or the program, non-regular files,
  * and existing files that are not a previous report unless `force` is set.
  */
 export function checkReportTarget(path: string, target: ReportTarget = {}): string {
@@ -381,6 +396,7 @@ export function checkReportTarget(path: string, target: ReportTarget = {}): stri
       throw new ReportTargetError('input', path, `--out must differ from the input CSV (${path} is the same file, possibly via a link)`);
     }
   }
+  refuseProgramFolder(path);
   for (const dir of target.protectedDirs ?? []) {
     const root = realpathLoose(dir);
     if (isInsideProtectedDir(real, root)) {

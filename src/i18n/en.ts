@@ -481,6 +481,7 @@ export const en = {
   reportFolderReadOnly: ({ path }: { path: string }) => `The folder ${path} does not allow new files. Choose another place for the result file.`,
   reportIsInput: 'The result file cannot replace the phone list itself. Choose another name.',
   reportInDataFolder: 'The result file cannot go in the data folder of this program. Choose another place.',
+  reportInProgramFolder: 'The result file cannot go in the folder of the program: an update or uninstalling deletes what is in it. Choose another place.',
   reportPathUnusable: ({ path }: { path: string }) => `This cannot be used as a result file: ${path}`,
   historyReportChanged: 'The result file was edited or replaced after this check. The numbers here are those of the check itself.',
   historyFromFile: 'An older version recorded this check without its numbers, so these are read from the result file as it is now.',
@@ -899,6 +900,8 @@ export const en = {
   acctRemoveAsk: ({ app, account }: { app: string; account: string }) =>
     `Remove the ${app} account "${account}" from this computer? To use it again you will have to log in again.`,
   acctRemoveNone: ({ app, account }: { app: string; account: string }) => `There is no ${app} account "${account}" on this computer.`,
+  acctLoginBusy: ({ app, account }: { app: string; account: string }) =>
+    `The files of an earlier login to the ${app} account "${account}" cannot be deleted yet, because something still uses them. Close other windows of this program, wait a minute and try again, or choose another name.`,
   acctRemoveBusy: ({ app, account }: { app: string; account: string }) =>
     `The files of the ${app} account "${account}" are in use, so nothing was removed. Close other windows of this program and try again.`,
   acctRemoved: ({ app, account }: { app: string; account: string }) => `The ${app} account "${account}" was removed from this computer.`,
@@ -1305,6 +1308,7 @@ export const en = {
   errFolderSynced: ({ path, example }: { path: string; example: string }) =>
     `${path} is copied to the cloud (iCloud, Dropbox, Google Drive, OneDrive or Box). Phone numbers and logins must stay on this computer: choose another folder, for example ${example}.`,
   errFolderShared: ({ path, example }: { path: string; example: string }) => `${path} holds your own files. Choose a folder only for this program, for example ${example}.`,
+  errNoLauncher: 'Open the program with the file "Phone App Checker". Started in any other way, it does not know where your data is.',
   errFolderInstall: ({ path, example }: { path: string; example: string }) =>
     `${path} is where the program itself is installed, and is emptied by every update. Choose another folder, for example ${example}.`,
   errFolderGone: ({ path }: { path: string }) => `The folder ${path} does not exist any more. Create it, or choose another place for the result.`,

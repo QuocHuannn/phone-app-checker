@@ -134,23 +134,35 @@ const OTHER_PEOPLE: Record<string, string> = {
   'S-1-5-11': 'Authenticated Users',
   BU: 'Users',
   'S-1-5-32-545': 'Users',
+  IU: 'Interactive',
+  'S-1-5-4': 'Interactive',
+  NU: 'Network',
+  'S-1-5-2': 'Network',
+  DU: 'Domain Users',
+  BG: 'Guests',
+  'S-1-5-32-546': 'Guests',
+  AN: 'Anonymous',
+  'S-1-5-7': 'Anonymous',
 };
 
 /** Groups of other people that a security descriptor (SDDL) lets in. */
 export function groupsLetIn(sddl: string): string[] {
-  const allowed = [...sddl.matchAll(/\(A;[^;)]*;[^;)]*;[^;)]*;[^;)]*;([^;)]+)\)/g)].map(([, id = '']) => OTHER_PEOPLE[id]);
+  const allowed = [...sddl.matchAll(/\(A;[^;)]*;[^;)]*;[^;)]*;[^;)]*;([^;)]+)\)/g)].map(([, id = '']) =>
+    // Every domain, and every computer, has a number of its own in front of this one.
+    /^S-1-5-21-[\d-]+-513$/.test(id) ? 'Domain Users' : OTHER_PEOPLE[id],
+  );
   return [...new Set(allowed.filter((name) => name !== undefined))];
 }
 
-/** Who else may open `dir`, as Windows records it; reads only. Nobody when Windows does not say. */
-function sharedWith(dir: string): string[] {
+/** Who else may open `dir`, as Windows records it; reads only. `undefined` when Windows does not say. */
+function sharedWith(dir: string): string[] | undefined {
   const temporary = mkdtempSync(join(tmpdir(), 'phone-app-checker-'));
   try {
     const list = join(temporary, 'access.txt');
     execFileSync(windowsProgram('System32', 'icacls.exe'), [dir, '/save', list, '/q'], { stdio: 'ignore', timeout: 10_000, windowsHide: true });
     return groupsLetIn(readFileSync(list, 'utf16le'));
   } catch {
-    return [];
+    return undefined;
   } finally {
     rmSync(temporary, { recursive: true, force: true });
   }
@@ -162,6 +174,7 @@ function sharedWith(dir: string): string[] {
  */
 function dataCheckOk(dataDir: string): DoctorCheck {
   const groups = IS_WINDOWS && !isSameOrInside(canonicalPath(dataDir), canonicalPath(userHomeDir())) ? sharedWith(dataDir) : [];
+  if (groups === undefined) return { name: 'data', level: 'warn', detail: `${dataDir}; could not tell whether other people who use this computer can open this folder: use a folder inside your user profile` };
   if (groups.length === 0) return { name: 'data', level: 'ok', detail: dataDir };
   return { name: 'data', level: 'warn', detail: `${dataDir}; other people who use this computer can open this folder (${groups.join(', ')}): use a folder inside your user profile` };
 }

@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import type { isSupportedCountry } from 'libphonenumber-js/max';
 import { join, resolve } from 'node:path';
 import { IS_WINDOWS, isDeviceName, openNoFollow } from './platform.ts';
+import { isWindowsRelease } from './package-root.ts';
 import { writePrivateFileAtomic } from './private-file.ts';
 import type { MessageArgs, MessageKey } from './i18n/index.ts';
 import type { App, PacingSettings } from './types.ts';
@@ -365,7 +366,7 @@ function sayUpgraded(backup: string): void {
 /**
  * Load config: built-in defaults overlaid by the JSON file when it exists.
  *
- * `home` undefined = source mode: the default file and a relative `dataDir` resolve against cwd.
+ * `home` undefined = source mode: the default file and a relative `dataDir` resolve against cwd. The Windows release refuses it.
  * `home` set = release mode: the default file is `<home>/checker.config.json` and a relative
  * `dataDir` is anchored at `<home>`. An explicit `path` is always cwd-relative.
  *
@@ -374,6 +375,10 @@ function sayUpgraded(backup: string): void {
  * name; by default one stderr line says it. A newer `configVersion` fails instead of downgrading.
  */
 export function loadConfig(path?: string, home?: string, onUpgrade: (backup: string) => void = sayUpgraded): Config {
+  if (home === undefined && isWindowsRelease()) {
+    // The current folder of a double-click is the user's own: logins and numbers would end up there, and never be found again.
+    throw new UserError('errNoLauncher', [], { message: `${HOME_ENV} is not set, so the program does not know where your data is. Start it with "Phone App Checker.cmd".` });
+  }
   const base = home === undefined ? process.cwd() : resolve(home);
   const file = configFilePath(path, home);
   let raw: Record<string, unknown> = {};

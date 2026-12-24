@@ -13,6 +13,7 @@ import { normalizePhone } from './phone.ts';
 import type { AppRunSummary } from './scheduler.ts';
 import { APPS, type App, type PhoneNumber } from './types.ts';
 import { isPossibleFileName } from './platform.ts';
+import { refuseProgramFolder } from './report.ts';
 import { UserError } from './user-error.ts';
 import { fileContent } from './xlsx-read.ts';
 import { columnWidths, writeWorkbook } from './xlsx-write.ts';
@@ -251,6 +252,7 @@ export interface TrialRun {
 
 /** Write an empty trial file: the title of the phone column in the person's language, then one column per app. */
 export function writeTrialTemplate(path: string, apps: readonly App[], tr: Translator, writers = TEMPLATE_WRITERS): void {
+  refuseProgramFolder(path);
   if (!isPossibleFileName(basename(path))) throw new UserError('errFileName', []);
   const writer = writers[extname(path).toLowerCase()];
   if (writer === undefined) throw new UserError('trialTemplateEnding', [{ endings: Object.keys(writers).join(', ') }]);

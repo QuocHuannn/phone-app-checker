@@ -1,4 +1,6 @@
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { win32 } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { UserError } from '../user-error.ts';
 
@@ -113,12 +115,43 @@ export function sqlQuote(value: string): string {
   return `'${value.replaceAll("'", "''")}'`;
 }
 
+const adbMissing = (adbPath: string): AdbError =>
+  new AdbError('adb-missing', `adb not found at "${adbPath}". Install Android platform-tools and put adb on PATH, or set the Viber option "adbPath" to the whole path.`);
+
+interface ProgramSearch {
+  platform?: NodeJS.Platform;
+  env?: NodeJS.ProcessEnv;
+  exists?: (path: string) => boolean;
+}
+
+/**
+ * The program to start for `name`; undefined when there is none. Windows would look in the current folder first, which is
+ * often the one with the downloads, and start whatever is called adb.exe there. So only folders that PATH names in full
+ * count, and a path from the settings has to be a whole one.
+ */
+export function adbProgram(name: string, { platform = process.platform, env = process.env, exists = existsSync }: ProgramSearch = {}): string | undefined {
+  if (platform !== 'win32') return name;
+  /** With a drive or a server: `\\adb.exe` alone means the current drive. */
+  const isWhole = (path: string): boolean => /^(?:[a-z]:[\\/]|[\\/]{2}[^\\/])/i.test(path);
+  if (isWhole(name)) return name;
+  if (/[\\/:]/.test(name)) return undefined;
+  const file = /\.exe$/i.test(name) ? name : `${name}.exe`;
+  return (env.PATH ?? '')
+    .split(';')
+    .map((folder) => folder.trim().replaceAll('"', ''))
+    .filter(isWhole)
+    .map((folder) => win32.join(folder, file))
+    .find((path) => exists(path));
+}
+
 function runAdb(adbPath: string, args: string[], timeoutMs: number): Promise<Buffer> {
   const { promise, resolve, reject } = Promise.withResolvers<Buffer>();
   // Error text names only the adb subcommand: shell command lines can contain customer numbers.
   const subcommand = args[0] === '-s' ? (args[2] ?? '') : (args[0] ?? '');
+  const program = adbProgram(adbPath);
+  if (program === undefined) return Promise.reject(adbMissing(adbPath));
   execFile(
-    adbPath,
+    program,
     args,
     { encoding: 'buffer', timeout: timeoutMs, maxBuffer: MAX_BUFFER, windowsHide: true },
     (error, stdout, stderr) => {
@@ -129,12 +162,7 @@ function runAdb(adbPath: string, args: string[], timeoutMs: number): Promise<Buf
       const err = error as NodeJS.ErrnoException & { killed?: boolean };
       const detail = stderr.toString('utf8').trim() || stdout.toString('utf8').trim();
       if (err.code === 'ENOENT') {
-        reject(
-          new AdbError(
-            'adb-missing',
-            `adb not found at "${adbPath}". Install Android platform-tools and put adb on PATH, or set the Viber option "adbPath".`,
-          ),
-        );
+        reject(adbMissing(adbPath));
       } else if (err.killed || err.code === 'ETIMEDOUT') {
         reject(new AdbError('timeout', `adb ${subcommand} timed out after ${timeoutMs} ms`));
       } else if (DISCONNECT_PATTERNS.some((p) => p.test(detail))) {

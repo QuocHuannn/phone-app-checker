@@ -425,6 +425,7 @@ export const ms = {
   reportFolderReadOnly: ({ path }) => `Tidak dapat menulis dalam folder ${path}. Pilih tempat lain untuk fail keputusan.`,
   reportIsInput: 'Fail keputusan tidak boleh menggantikan senarai nombor itu sendiri. Pilih nama lain.',
   reportInDataFolder: 'Fail keputusan tidak boleh disimpan dalam folder data program ini. Pilih tempat lain.',
+  reportInProgramFolder: 'Fail keputusan tidak boleh disimpan dalam folder program: isinya dipadam apabila program dikemas kini atau dinyahpasang. Pilih tempat lain.',
   reportPathUnusable: ({ path }) => `Ini tidak boleh digunakan sebagai fail keputusan: ${path}`,
   historyReportChanged: 'Fail keputusan telah diubah atau diganti selepas semakan ini. Angka di sini ialah angka semakan itu sendiri.',
   historyFromFile: 'Versi lama tidak merekodkan angka semakan ini, jadi angkanya dibaca daripada fail keputusan yang ada sekarang.',
@@ -826,6 +827,8 @@ export const ms = {
   acctRemoveAsk: ({ app, account }) =>
     `Buang akaun ${app} "${account}" daripada komputer ini? Untuk menggunakannya semula, anda perlu log masuk semula.`,
   acctRemoveNone: ({ app, account }) => `Tiada akaun ${app} "${account}" pada komputer ini.`,
+  acctLoginBusy: ({ app, account }) =>
+    `Fail log masuk terdahulu ke akaun ${app} "${account}" belum dapat dipadam kerana masih digunakan. Tutup tetingkap lain program ini, tunggu seminit dan cuba lagi, atau pilih nama lain.`,
   acctRemoveBusy: ({ app, account }) =>
     `Fail akaun ${app} "${account}" sedang digunakan, jadi tiada apa-apa dibuang. Tutup tetingkap lain program ini dan cuba lagi.`,
   acctRemoved: ({ app, account }) => `Akaun ${app} "${account}" telah dibuang daripada komputer ini.`,
@@ -1215,6 +1218,7 @@ export const ms = {
   errFolderSynced: ({ path, example }) =>
     `${path} disalin ke awan (iCloud, Dropbox, Google Drive, OneDrive atau Box). Nombor telefon dan maklumat log masuk mesti kekal di komputer ini: pilih folder lain, contohnya ${example}.`,
   errFolderShared: ({ path, example }) => `${path} mengandungi fail anda sendiri. Pilih folder khas untuk program ini, contohnya ${example}.`,
+  errNoLauncher: 'Buka program dengan fail "Phone App Checker". Jika dibuka dengan cara lain, program tidak tahu di mana data anda.',
   errFolderInstall: ({ path, example }) => `${path} ialah tempat program ini dipasang dan dikosongkan pada setiap kemas kini. Pilih folder lain, contohnya ${example}.`,
   errFolderGone: ({ path }) => `Folder ${path} sudah tiada. Cipta semula, atau pilih tempat lain untuk hasilnya.`,
   errFileTaken: ({ path }) => `Sudah ada fail lain di ${path}. Pilih nama lain untuk hasilnya.`,

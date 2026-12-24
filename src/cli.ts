@@ -23,12 +23,14 @@ import { LANG_FILE, readLanguageFile, writeLanguageFile } from './i18n/store.ts'
 import { describeColumnNumbers, readPhoneCsv, safeLabel, type ParsedInput } from './csv.ts';
 import { acquireLifecycleShared, acquireRunLock, lifecycleDir, type RunLock } from './lock.ts';
 import { isInteractive, runMenu, type CommandResult, type MenuHost } from './menu.ts';
+import { reportBox } from './menu/closing.ts';
 import { keepAwake } from './keep-awake.ts';
 import { notifyCheckEnded, watchDisabledAccounts, type CheckOutcome } from './notify.ts';
 import { openUrl, revealPath } from './open-url.ts';
+import { checkOutcome, rebuildOutcome, type RunOutcome } from './outcome.ts';
+import { validNumbers } from './plan.ts';
 import { ProgressRenderer, type ProgressEvent } from './progress.ts';
 import type { PromptIo } from './prompt.ts';
-import { reportBox } from './screens.ts';
 import { createUi, displayWidth, formatLocalTime, PLAIN_ENV, PLAIN_UI, resolveTheme, THEME_MODES, type DrawStream, type ResolvedTheme, type ThemeMode, type Ui, type UiStream } from './ui.ts';
 import { userMessage } from './user-error.ts';
 import {
@@ -52,7 +54,7 @@ import {
 import { plural } from './plural.ts';
 import { describeRun, runChecks, type AppRunSummary, type SchedulerOptions } from './scheduler.ts';
 import { ensureDataDirectory, refreshDay, Store } from './store.ts';
-import { APPS, redactPhones, terminalSafe, type Adapter, type App, type LoginMethod, type PhoneNumber } from './types.ts';
+import { APPS, redactPhones, terminalSafe, type Adapter, type App, type LoginMethod } from './types.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Longest path (code points) echoed to the terminal; longer ones are cut with "...". */
@@ -103,6 +105,8 @@ export interface CliDeps {
   printDisplay?: UiStream;
   /** Called each time a command has written a report. */
   onReport?: (info: WrittenReport) => void;
+  /** Called at the end of a check or a rebuild, with what `onReport` says and more as plain data. */
+  onOutcome?: (outcome: RunOutcome) => void;
   /** The commands run from the menu: it has the closing message, so the command prints neither box nor banner. */
   embedded?: boolean;
   /** Absent: a check runs without them. The program's entry points pass `RUN_SERVICES`. */
@@ -136,10 +140,6 @@ interface ReportOptions {
 interface CheckOptions extends ReportOptions {
   wait: boolean;
   progress: 'auto' | 'lines' | 'off';
-}
-
-function validNumbers(input: ParsedInput): PhoneNumber[] {
-  return input.entries.flatMap((entry) => (entry.phone ? [entry.phone] : []));
 }
 
 function noValidNumbersMessage(input: ParsedInput, tr: Translator): string {
@@ -643,7 +643,9 @@ export function createProgram(deps: CliDeps = {}): Command {
         // The banner's own lines are its frame and advice; the indented ones are the reasons, app by app.
         const inconclusive = summaries.reduce((total, s) => total + s.inconclusive, 0);
         const total = summaries.reduce((sum, s) => sum + s.needed, 0);
-        deps.services?.notifyCheckEnded({ state: endState(abort.signal.aborted, summaries), done: total - inconclusive, total }, tr);
+        const state = endState(abort.signal.aborted, summaries);
+        deps.services?.notifyCheckEnded({ state, done: total - inconclusive, total }, tr);
+        deps.onOutcome?.(checkOutcome(summaries, summary, { state, reports: [report], durationMs: now() - startedAt }));
         const notes = run.banner.filter((line) => line.startsWith('  ')).map((line) => line.slice(2));
         if (run.resumeAt !== undefined) notes.push(tr('finalResumeAt', { time: formatLocalTime(run.resumeAt, now()) }));
         announceReport(cfg, {
@@ -690,6 +692,7 @@ export function createProgram(deps: CliDeps = {}): Command {
         writeReport(options.out, rows, target);
         const summary = summarize(rows);
         printSummary(cfg, summary, { apps: covered });
+        deps.onOutcome?.(rebuildOutcome(summary, covered, [resolve(options.out)]));
         announceReport(cfg, {
           path: resolve(options.out),
           inconclusive: covered.reduce((total, app) => total + summary.perApp[app].unknown + summary.stale[app], 0),
@@ -826,7 +829,7 @@ async function execute(argv: string[], deps: CliDeps, lang?: Lang): Promise<{ co
  * `langFlag` is the value of `--lang`. In release mode the language choice lives in the app home; without one
  * (a source checkout) there is nowhere private to keep it, so a choice only lasts for the session.
  */
-function menuHost(io: PromptIo, deps: CliDeps, flags: { langFlag?: string; themeFlag?: ThemeMode }): MenuHost {
+export function menuHost(io: PromptIo, deps: CliDeps, flags: { langFlag?: string; themeFlag?: ThemeMode }): MenuHost {
   const env = deps.env ?? process.env;
   const home = env[HOME_ENV] || undefined;
   const lifecycle = deps.lifecycleDir ?? lifecycleDir(env.HOME || undefined);
@@ -856,21 +859,16 @@ function menuHost(io: PromptIo, deps: CliDeps, flags: { langFlag?: string; theme
     readStore: (cfg, read) => {
       // Looking must not create the database: a home without one is how the menu knows nothing has run yet.
       if (!existsSync(join(cfg.dataDir, 'checker.db'))) return undefined;
+      const hold = acquireLifecycleShared(lifecycle);
       try {
-        const hold = acquireLifecycleShared(lifecycle);
+        const store = openStore(cfg.dataDir, log);
         try {
-          const store = openStore(cfg.dataDir, log);
-          try {
-            return read(store);
-          } finally {
-            store.close();
-          }
+          return read(store);
         } finally {
-          hold.release();
+          store.close();
         }
-      } catch {
-        // Being installed over, or a damaged database: the command the user picks next explains it.
-        return undefined;
+      } finally {
+        hold.release();
       }
     },
     saveTelegramCredentials: (apiId, apiHash) => {
@@ -914,6 +912,7 @@ function menuHost(io: PromptIo, deps: CliDeps, flags: { langFlag?: string; theme
       // A previous action's exit code must not leak into this one, nor into the menu's own exit code.
       process.exitCode = undefined;
       let report: CommandResult['report'];
+      let outcome: CommandResult['outcome'];
       const result = await execute(['node', 'phone-app-checker', ...args], {
         ...deps,
         quietFirstRun: true,
@@ -922,9 +921,13 @@ function menuHost(io: PromptIo, deps: CliDeps, flags: { langFlag?: string; theme
           report = info;
           deps.onReport?.(info);
         },
+        onOutcome: (ended) => {
+          outcome = ended;
+          deps.onOutcome?.(ended);
+        },
       }, lang);
       process.exitCode = undefined;
-      return report === undefined ? result : { ...result, report };
+      return { ...result, ...(report === undefined ? {} : { report }), ...(outcome === undefined ? {} : { outcome }) };
     },
   };
 }

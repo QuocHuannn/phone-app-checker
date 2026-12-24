@@ -13,7 +13,7 @@ import { workbookOrigin } from '../src/xlsx-read.ts';
 import { columnLetters, MAX_CELL_TEXT, toSerial } from '../src/xlsx-write.ts';
 import { storedZip } from '../src/zip.ts';
 import { Prng } from './helpers/prng.ts';
-import { rawWorkbookFiles, writeRawWorkbook, writeTestWorkbook, type RawWorkbook } from './helpers/workbook.ts';
+import { rawWorkbookFiles, readPart, writeRawWorkbook, writeTestWorkbook, type RawWorkbook } from './helpers/workbook.ts';
 
 let dir: string;
 let path: string;
@@ -42,7 +42,7 @@ describe('a workbook comes back as it was written', () => {
     // The library a stranger would use agrees.
     const [sheet] = await readWorkbook(path, { trim: false });
     expect(sheet?.data.slice(1).map((row) => row[1])).toEqual(TEXTS);
-    const xml = execFileSync('unzip', ['-p', path, 'xl/worksheets/sheet1.xml'], { encoding: 'utf8' });
+    const xml = readPart(path, 'xl/worksheets/sheet1.xml');
     expect(xml).not.toMatch(/<f[ >]|hyperlink /i);
   });
 
@@ -332,7 +332,8 @@ describe('a result of ours', () => {
 it('100,000 rows of 10 columns fit in the memory a small computer has', { timeout: 120_000 }, () => {
   const child = fileURLToPath(new URL('./fixtures/large-workbook.ts', import.meta.url));
   // It has to finish within a fixed heap. With the buffers beside the heap and the 80 MB of Node itself that stays below 700 MB.
-  const out = execFileSync(process.execPath, ['--expose-gc', '--max-old-space-size=300', '--disable-warning=ExperimentalWarning', child, dir], { encoding: 'utf8' });
+  // Node 22 has the text of the sheet inside the heap and Node 24 beside it, so 22 needs more heap and fewer buffers.
+  const out = execFileSync(process.execPath, ['--expose-gc', '--max-old-space-size=400', '--disable-warning=ExperimentalWarning', child, dir], { encoding: 'utf8' });
   const { rows, same, kept, buffers } = JSON.parse(out) as { rows: number; same: boolean; kept: number; buffers: number };
   expect(rows).toBe(100_000);
   expect(same).toBe(true);

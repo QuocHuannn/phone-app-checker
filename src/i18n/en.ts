@@ -67,10 +67,6 @@ export const en = {
   checkLoginNow: 'Log in an account now?',
   checkStarting: ({ apps }: { apps: string }) =>
     `Starting the check with: ${apps}. It can take a long time; press Ctrl+C once to stop and save the report.`,
-  reportDone: ({ path }: { path: string }) => `Done. Report: ${path}`,
-  checkSummaryHint: 'The summary table for each app is just above. Open the report file with Excel or Numbers.',
-  checkInterrupted: ({ path }: { path: string }) =>
-    `Stopped midway. Report (incomplete): ${path}. Run again with the same CSV file to continue; the results already collected are kept.`,
 
   // 2 - login.
   appNotSetUp: 'not set up',
@@ -339,7 +335,7 @@ export const en = {
   linePin: ({ pin }: { pin: string }) => `Enter PIN ${pin} on the phone to confirm the login.`,
 
   // 4 - rebuild the report.
-  reportIntro: 'Rebuilds the report from the saved results (no new checks are made).',
+  reportIntro: 'Makes the result file of a list again from the saved answers. No app is asked.',
 
   // 6 - settings.
   settingsTitle: 'Settings',
@@ -364,13 +360,9 @@ export const en = {
 
 
   // 5 - run history.
-  historyTitle: 'RUN HISTORY',
-  historyRow: ({ when, csv, appCount, rows, report }: { when: string; csv: string; appCount: number; rows: number; report: string }) =>
-    `${when} · ${csv} · ${appCount} ${appCount === 1 ? 'app' : 'apps'} · ${rows} ${rows === 1 ? 'row' : 'rows'} · ${report}`,
-  historyPrompt: ({ max }: { max: number }) => `Run to open (1-${max}, Enter = back): `,
-  historyReportMissing: 'The report file is missing or unreadable.',
-  historyLogMissing: 'No log of this run is left.',
-  historyEmpty: 'No check has run yet. History lists the last 20 runs.',
+  historyTitle: 'Saved results',
+  historyReportMissing: 'The result file is not there any more: it was deleted, renamed or moved.',
+  historyEmpty: 'No check has run yet. The last 20 checks will be listed here.',
   // 6 - guide and warnings.
   guideTitle: 'GUIDE AND WARNINGS',
   guideConsent: '- Only check numbers of people who agreed to be contacted. The tool does not verify consent for you.',
@@ -496,9 +488,6 @@ export const en = {
     `No recorded state for ${app} account "${account}"; nothing to reset.`,
   cliResetDone: ({ app, account }: { app: string; account: string }) =>
     `Cleared cooldown and disabled flag for ${app} account "${account}".`,
-  revealPrompt: 'o = show in Finder · Enter = menu',
-  revealDone: 'The report is shown in Finder.',
-  revealFailed: 'Could not open Finder; the path is above.',
   schNoAccounts: ({ numbers, app }: { numbers: number; app: string }) =>
     `no accounts, ${numbers} ${numbers === 1 ? 'number' : 'numbers'} left unchecked. Run: login ${app} --account <name>`,
   schToCheck: ({ numbers, accounts }: { numbers: number; accounts: number }) =>
@@ -580,8 +569,8 @@ export const en = {
   reportIsInput: 'The report cannot replace the phone list itself. Choose another name.',
   reportInDataFolder: 'The report cannot go in the data folder of this program. Choose another place.',
   reportPathUnusable: ({ path }: { path: string }) => `This cannot be used as a report file: ${path}`,
-  historyReportChanged: 'The report file has changed since this run. The table above is the result of the run itself.',
-  historyFromFile: 'This run was recorded by an older version, so the table shows what its report file contains now.',
+  historyReportChanged: 'The result file was edited or replaced after this check. The numbers here are those of the check itself.',
+  historyFromFile: 'An older version recorded this check without its numbers, so these are read from the result file as it is now.',
   cliAccountNoSession: 'no session: log in again',
   cliKeptApps: ({ apps }: { apps: string }) => `Not checked this time, but their saved answers stay in the report: ${apps}`,
   cliReportMoved: ({ path, moved }: { path: string; moved: string }) =>
@@ -713,7 +702,85 @@ export const en = {
   // #endregion consent
 
   // #region closing
+  closeColMissing: 'STILL MISSING',
+  closeColWhy: 'WHY',
+  closeTitleDone: ({ total, time }: { total: number; time: string }) => `Done: all ${total} checks have an answer (${time})`,
+  closeTitleToday: ({ done, total }: { done: number; total: number }) => `Today: ${done} of ${total} checks done`,
+  closeTitleStopped: ({ done, total }: { done: number; total: number }) => `Stopped: ${done} of ${total} checks done`,
+  closeTitlePartly: ({ done, total }: { done: number; total: number }) => `Not finished: ${done} of ${total} checks done`,
+  closeTitleUnclear: ({ left }: { left: number }) => `Everything was asked; ${left} without a clear answer`,
+  closeTitleNothing: 'No number could be checked this time',
+  closeTitleNoNumbers: 'There was no number to check',
+  closeTitleFailed: 'The check could not be done',
+  closeTitleRebuilt: 'The result file was made again',
+  closeTitleRebuiltPartly: ({ left, total }: { left: number; total: number }) => `Made again, but ${left} of ${total} answers are missing`,
+  closeTitleRebuildFailed: 'The result file could not be made',
+  closeWhyNoAccount: 'no account logged in yet',
+  closeWhyBlocked: ({ names }: { names: string }) => `${names} cannot be used`,
+  closeWhyAccountsFail: 'no account could go on',
+  closeWhyNoConnection: 'could not start the connection to the app',
+  closeWhyStopped: 'you stopped it',
+  closeWhyResting: 'account resting',
+  closeWhyRestingUntil: ({ time }: { time: string }) => `account resting until ${time}`,
+  closeWhyRestingOrCap: ({ time }: { time: string }) => `daily limit reached or account resting, more from ${time}`,
+  closeWhyCap: 'daily limit reached, more tomorrow',
+  closeWhyErrors: ({ count }: { count: number }) => `${count} failed ${count === 1 ? 'try' : 'tries'}`,
+  closeWhyGivenUp: ({ count }: { count: number }) => `${count} ${count === 1 ? 'number' : 'numbers'} left out after repeated errors`,
+  closeWhyUnclear: ({ count }: { count: number }) => `the app gave no clear answer for ${count} ${count === 1 ? 'number' : 'numbers'}`,
+  closeWhyNotReached: 'not reached yet',
+  closeAllSaved: 'No app had to be asked: the saved answers are still recent enough.',
+  closeNextAccounts: ({ apps }: { apps: string }) => `No usable account for: ${apps}. Press 3 to put that right first.`,
+  closeNextLater: ({ time }: { time: string }) =>
+    `The rest is remembered. From ${time}, press C in the main menu to go on; finished numbers are not asked again.`,
+  closeNextAnyTime: 'The rest is remembered. Press C in the main menu to go on; finished numbers are not asked again.',
+  closeNextAgain: 'To ask again for the missing answers, check the same list on another day. Finished numbers are not asked again.',
+  closeNextMissing: 'To fill the gaps, check this list: only the missing answers are asked for.',
+  closeFile: ({ path }: { path: string }) => `Result file: ${path}`,
+  closeFileAndCsv: ({ path }: { path: string }) => `Result file: ${path} (with a .csv copy beside it)`,
+  closeMoved: 'This is not the name you chose: that file was open in another program or had been changed, so it was left alone.',
+  closeRows: ({ rows, list }: { rows: number; list: string }) => `Not looked up, of ${rows} rows: ${list}.`,
+  closeRowsRepeated: ({ count }: { count: number }) => `${count} that repeat a number`,
+  closeRowsInvalid: ({ count }: { count: number }) => `${count} with a wrong number`,
+  closeRowsNoConsent: ({ count }: { count: number }) => `${count} without consent`,
+  closeOld: ({ count }: { count: number }) => `Old answers in the table: ${count}. They may have changed since.`,
+  closeOutOfScope: ({ list }: { list: string }) => `Not asked, because the app is not checked for numbers of that country: ${list}.`,
+  closeNotAsked: ({ list }: { list: string }) => `Not asked, for want of consent or because the app is not checked for that country: ${list}.`,
+  closeNotFoundNote: '"Not found" can also mean that the person hides their number from search.',
+  closeOpen: 'Open the result file',
+  closeReveal: 'Show it in its folder',
+  closeOpened: 'The file was opened.',
+  closeRevealed: 'The file is shown in its folder.',
+  closeOpenFailed: 'That did not work. Please open the file yourself; its place is written on this screen.',
+  closeHandleAccount: ({ names }: { names: string }) => `See to the account: ${names}`,
+  closeLogIn: ({ app }: { app: string }) => `Log in an account for ${app}`,
+  closeContinueNow: 'Go on with the rest now',
+  closeCheckMissing: 'Check this list for the missing answers',
+  closeToMenu: 'Main menu',
+  closeBack: 'Go back',
 
+  savedIntro: 'Newest first. The last 20 checks are remembered.',
+  savedColWhen: 'WHEN',
+  savedColList: 'LIST',
+  savedColResult: 'RESULT',
+  savedEnter: 'details',
+  savedRunning: 'running now',
+  savedInterrupted: 'cut short',
+  savedUnread: 'open to see',
+  savedAll: ({ total }: { total: number }) => `complete, ${total} checks`,
+  savedPart: ({ done, total }: { done: number; total: number }) => `${done} of ${total} checks`,
+  savedNumbers: ({ rows, valid, invalid, done, total }: { rows: number; valid: number; invalid: number; done: number; total: number }) =>
+    `Rows: ${rows} · valid: ${valid} · wrong: ${invalid} · checks done: ${done} of ${total}`,
+  savedRunningWhy: 'This check is running in another window. Its numbers will be here when it ends.',
+  savedInterruptedWhy: 'This check was cut short (window closed, power cut or an error) before it wrote its result file. The answers it got are saved.',
+  savedContinue: 'Go on with this check',
+  savedRemake: 'Make a result file from saved answers',
+  savedRemakeThis: 'Make the result file of this list again',
+  savedLog: 'Show the log in its folder',
+
+  // The summary table of the command line.
+  summaryTotal: 'TOTAL',
+  summaryColTotal: 'total',
+  summaryMore: ({ count }: { count: number }) => `… ${count} more`,
   // #endregion closing
 
   // #region accounts

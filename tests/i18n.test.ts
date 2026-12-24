@@ -171,14 +171,8 @@ describe('catalogs', () => {
     // Allowed to match English: only text that is the same in every language by nature.
     const sameEverywhere = new Set<string>([
       'askCsvHintDefault', // "Enter = <path>"
-      // Report-status cell values (yes/not_found/unknown/skipped/invalid) are CSV vocabulary: untranslatable everywhere.
       'dashStatusCounts',
       'dashCounts',
-      'summaryColYes',
-      'summaryColNotFound',
-      'summaryColUnknown',
-      'summaryColSkipped',
-      'summaryColInvalid',
     ]);
     for (const lang of LANGS.filter((code) => code !== 'en')) {
       for (const [key, message] of entries(lang)) {
@@ -192,7 +186,7 @@ describe('catalogs', () => {
     expect(translate('en', 'menuInvalid', { choice: 'zz' })).toContain('"zz"');
     expect(translate('vi', 'commandFailed', { code: 7 })).toContain('mã 7');
     expect(translate('zh', 'goodbye')).toBe('再见。');
-    expect(translate('ko', 'reportDone', { path: '/a/b.csv' })).toContain('/a/b.csv');
+    expect(translate('ko', 'reportSavedTo', { path: '/a/b.csv' })).toContain('/a/b.csv');
   });
 });
 

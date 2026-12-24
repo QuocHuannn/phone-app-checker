@@ -9,7 +9,7 @@ import { back, type Nav } from './nav.ts';
 import { askReportPath } from './output.ts';
 import { runRebuild } from './run.ts';
 
-/** "4 Rebuild the latest report" from the saved answers, without checking anything. */
+/** Make the result file of a list again from the saved answers, without asking any app. */
 export async function rebuildScreen(menu: MenuContext): Promise<Nav> {
   const { host, say } = menu;
   const cfg = configOrReport(menu);
@@ -31,6 +31,5 @@ export async function rebuildScreen(menu: MenuContext): Promise<Nav> {
   const logged = loggedInApps(cfg);
   const apps = APPS.filter((app) => logged.has(app) || saved.includes(app));
   const result = await runRebuild(menu, { input, apps, ...target });
-  await closeRun(menu, target.out, result, false);
-  return back;
+  return closeRun(menu, target.out, result, false, input);
 }

@@ -48,8 +48,7 @@ describe.skipIf(!pythonPty.available())('the menu in a real terminal, Vietnamese
       { see: 'Dùng file này?', press: 'enter' },
       { see: vi('appsTitle'), press: 'enter' },
       { see: 'File báo cáo (Enter =', press: 'enter' },
-      { see: vi('finalNextOpen') },
-      { see: '= menu', press: 'enter' },
+      { see: vi('closeToMenu'), type: '0' },
       { see: vi('menuCheck'), type: '0' },
       { see: vi('goodbye') },
     ];

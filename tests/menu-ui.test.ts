@@ -628,7 +628,7 @@ describe('Telegram keys: steps 1 and 2 (text mode on a terminal: the browser off
   });
 });
 
-describe('login method list and the closing box on a rich terminal', () => {
+describe('login method list on a rich terminal', () => {
   it('WhatsApp method: an arrow-key list with a detail line under each method, no "1)" numbering; Esc goes back without running anything', async () => {
     const tty = colourTty(110, 60);
     const { host, runs } = build(tty.io);
@@ -650,98 +650,6 @@ describe('login method list and the closing box on a rich terminal', () => {
     expect(runs).toEqual([]);
   });
 
-  it('a finished check ends in a "Report saved to" box with the next steps; incomplete runs get a prominent warning; the file just used is offered again', async () => {
-    const csv = join(work, 'customers.csv');
-    writeFileSync(csv, CSV);
-    const out = join(work, 'report.csv');
-    const tty = fakeTty({ columns: 120 });
-    const { host, runs } = build(tty.io, {
-      accounts: { telegram: ['a'] },
-      results: [{ code: 0, report: { path: out, inconclusive: 0 } }, { code: 0, report: { path: out, inconclusive: 7 } }],
-    });
-    const done = runMenu(host);
-    let at = await chooseCsv(tty, csv);
-    at = await answer(tty, 'Report file (Enter = ', '\r', at);
-    await until(tty, '╭─ Report saved to', at);
-    let box = view(tty).slice(at);
-    // The path is long (a temp folder): the title and the Finder hint cut it from the left, keeping the file name.
-    expect(box).toMatch(/╭─ Report saved to [^ ]*report\.csv ─/);
-    expect(box).toContain('│ Next: open the file with Excel or Numbers (double-click it).');
-    // A cut path cannot be pasted: the command is left out and the whole path shown instead.
-    expect(box).not.toContain('open -R');
-    expect(box.replaceAll('│ ', '').replaceAll(' ', '')).toContain(out);
-    expect(box).not.toContain('INCOMPLETE');
-    // The check ends in a pause: Enter returns to the menu.
-    await tty.send('\r');
-    // Second run: the menu is back and the file just used is the first choice on the list; 7 numbers are still without an answer.
-    at = await until(tty, 'Accounts ready:', at);
-    at = await answer(tty, '↑↓ move · Enter select', '1', at);
-    at = await answer(tty, 'Choose the phone list (CSV)', '1', at);
-    expect(view(tty).slice(at)).toContain('customers.csv');
-    at = await answer(tty, 'Use this file? (Enter = continue, b = pick another): ', '\r', at);
-    at = await answer(tty, 'Report file (Enter = ', '\r', at);
-    // (the fake command writes no file, so no overwrite question comes up)
-    // The box wraps long sentences at the window width; each continuation line starts with the box bar.
-    await until(tty, 'INCOMPLETE: the report is NOT final.', at);
-    await until(tty, 'Lookups without a', at);
-    box = view(tty).slice(at).replaceAll('│ ', '');
-    expect(box).toContain('Lookups without a fresh answer: 7.');
-    expect(box).toContain('Run the same check again with the same file to continue; finished numbers are not repeated.');
-    // The warning is bold red on a rich terminal.
-    expect(tty.screen()).toMatch(/\u001b\[31m\u001b\[1m[^\n]*INCOMPLETE/);
-    await tty.send('\r'); // the pause after the box
-    await quitFrom(tty, at);
-    await done;
-    expect(runs.map((run) => run[0])).toEqual(['check', 'check']);
-  });
-
-  it('a check stopped with Ctrl+C ends in the box alone: no failure message, the reasons inside', async () => {
-    const csv = join(work, 'customers.csv');
-    writeFileSync(csv, CSV);
-    const tty = fakeTty({ columns: 100 });
-    const { host } = build(tty.io, {
-      accounts: { telegram: ['a'] },
-      results: [{ code: 130, report: { path: '/r/customers-report.csv', inconclusive: 3, notes: ['telegram: 3 inconclusive (0 attempted, 0 conclusive)', '  - aborted: the run was interrupted'] } }],
-    });
-    const done = runMenu(host);
-    let at = await chooseCsv(tty, csv);
-    at = await answer(tty, 'Report file (Enter = ', '\r', at);
-    const end = await until(tty, 'Press Enter for the menu.', at);
-    const closing = view(tty).slice(at, end).replaceAll('│ ', '');
-    expect(closing).not.toContain('did not succeed');
-    expect(closing).not.toContain('Stopped midway');
-    expect(closing.match(/INCOMPLETE/g)).toHaveLength(1);
-    expect(closing).toContain('- aborted: the run was interrupted');
-    // The path is short enough here for a command that can be copied whole.
-    expect(closing).toContain("open -R '/r/customers-report.csv'");
-    await tty.send('\r');
-    await quitFrom(tty, end);
-    await done;
-  });
-
-  it('truncates a very long report path from the left in the box instead of wrapping it', async () => {
-    const csv = join(work, 'customers.csv');
-    writeFileSync(csv, CSV);
-    const long = join(work, 'very', 'long', 'folder', 'name', 'that', 'goes', 'on', 'and', 'on', 'for', 'a', 'while', 'report.csv');
-    const tty = fakeTty({ columns: 60 });
-    const { host } = build(tty.io, { accounts: { telegram: ['a'] }, results: [{ code: 0, report: { path: long, inconclusive: 0 } }] });
-    const done = runMenu(host);
-    let at = await chooseCsv(tty, csv);
-    at = await answer(tty, 'Report file (Enter = ', '\r', at);
-    await until(tty, '╭─ Report saved to', at);
-    const raw = stripAnsi(tty.screen());
-    const lines = raw
-      .slice(raw.lastIndexOf('╭─ Report saved to'))
-      .split('\n')
-      .slice(0, 5)
-      .map((line) => line.split('\r')[0] as string);
-    expect(lines[0]).toMatch(/^╭─ Report saved to …/);
-    expect(lines[0]).toContain('report.csv');
-    for (const line of lines) expect([...line].length).toBeLessThanOrEqual(59);
-    await tty.send('\r'); // the pause after the box
-    await answer(tty, 'q quit', '0', at);
-    await done;
-  });
 });
 
 describe('the file step: recent files, preview, app checklist', () => {
@@ -777,6 +685,25 @@ describe('the file step: recent files, preview, app checklist', () => {
     await done;
     expect(runs).toHaveLength(1);
     expect(runs[0]?.at(-1)).toBe(b);
+  });
+
+  it('offers the file just checked again, first on the list', async () => {
+    const csv = join(work, 'customers.csv');
+    writeFileSync(csv, CSV);
+    const tty = fakeTty({ columns: 120 });
+    const { host, runs } = build(tty.io, { accounts: { telegram: ['a'] } });
+    const done = runMenu(host);
+    let at = await chooseCsv(tty, csv);
+    at = await answer(tty, 'Report file (Enter = ', '\r', at);
+    at = await until(tty, 'Accounts ready:', at);
+    at = await answer(tty, '↑↓ move · Enter select', '1', at);
+    at = await answer(tty, 'Choose the phone list (CSV)', '1', at);
+    expect(view(tty).slice(at)).toContain('customers.csv');
+    at = await answer(tty, 'Use this file? (Enter = continue, b = pick another): ', '\r', at);
+    at = await answer(tty, 'Report file (Enter = ', '\r', at);
+    await quitFrom(tty, at);
+    await done;
+    expect(runs.map((run) => run[0])).toEqual(['check', 'check']);
   });
 
   it('c clears the list and stops remembering, after a confirmation; a path can still be typed', async () => {

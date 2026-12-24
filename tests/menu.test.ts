@@ -249,11 +249,10 @@ describe('simple actions', () => {
 });
 
 describe('1 - check a CSV', () => {
-  it('checks every logged-in app by default and reports where the report is', async () => {
+  it('checks every logged-in app by default', async () => {
     const f = fixture(['1', CSV_PATH(), '', '', '', '0'], { accounts: { telegram: ['a'], zalo: ['z'] } });
     await runMenu(f.host);
     expect(f.runs).toEqual([['check', '--out', REPORT_PATH(), '--apps', 'telegram,zalo', '--with-csv', '--no-wait', '--', CSV_PATH()]]);
-    expect(f.flat().replaceAll(' ', '')).toContain(`Done. Report: ${REPORT_PATH()}`.replaceAll(' ', ''));
     expect(f.screen()).toContain('Goodbye.');
   });
 
@@ -403,19 +402,14 @@ describe('1 - check a CSV', () => {
     expect(declined.flat()).not.toContain('Log in to which app?');
   });
 
-  it('a failed check shows its message and stays in the menu; an interrupted one says it can resume', async () => {
+  it('a failed check shows its message and stays in the menu', async () => {
     const failed = fixture(['1', CSV_PATH(), '', '', '0'], {
       accounts: { telegram: ['a'] },
       results: [{ code: 1, error: 'no valid phone numbers (2 invalid)' }],
     });
     expect(await runMenu(failed.host)).toBe(0);
     expect(failed.flat()).toContain('Error: no valid phone numbers (2 invalid)');
-    expect(failed.flat()).not.toContain('Done. Report');
     expect(failed.screen()).toContain('Goodbye.');
-
-    const stopped = fixture(['1', CSV_PATH(), '', '', '0'], { accounts: { telegram: ['a'] }, results: [{ code: 130 }] });
-    await runMenu(stopped.host);
-    expect(stopped.flat()).toContain('Stopped midway');
   });
 });
 
@@ -613,20 +607,6 @@ describe('the numbered app question', () => {
     const f = fixture(['1', CSV_PATH(), '', '', '2', '', '0'], { accounts: { viber: ['v'], line: ['l'] } });
     await runMenu(f.host);
     expect(f.runs[0]?.[4]).toBe('line');
-  });
-});
-
-describe('the end of a rebuild on a plain terminal', () => {
-  it('says what is missing instead of plain success, then waits', async () => {
-    const f = fixture(['4', CSV_PATH(), '', '', '', '0'], {
-      accounts: { telegram: ['a'] },
-      results: [{ code: 0, report: { path: REPORT_PATH(), inconclusive: 139 } }],
-    });
-    await runMenu(f.host);
-    expect(f.flat()).toContain('INCOMPLETE: the report is NOT final. Lookups without a fresh answer: 139.');
-    expect(f.flat()).not.toContain('Done. Report');
-    expect(f.flat()).toContain('Press Enter for the menu.');
-    expect(f.remaining()).toEqual([]);
   });
 });
 
@@ -865,41 +845,7 @@ describe('5 - run history', () => {
     );
   };
 
-  it('shows the empty hint instead of a list when nothing was checked yet', async () => {
-    const f = fixture(['5', '0']);
-    await runMenu(f.host);
-    expect(f.flat()).toContain('No check has run yet. History lists the last 20 runs.');
-    expect(f.runs).toEqual([]);
-  });
-
-  it('lists runs and a number re-shows the summary rebuilt for the run\'s own apps', async () => {
-    const data = join(dir, 'data');
-    const report = join(work, 'old-report.csv');
-    writeReportCsv(report);
-    openRunHistory(data)?.add({ at: stamp, csv: CSV_PATH(), apps: ['telegram', 'zalo'], rows: 2, report, log: '' });
-    const f = fixture(['5', '1', '', '', '0'], { accounts: { telegram: ['a'] } });
-    await runMenu(f.host);
-    const screen = f.flat();
-    expect(screen).toContain('RUN HISTORY');
-    expect(screen).toMatch(/customers\.csv · 2 apps · 2 rows · old-report\.csv/);
-    const summary = screen.slice(screen.indexOf('Numbers:'), screen.indexOf('Press Enter for the menu.'));
-    expect(summary).toContain('2 unique (1 valid, 1 invalid)');
-    expect(summary).toContain('zalo');
-    // Only the run's apps get columns: whatsapp was not part of this run.
-    expect(summary).not.toContain('whatsapp');
-    expect(f.runs).toEqual([]);
-  });
-
-  it('says that a run recorded by an older version is read from its report file', async () => {
-    const report = join(work, 'old-report.csv');
-    writeReportCsv(report);
-    openRunHistory(join(dir, 'data'))?.add({ at: stamp, csv: CSV_PATH(), apps: ['telegram'], rows: 2, report, log: '' });
-    const f = fixture(['5', '1', '', '', '0'], { accounts: { telegram: ['a'] } });
-    await runMenu(f.host);
-    expect(f.flat()).toContain('This run was recorded by an older version, so the table shows what its report file contains now.');
-  });
-
-  it('draws a run from its own counts when the report is gone or belongs to a later run by now', async () => {
+  it('lists the runs, and shows one from its own numbers when the file is gone or belongs to a later run', async () => {
     const report = join(work, 'shared-report.csv');
     writeReportCsv(report); // two numbers: some other run's
     const totals = { yes: 5, not_found: 1, unknown: 1, skipped: 0, invalid: 0 };
@@ -907,85 +853,72 @@ describe('5 - run history', () => {
     const history = openRunHistory(join(dir, 'data'));
     history?.add({ ...run, report: join(work, 'gone.csv') });
     history?.add({ ...run, report, reportStamp: { size: 1, mtimeMs: 1 } });
-    const f = fixture(['5', '1', '', '2', '', '', '0'], { accounts: { telegram: ['a'] } });
+    const f = fixture(['5', '1', 'b', '2', 'b', 'b', '0'], { accounts: { telegram: ['a'] } });
     await runMenu(f.host);
     const screen = f.flat();
-    expect(screen.match(/Numbers: 7 unique \(7 valid, 0 invalid\)/g)).toHaveLength(2);
-    expect(screen).toContain('The report file has changed since this run.');
-    expect(screen).toContain('The report file is missing or unreadable.');
+    expect(screen).toContain('customers.csv telegram 6 of 7 checks');
+    expect(screen.match(/Rows: 9 · valid: 7 · wrong: 0 · checks done: 6 of 7/g)).toHaveLength(2);
+    expect(screen).toContain('The result file was edited or replaced after this check.');
+    expect(screen).toContain('The result file is not there any more');
+    expect(f.remaining()).toEqual([]);
+    expect(f.runs).toEqual([]);
+  });
+
+  it('reads the numbers of a run recorded by an older version from its report file, for the apps of that run', async () => {
+    const report = join(work, 'old-report.csv');
+    writeReportCsv(report);
+    openRunHistory(join(dir, 'data'))?.add({ at: stamp, csv: CSV_PATH(), apps: ['telegram'], rows: 2, report, log: '' });
+    const f = fixture(['5', '1', 'b', 'b', '0'], { accounts: { telegram: ['a'] } });
+    await runMenu(f.host);
+    const detail = f.flat().slice(f.flat().indexOf('Rows: 2'));
+    expect(detail).toContain('Rows: 2 · valid: 1 · wrong: 1 · checks done: 1 of 1');
+    expect(detail).toContain('An older version recorded this check without its numbers');
+    expect(detail).toMatch(/telegram 1 0 0/);
+    expect(detail.slice(0, detail.indexOf('Saved results'))).not.toContain('zalo');
+  });
+
+  it('a report or log that is gone, replaced or cannot be stated is said to be missing; a log that is left is named', async () => {
+    const data = join(dir, 'data');
+    mkdirSync(data, { recursive: true });
+    const loop = join(data, 'self-link.csv');
+    symlinkSync(loop, loop);
+    const foreign = join(work, 'foreign.csv');
+    writeFileSync(foreign, 'name,salary\nann,1\n');
+    const log = join(data, 'check-2026-10-12.log');
+    writeFileSync(log, '# check log\n');
+    const run = { at: stamp, csv: CSV_PATH(), apps: ['telegram' as const], rows: 2 };
+    const history = openRunHistory(data);
+    history?.add({ ...run, report: loop, log: loop });
+    history?.add({ ...run, report: foreign, log });
+    const f = fixture(['5', '1', 'b', '2', 'b', 'b', '0'], { accounts: { telegram: ['a'] } });
+    await runMenu(f.host);
+    // The two rows of the list, then the run that was opened, twice.
+    const [, , , first = '', , , second = ''] = f.flat().split('customers.csv');
+    expect(first).toContain('The result file is not there any more');
+    expect(first.replaceAll(' ', '')).toContain('check-2026-10-12.log');
+    expect(second).toContain('The result file is not there any more');
+    expect(second).not.toContain('Log:');
     expect(f.remaining()).toEqual([]);
   });
 
-  it('says the report is missing and offers the run log when the report file is gone', async () => {
-    const data = join(dir, 'data');
-    const log = join(data, 'check-2026-10-12.log');
-    mkdirSync(data, { recursive: true });
-    writeFileSync(log, '# check log\n');
-    openRunHistory(data)?.add({ at: stamp, csv: CSV_PATH(), apps: ['telegram'], rows: 2, report: join(dir, 'deleted-report.csv'), log });
-    const f = fixture(['5', '1', '', '', '0'], { accounts: { telegram: ['a'] } });
-    await runMenu(f.host);
-    const screen = f.flat();
-    expect(screen).toContain('The report file is missing or unreadable.');
-    expect(screen.replace(/\s+/g, '')).toContain('check-2026-10-12.log');
-    expect(screen).not.toContain('Numbers:');
-  });
-
-  it('says there is no log either when both files are gone, and b goes straight back', async () => {
-    openRunHistory(join(dir, 'data'))?.add({ at: stamp, csv: CSV_PATH(), apps: ['telegram'], rows: 2, report: join(dir, 'gone.csv'), log: join(dir, 'gone.log') });
-    const f = fixture(['5', 'b', '0'], { accounts: { telegram: ['a'] } });
-    await runMenu(f.host);
-    const screen = f.flat();
-    expect(screen).toContain('RUN HISTORY');
-    expect(screen).not.toContain('No log of this run is left.');
-
-    const again = fixture(['5', '1', '', '0'], { accounts: { telegram: ['a'] } });
-    await runMenu(again.host);
-    expect(again.flat()).toContain('No log of this run is left.');
-  });
-
-  it('a report or log path that cannot be stated still gets the missing-file notice, not a crash', async () => {
-    const data = join(dir, 'data');
-    const loop = join(data, 'self-link.csv');
-    mkdirSync(data, { recursive: true });
-    symlinkSync(loop, loop);
-    const loopLog = join(data, 'self-link.log');
-    symlinkSync(loopLog, loopLog);
-    openRunHistory(data)?.add({ at: stamp, csv: CSV_PATH(), apps: ['telegram'], rows: 2, report: loop, log: loopLog });
-    const f = fixture(['5', '1', '', '0'], { accounts: { telegram: ['a'] } });
-    await runMenu(f.host);
-    const screen = f.flat();
-    expect(screen).toContain('The report file is missing or unreadable.');
-    expect(screen).toContain('No log of this run is left.');
-  });
-
-  it('a corrupt runs.json is an empty list, not a crash', async () => {
+  it('an unreadable runs.json is an empty list, and a run of this same session shows up when the list is opened again', async () => {
     const data = join(dir, 'data');
     mkdirSync(data, { recursive: true });
     writeFileSync(join(data, 'runs.json'), 'nope{{');
-    const f = fixture(['5', '0'], { accounts: { telegram: ['a'] } });
-    await runMenu(f.host);
-    expect(f.flat()).toContain('No check has run yet');
-  });
-
-  it('a run checked in this same session shows up when History is opened again', async () => {
-    const out = join(work, 'fresh-report.csv');
-    const f = fixture(['5', '1', CSV_PATH(), '', '', '', '5', '', '0'], {
+    const f = fixture(['5', 'b', '1', CSV_PATH(), '', '', '5', 'b', '0'], {
       accounts: { telegram: ['a'] },
       host: {
-        run: async (args) => {
-          if (args[0] === 'check') {
-            openRunHistory(join(dir, 'data'))?.add({ at: stamp, csv: CSV_PATH(), apps: ['telegram'], rows: 2, report: out, log: '' });
-            return { code: 0, report: { path: out, inconclusive: 0 } };
-          }
+        run: async () => {
+          openRunHistory(data)?.add({ at: stamp, csv: CSV_PATH(), apps: ['telegram'], rows: 2, report: join(work, 'fresh.csv'), log: '' });
           return { code: 0 };
         },
       },
     });
     await runMenu(f.host);
     const screen = f.flat();
-    // The first History visit was empty; after the check the same session must list the run.
-    expect(screen).toMatch(/customers\.csv · 1 app · 2 rows · fresh-report\.csv/);
-    expect(screen.lastIndexOf('No check has run yet')).toBeLessThan(screen.indexOf('RUN HISTORY'));
+    expect(screen.match(/No check has run yet/g)).toHaveLength(1);
+    expect(screen.lastIndexOf('No check has run yet')).toBeLessThan(screen.indexOf('customers.csv telegram'));
+    expect(f.remaining()).toEqual([]);
   });
 });
 
@@ -1135,7 +1068,7 @@ describe('menu through main()', () => {
     const bad = join(work, 'bad.csv');
     writeFileSync(bad, 'name,phone\nAn,abc\n');
     // Enter twice at the bad file: with no usable number there is nothing to continue with, only another file.
-    const terminal = scriptedTerminal(['1', CSV_PATH(), '', '', '', '1', bad, '', '', 'b', 'b', '0'], true);
+    const terminal = scriptedTerminal(['1', CSV_PATH(), '', '', 'b', '1', bad, '', '', 'b', 'b', '0'], true);
     const printed: string[] = [];
     const logged: string[] = [];
     const d = deps(terminal, printed, logged);
@@ -1144,8 +1077,10 @@ describe('menu through main()', () => {
     expect(report).toContain('0901234567,+84901234567,VN,yes');
     expect(report).toContain('+65 9123 4567,+6591234567,SG,not_found');
     // The path may wrap mid-token at the window edge: compare without blanks.
-    expect(terminal.screen().replaceAll(/\s+/g, '')).toContain(`Done. Report: ${REPORT_PATH()}`.replaceAll(/\s+/g, ''));
-    expect(printed.join('\n')).toContain('telegram');
+    expect(terminal.screen().replaceAll(/\s+/g, '')).toContain(`Result file: ${REPORT_PATH()}`.replaceAll(/\s+/g, ''));
+    // The closing screen is all there is: the summary table of the command line does not come on top of it.
+    expect(printed).toEqual([]);
+    expect(flat(terminal)).toContain('Done: all 2 checks have an answer');
     expect(terminal.screen().match(/No usable phone number in this column/g)).toHaveLength(3);
     expect(existsSync(join(work, 'bad-result.xlsx'))).toBe(false);
     expect(terminal.screen()).toContain('Goodbye.');
@@ -1178,21 +1113,21 @@ describe('menu through main()', () => {
     writeFileSync(feb, 'phone\n0901234567\n');
     // January, February, then February into January's report (Enter = no, b = back), then the older run in the history.
     const janReport = join(work, 'jan-result.xlsx');
-    const terminal = scriptedTerminal(['1', jan, '', '', '', '1', feb, '', '', '', '1', feb, '', janReport, '', 'b', '5', '2', '', '', '0'], true);
+    const terminal = scriptedTerminal(['1', jan, '', '', 'b', '1', feb, '', '', 'b', '1', feb, '', janReport, '', 'b', '5', '2', 'b', 'b', '0'], true);
     expect(await main(['node', 'phone-app-checker'], deps(terminal, [], []))).toBe(0);
     expect(existsSync(join(work, 'feb-result.xlsx'))).toBe(true);
     const screen = flat(terminal);
     // February's one number is in January's report, but the file is January's: asked, and Enter keeps it.
     expect(screen).toContain('is a report with other numbers, or made from another file');
-    expect(screen).toContain('jan.csv · 1 app · 3 rows');
-    const history = screen.slice(screen.indexOf('RUN HISTORY'));
-    expect(history).toContain('Numbers: 2 unique (2 valid, 0 invalid)');
+    const history = screen.slice(screen.indexOf('Saved results'));
+    expect(history).toMatch(/jan\.csv telegram complete, 2 checks/);
+    expect(history).toContain('Rows: 3 · valid: 2 · wrong: 0 · checks done: 2 of 2');
   });
 
   it('a yes to "Overwrite" on somebody else\'s file really replaces it', async () => {
     session('telegram', 'a');
     writeFileSync(REPORT_PATH(), 'name,salary\nann,1\n');
-    const terminal = scriptedTerminal(['1', CSV_PATH(), '', '', 'y', '', '0'], true);
+    const terminal = scriptedTerminal(['1', CSV_PATH(), '', '', 'y', 'b', '0'], true);
     expect(await main(['node', 'phone-app-checker'], deps(terminal, [], []))).toBe(0);
     expect(terminal.screen()).not.toContain('--force');
     expect(readFileSync(REPORT_PATH().replace(/xlsx$/, 'csv'), 'utf8')).toContain('0901234567,+84901234567,VN,yes');
@@ -1204,17 +1139,17 @@ describe('menu through main()', () => {
     session('line', 'l');
     const csv = join(work, 'th.csv');
     writeFileSync(csv, 'phone\n0901234567\n');
-    const first = scriptedTerminal(['1', csv, '', 'zalo, line', '', '', '0'], true);
+    const first = scriptedTerminal(['1', csv, '', 'zalo, line', '', 'b', '0'], true);
     expect(await main(['node', 'phone-app-checker'], deps(first, [], []))).toBe(0);
     rmSync(zalo, { recursive: true });
     session('telegram', 'a');
     const again = join(work, 'again.csv');
-    const second = scriptedTerminal(['4', csv, '', again, '', '0'], true);
+    const second = scriptedTerminal(['4', csv, '', again, 'b', '0'], true);
     expect(await main(['node', 'phone-app-checker'], deps(second, [], []))).toBe(0);
     const [header, row] = readFileSync(again, 'utf8').split('\n').map((line) => line.split(','));
     const cell = (app: App) => row?.[header?.indexOf(app) ?? -1];
     expect([cell('zalo'), cell('line'), cell('telegram'), cell('whatsapp')]).toEqual(['yes', 'yes', 'unknown', 'skipped']);
-    expect(flat(second)).toContain('INCOMPLETE');
+    expect(flat(second)).toContain('Made again, but 1 of 3 answers are missing');
   });
 
   it('does not open the menu when a command is given, even on a terminal', async () => {
@@ -1239,7 +1174,7 @@ describe('menu through main()', () => {
     const out2 = join(work, 'themed-report.csv');
     // Check under --theme dark (report at out1); then the Settings theme row cycles dark -> light, saves it,
     // and the rebuild at out2 runs under that same forced theme — all through the real command parser.
-    const terminal = scriptedTerminal(['1', csv, '', out1, '', '7', '1', '', '4', csv, '', out2, '', '0'], true);
+    const terminal = scriptedTerminal(['1', csv, '', out1, 'b', '7', '1', '', '4', csv, '', out2, 'b', '0'], true);
     const printed: string[] = [];
     const logged: string[] = [];
     const d = deps(terminal, printed, logged);
@@ -1422,7 +1357,7 @@ describe('language', () => {
     it('renders the main menu and every screen without throwing', async () => {
       const secret = 'deadbeefcafe0123deadbeefcafe0123';
       const f = fixture(
-        ['', 'x', '5', '6', '', '3', 'b', '7', 'b', '1', 'nope.csv', 'b', 'L', 'zz', '', '2', '9', '1', 'a b', 'tg1', 'b', '2', '4', '', '4', 'b', '0'],
+        ['', 'x', '5', 'b', '6', '', '3', 'b', '7', 'b', '1', 'nope.csv', 'b', 'L', 'zz', '', '2', '9', '1', 'a b', 'tg1', 'b', '2', '4', '', '4', 'b', '0'],
         { accounts: { telegram: ['a'], zalo: ['z'] }, results: [{ code: 1, error: 'boom' }, { code: 1 }], host: { langFlag: lang } },
       );
       expect(await runMenu(f.host)).toBe(0);
@@ -1492,7 +1427,6 @@ describe('language', () => {
       await runMenu(f.host);
       const folded = f.flat().replaceAll(' ', '');
       expect(folded).toContain(msg('reportExists', { path: REPORT_PATH(lang) }).replaceAll(' ', ''));
-      expect(folded).toContain(msg('reportDone', { path: REPORT_PATH(lang) }).replaceAll(' ', ''));
       expect(f.runs).toHaveLength(1);
 
       const declined = fixture(['1', CSV_PATH(), '', '', 'maybe', msg('answerNo').split(',')[1]?.trim() ?? 'n', 'b', '0'], { accounts: { telegram: ['a'] }, host: { langFlag: lang } });

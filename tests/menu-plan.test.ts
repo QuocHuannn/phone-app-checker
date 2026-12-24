@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -13,7 +13,8 @@ import { consentColumnPanel, consentLookingColumn, phoneColumnPanel, unclearPane
 import type { MenuContext } from '../src/menu/context.ts';
 import { hostData, type CheckPlan, type HostData, type Job } from '../src/menu/data.ts';
 import { appsPanel, outlook, planPanel, rebuildPanel, type PlanView } from '../src/menu/plan.ts';
-import { back, go, replace, type ScreenParams } from '../src/menu/nav.ts';
+import { back, go, replace, type Nav, type ScreenParams } from '../src/menu/nav.ts';
+import { rebuildScreen } from '../src/menu/rebuild.ts';
 import { panelLines } from '../src/menu/widgets.ts';
 import type { AppPlan } from '../src/plan.ts';
 import { localDay, Store, type AccountState } from '../src/store.ts';
@@ -366,7 +367,12 @@ describe('the check screen', () => {
   }
 
   /** Answer the questions of the screen, on a terminal without single keys. */
-  async function visit(answers: string[], params?: ScreenParams['check'], data: (real: HostData) => Partial<HostData> = () => ({})) {
+  async function visit(
+    answers: string[],
+    params?: ScreenParams['check'],
+    data: (real: HostData) => Partial<HostData> = () => ({}),
+    open: (menu: MenuContext) => Promise<Nav> = (menu) => checkScreen(menu, params),
+  ) {
     const terminal = scriptedTerminal(answers);
     const host = menuHost(
       terminal.io,
@@ -411,7 +417,7 @@ describe('the check screen', () => {
       themeMode: 'auto',
       themeOverride: false,
     };
-    const nav = await checkScreen(menu, params);
+    const nav = await open(menu);
     expect(terminal.remaining()).toEqual([]);
     return { nav, screen: terminal.screen(), flat: terminal.screen().replace(/\s+/g, ' '), lastJob: await real.lastJob() };
   }
@@ -454,6 +460,50 @@ describe('the check screen', () => {
     expect(runs.at(-1)?.[4]).toBe('telegram');
     expect(option('resume')).toBeUndefined();
     expect(openRunHistory(dataDir)?.list()).toHaveLength(2);
+  });
+
+  describe('a job whose list was renamed, and checked again under the new name', () => {
+    let renamed: string;
+    const NO = '+84912345678';
+    /** One check of `list.csv` that is not finished, then the file gets its new name; `consentColumn` of both checks. */
+    async function renameAfterCheck(before: string | undefined, after: string | undefined): Promise<Job> {
+      renamed = join(dir, 'renamed.csv');
+      write('name,phone,ok\nAn,0901234567,yes\nBinh,0912345678,no\nChi,0987654321,yes\n');
+      const chosen = (path: string, consentColumn: string | undefined) => ({ list: { input: { path, ...(consentColumn === undefined ? {} : { consentColumn }) }, source: undefined } });
+      configure(1);
+      const { lastJob } = await visit(['1', 'b'], chosen(csv, before));
+      renameSync(csv, renamed);
+      configure(30);
+      time = AT + 24 * HOUR;
+      await visit(['1', 'b'], chosen(renamed, after));
+      time = AT + 48 * HOUR;
+      asked = [];
+      return { ...(lastJob as Job), file: 'missing' };
+    }
+
+    it('goes by the consent column of the check under the new name', async () => {
+      const job = await renameAfterCheck(undefined, '3');
+      const { flat } = await visit([renamed, 'b', 'b'], { job });
+      expect(flat).toContain('Consent "ok"');
+      expect(flat).not.toContain('everybody in the list is looked up');
+      expect(asked).not.toContain(NO);
+    });
+
+    it('asks for the consent column again when only the job had one', async () => {
+      const job = await renameAfterCheck('3', undefined);
+      const { flat } = await visit([renamed, 'b', 'b'], { job });
+      expect(flat).toContain('Which column says who agreed?');
+      expect(asked).not.toContain(NO);
+    });
+
+    it('a rebuild of the earlier check asks for it again as well, before it shows the answers of everybody', async () => {
+      await renameAfterCheck('3', undefined);
+      const run = openRunHistory(dataDir)?.list().find((entry) => entry.csv === csv);
+      const list = { input: { path: csv, column: '2', consentColumn: '3' }, source: run?.input };
+      const { flat } = await visit([renamed, 'b', 'b'], undefined, undefined, (menu) => rebuildScreen(menu, { list }));
+      expect(flat).toContain('Which column says who agreed?');
+      expect(flat).not.toContain('the result shows the answers of everybody in the list');
+    });
   });
 
   it('a job whose list is gone asks for the file and starts a new check with it', async () => {

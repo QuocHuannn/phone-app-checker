@@ -197,7 +197,11 @@ export interface ListQuestion {
   giveUp?: { label: string; act: () => void };
 }
 
-/** Do `use` with a list, and ask for another one until that leads somewhere: `use` gives where to go, or why the list is no good. */
+/**
+ * Do `use` with a list, and ask for another one until that leads somewhere: `use` gives where to go, or why the list is no
+ * good. A file that was checked on its own under its name goes by what was said then (`source` is absent, see `settle`), and a
+ * consent column that only `known` had is asked for again.
+ */
 export async function withList(menu: MenuContext, cfg: Config, { known, gone, ...pick }: ListQuestion, use: (draft: Draft) => Promise<Nav | { problem?: string }>): Promise<Nav> {
   let problem: string | undefined;
   if (known !== undefined) {
@@ -213,8 +217,11 @@ export async function withList(menu: MenuContext, cfg: Config, { known, gone, ..
   for (;;) {
     const path = await pickFile(menu, cfg, { ...pick, problem });
     if (path === undefined) return back;
-    const isOther = known === undefined || menu.data.lastList(path) !== undefined;
-    const ended = await use(draftOf(isOther ? { input: { path }, source: undefined } : { ...known, input: { ...known.input, path } }));
+    const last = menu.data.lastList(path);
+    const isOther = known === undefined || last !== undefined;
+    const isConsentLost = isOther && known?.input.consentColumn !== undefined && last?.source?.consentColumn === undefined;
+    const draft = draftOf(isOther ? { input: { path }, source: undefined } : { ...known, input: { ...known.input, path } });
+    const ended = await use(isConsentLost ? { ...draft, askConsent: t(menu, 'agreeAgain') } : draft);
     if ('to' in ended) return ended;
     problem = ended.problem;
   }

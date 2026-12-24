@@ -137,12 +137,16 @@ export async function checkScreen(menu: MenuContext, params: ScreenParams['check
     },
     (draft) => {
       if (job === undefined) return planList(menu, cfg, apps, draft, undefined);
-      const { path } = draft.choice;
+      const { choice, source } = draft;
+      const { path } = choice;
+      const replaced = path === job.input.path ? undefined : job.id;
+      // Checked on its own under this name: what was said then counts, not what was said for the job.
+      if (source === undefined) return planList(menu, cfg, apps, { ...draft, ticked: job.apps }, replaced);
       // A file that was only moved is still the list of this job; anything else is checked anew, with what was said about it.
-      const isIts = path === job.input.path || inputState({ csv: path, input: job.source }) === 'same';
+      const isIts = path === job.input.path || inputState({ csv: path, input: source }) === 'same';
       // That no column tells who agreed was said about the list as it was.
-      const isConsentSettled = draft.isConsentSettled || !isChanged(path, job.source);
-      return planList(menu, cfg, apps, { ...draft, ticked: job.apps, isConsentSettled, ...(isIts ? { job } : {}) }, path === job.input.path ? undefined : job.id);
+      const isConsentSettled = draft.isConsentSettled || !isChanged(path, source);
+      return planList(menu, cfg, apps, { ...draft, ticked: job.apps, isConsentSettled, ...(isIts ? { job } : {}) }, replaced);
     },
   );
 }

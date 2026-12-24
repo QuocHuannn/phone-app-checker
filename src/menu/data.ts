@@ -89,7 +89,7 @@ export interface Job {
   at: number;
   /** The last run ended without a word (closed window, crash, power cut), so its result was not written. */
   interrupted: boolean;
-  /** Lookups (one number on one app) not tried once yet; 0: only the result file is missing. */
+  /** Lookups (one number on one app) without an answer, as the closing screen counts them; 0: only the result file is missing. */
   left: number;
 }
 
@@ -317,7 +317,10 @@ export function hostData(source: DataSource, lang: () => Lang): HostData {
         if (counted?.key !== key) counted = { key, progress: await progressOf(run, choice, startedAt, cfg, source) };
         progress = counted.progress;
       }
-      const left = apps.reduce((sum, app) => sum + (progress?.[app]?.needed ?? 0) - (progress?.[app]?.tried ?? 0), 0);
+      const left = apps.reduce((sum, app) => {
+        const { needed = 0, yes = 0, notFound = 0 } = progress?.[app] ?? {};
+        return sum + needed - yes - notFound;
+      }, 0);
       return { id, input: choice, source: described, file, rows: run.rows, apps, report: run.report, startedAt, at: run.at, interrupted, left };
     },
     sheets: async (path) => listSheets(path, source.loadConfig().defaultRegion),

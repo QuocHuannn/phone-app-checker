@@ -50,7 +50,7 @@ describe('account-remove', () => {
     expect(await env.run(['account-remove', 'telegram', 'a'], { typed: ['y'] })).toBe(0);
     expect(names('telegram')).toEqual(['b']);
     expect(filesWith(env.dataDir, 'secret-a')).toEqual([]);
-    expect(filesWith(env.dataDir, 'secret-')).toEqual(['sessions/telegram/b/creds.json', 'sessions/viber/v/creds.json', 'sessions/zalo/z/creds.json']);
+    expect(filesWith(env.dataDir, 'secret-')).toEqual(['telegram/b', 'viber/v', 'zalo/z'].map((login) => join('sessions', login, 'creds.json')));
     const said = env.printed.join('\n');
     expect(said).toContain('The telegram account "a" was removed');
     expect(said).toContain('today (7)');

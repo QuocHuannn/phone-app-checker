@@ -102,7 +102,9 @@ describe('check output when it is not a terminal (compatibility)', () => {
   });
 
   it('NO_COLOR and TERM=dumb on a terminal: no ANSI at all either', async () => {
-    for (const env of [{ ...RICH_ENV, NO_COLOR: '1' }, { TERM: 'dumb' }, {}]) {
+    // A terminal without TERM knows no ANSI, except on Windows, which never sets it.
+    const nameless = process.platform === 'win32' ? [] : [{}];
+    for (const env of [{ ...RICH_ENV, NO_COLOR: '1' }, { TERM: 'dumb' }, ...nameless]) {
       logs.length = 0;
       printed.length = 0;
       await run(['check', csv, '--out', out, '--force'], { display: display(), printDisplay: display(), env });

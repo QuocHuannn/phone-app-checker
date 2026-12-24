@@ -357,8 +357,10 @@ describe('writeReport target safety', () => {
     expect(isInsideProtectedDir(join(base, 'data-sibling.csv'), root, false)).toBe(false);
 
     const keys = ancestorInodeKeys(join(dataDir, 'sessions', 'missing', 'leaf.csv'));
-    expect(keys.has(`${statSync(dataDir).dev}:${statSync(dataDir).ino}`)).toBe(true);
-    expect(keys.has(`${statSync(join(dataDir, 'sessions')).dev}:${statSync(join(dataDir, 'sessions')).ino}`)).toBe(true);
+    for (const folder of [dataDir, join(dataDir, 'sessions')]) {
+      const { dev, ino } = statSync(folder, { bigint: true });
+      expect(keys.has(`${dev}:${ino}`)).toBe(true);
+    }
   });
 
   it('compares names case-folded only when the directory is absent on a case-insensitive platform', () => {

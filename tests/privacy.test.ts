@@ -9,6 +9,7 @@ import { erasePerson, findPerson, isErased } from '../src/privacy.ts';
 import { RateLimited, type PhoneNumber } from '../src/types.ts';
 import { Store } from '../src/store.ts';
 import { commandEnv, everybody, filesWith, NOW, type CommandEnv, type FakeCheck } from './helpers/command-env.ts';
+import { homeEnv } from './helpers/home-env.ts';
 import { allow, deny } from './helpers/permissions.ts';
 
 const PERSON: PhoneNumber = { e164: '+84901234567', country: 'VN' };
@@ -116,7 +117,9 @@ describe('erase', () => {
   it.each(['answers', 'database', 'backups', 'logs', 'history', 'search'])('killed before the part "%s", it is finished by running it again', async (step) => {
     await checkedTwice();
     const child = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', fileURLToPath(new URL('./fixtures/erase-child.ts', import.meta.url)), env.dataDir, PERSON.e164, step]);
-    expect(child.signal, child.stderr.toString()).toBe('SIGKILL');
+    // Windows knows no signals: a process that is ended that way has exit code 1.
+    if (process.platform === 'win32') expect(child.status, child.stderr.toString()).toBe(1);
+    else expect(child.signal, child.stderr.toString()).toBe('SIGKILL');
     // The answers of everybody else are whole in between, too.
     expect(withStore((store) => store.getResult(OTHER.e164, 'telegram')?.status)).toBe('yes');
 
@@ -214,7 +217,7 @@ describe('the real program', () => {
         cwd: env.dir,
         encoding: 'utf8',
         input,
-        env: { PATH: process.env.PATH, HOME: env.dir },
+        env: { PATH: process.env.PATH, ...homeEnv(env.dir) },
       });
     expect(run(['erase', '--yes', PERSON.e164], '').status).toBe(1);
     expect(filesWith(env.dataDir, DIGITS)).toEqual(['checker.db']);

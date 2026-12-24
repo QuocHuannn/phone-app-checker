@@ -201,7 +201,8 @@ describe('check', () => {
       expect(line!.includes('\n')).toBe(false);
     });
 
-    it.each(['check', 'report'])('%s: success logging prints a hostile CSV/report pathname as one control-free bounded line', async (command) => {
+    // Windows gives no file such a name: control characters are not allowed in one.
+    it.skipIf(process.platform === 'win32').each(['check', 'report'])('%s: success logging prints a hostile CSV/report pathname as one control-free bounded line', async (command) => {
       const hostile = `evil${ESC}[2K${ESC}]0;pwned\u0007\r\nforged: Report written to etc\u202e${ESC}[31m-${'y'.repeat(100)}.csv`;
       const csv = join(env.dir, hostile);
       const out = join(env.dir, `out${ESC}[1A\r\n\u202eforged.csv`);

@@ -217,9 +217,9 @@ export function isRich(stream: UiStream, env: NodeJS.ProcessEnv, platform: NodeJ
 
 function iconsFor(rich: boolean, env: NodeJS.ProcessEnv, platform: NodeJS.Platform): Icons {
   if (!rich) return ASCII_ICONS;
-  // Windows Terminal and VS Code take what their font lacks from another one. A program started by a double click does
-  // not learn that it is in Windows Terminal, so everything else counts as the classic console.
-  const borrowsGlyphs = (env.WT_SESSION ?? '') !== '' || env.TERM_PROGRAM === 'vscode';
+  // Windows Terminal, VS Code and terminals that call themselves xterm take what their font lacks from another one. A
+  // program started by a double click does not learn that it is in Windows Terminal, so the rest counts as the classic console.
+  const borrowsGlyphs = (env.WT_SESSION ?? '') !== '' || env.TERM_PROGRAM === 'vscode' || /^xterm/i.test(env.TERM ?? '');
   return platform === 'win32' && !borrowsGlyphs ? CONSOLE_ICONS : UNICODE_ICONS;
 }
 

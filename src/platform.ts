@@ -18,14 +18,14 @@ export function hasPrivateMode({ mode }: Pick<Stats, 'mode'>): boolean {
   return IS_WINDOWS || (mode & 0o077) === 0;
 }
 
-/** What opening a link answers on macOS and Linux. */
-const linkRefused = (path: string): Error => Object.assign(new Error(`ELOOP: links are not followed, open '${path}'`), { code: 'ELOOP', path });
+/** What macOS and Linux answer to opening a link, or to making a file where one stands. */
+const linkRefused = (path: string, code: 'ELOOP' | 'EEXIST' = 'ELOOP'): Error => Object.assign(new Error(`${code}: links are not followed, open '${path}'`), { code, path });
 
 const isLink = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() === true;
 
-/** `openSync` that fails with ELOOP when the last component of `path` is a link. */
+/** `openSync` that fails when the last component of `path` is a link, also one that leads nowhere: Windows would make the file at its end. */
 export function openNoFollow(path: string, flags: number, mode?: number): number {
-  if (IS_WINDOWS && isLink(path)) throw linkRefused(path);
+  if (IS_WINDOWS && isLink(path)) throw linkRefused(path, (flags & constants.O_EXCL) === 0 ? 'ELOOP' : 'EEXIST');
   return openSync(path, flags | (constants.O_NOFOLLOW ?? 0), mode);
 }
 

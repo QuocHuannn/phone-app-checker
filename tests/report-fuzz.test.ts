@@ -282,6 +282,12 @@ describe('concurrent writers', () => {
     expect(torn, `${torn} of ${reads} reads were not a complete report`).toBe(0);
     expect(reads).toBeGreaterThan(5);
     expect(expected.has(readFileSync(out, 'utf8'))).toBe(true);
-    expect(readdirSync(dir)).toEqual(['report.csv']);
+    // Windows does not replace a file that somebody is reading. A writer that waited in vain puts its report beside it.
+    const beside = readdirSync(dir).filter((name) => name !== 'report.csv');
+    if (process.platform !== 'win32') expect(beside).toEqual([]);
+    for (const name of beside) {
+      expect(name).toMatch(/^report-\d+\.csv$/);
+      expect(expected.has(readFileSync(join(dir, name), 'utf8')), name).toBe(true);
+    }
   }, 120_000);
 });

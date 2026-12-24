@@ -7,7 +7,7 @@ import { readTelegramCredentials } from './adapters/telegram-credentials.ts';
 import { accountDirPath, listAccountNames, type Config } from './config.ts';
 import { packageVersion, readBuildInfo } from './home.ts';
 import { plural } from './plural.ts';
-import { Store } from './store.ts';
+import { Store, type AccountState } from './store.ts';
 import { APPS, redactPhones, type Adapter, type App } from './types.ts';
 import { wrap } from './ui.ts';
 
@@ -120,12 +120,17 @@ function configCheck(input: DoctorInput): { check: DoctorCheck; config: Config |
   }
 }
 
-function dataCheck(config: Config): DoctorCheck {
+/** Opens the results database; `accounts` is what it recorded about them (none when it does not open). */
+function dataCheck(config: Config): { check: DoctorCheck; accounts: AccountState[] } {
   try {
-    Store.open(config.dataDir).close();
-    return { name: 'data', level: 'ok', detail: config.dataDir };
+    const store = Store.open(config.dataDir);
+    try {
+      return { check: { name: 'data', level: 'ok', detail: config.dataDir }, accounts: store.listAccounts() };
+    } finally {
+      store.close();
+    }
   } catch (error) {
-    return { name: 'data', level: 'fail', detail: message(error) };
+    return { check: { name: 'data', level: 'fail', detail: message(error) }, accounts: [] };
   }
 }
 
@@ -155,7 +160,7 @@ function credentialFileProblems(config: Config, app: 'threema' | 'matrix'): stri
   return problems;
 }
 
-async function appCheck(app: App, config: Config, input: DoctorInput): Promise<DoctorCheck> {
+async function appCheck(app: App, config: Config, input: DoctorInput, recorded: readonly AccountState[]): Promise<DoctorCheck> {
   // Shallow (default): the adapter's client package must only resolve, which is ~1 ms; deep
   // (`doctor --deep`) imports the module like doctor always did before 0.2.0.
   const deep = input.deep === true;
@@ -171,7 +176,11 @@ async function appCheck(app: App, config: Config, input: DoctorInput): Promise<D
 
   const warnings: string[] = [];
   let failure: string | undefined;
-  const accounts = listAccountNames(config, app).length;
+  const names = listAccountNames(config, app);
+  const accounts = names.length;
+  for (const { name, disabledReason } of recorded.filter((state) => state.app === app && names.includes(state.name))) {
+    if (disabledReason !== null) warnings.push(`account "${name}" is disabled (${message(disabledReason)}): check it on the phone, then run login ${app} --account ${name}`);
+  }
   if (accounts === 0) warnings.push(`no account yet: log in (menu item 2, or: phone-app-checker login ${app} --account <name>)`);
   if (app === 'telegram') {
     try {
@@ -197,8 +206,9 @@ export async function runDoctor(input: DoctorInput): Promise<DoctorCheck[]> {
   const { check, config } = configCheck(input);
   checks.push(check);
   if (config === undefined) return checks;
-  checks.push(dataCheck(config));
-  for (const app of APPS) checks.push(await appCheck(app, config, input));
+  const data = dataCheck(config);
+  checks.push(data.check);
+  for (const app of APPS) checks.push(await appCheck(app, config, input, data.accounts));
   return checks;
 }
 

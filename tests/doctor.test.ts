@@ -6,6 +6,7 @@ import { AdbError } from '../src/android/adb.ts';
 import { loadConfig } from '../src/config.ts';
 import { packageVersion } from '../src/home.ts';
 import { DOCTOR_FOOTER, formatDoctor, runDoctor, type DoctorCheck, type DoctorInput } from '../src/doctor.ts';
+import { Store } from '../src/store.ts';
 import { APPS, type Adapter, type App } from '../src/types.ts';
 
 let home: string;
@@ -94,6 +95,20 @@ describe('runDoctor', () => {
     expect(checks.telegram?.detail).toContain('TELEGRAM_API_ID');
     expect(checks.zalo).toMatchObject({ level: 'warn' });
     expect(checks.zalo?.detail).toContain('no account yet: log in (menu item 2, or: phone-app-checker login zalo --account <name>)');
+  });
+
+  it('warns about an account the app has shut out, but not about the leftovers of a removed one', async () => {
+    writeConfig({});
+    addAccount('zalo', 'z1');
+    addAccount('zalo', 'z2');
+    const store = Store.open(join(home, 'data'));
+    for (const name of ['z1', 'removed']) store.saveAccount({ ...store.getAccount('zalo', name), disabledReason: 'logged out of +84901234567' });
+    store.close();
+    const { zalo } = byName(await runDoctor(input()));
+    expect(zalo?.level).toBe('warn');
+    expect(zalo?.detail).toContain('account "z1" is disabled (logged out of +8490****567)');
+    expect(zalo?.detail).toContain('login zalo --account z1');
+    expect(zalo?.detail).not.toContain('removed');
   });
 
   it('accepts Telegram credentials from the environment', async () => {

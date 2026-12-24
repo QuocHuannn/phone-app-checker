@@ -7,8 +7,9 @@ import { saveTelegramCredentials } from '../src/config-write.ts';
 import { runMenu, type CommandResult, type MenuHost } from '../src/menu.ts';
 import { TELEGRAM_APPS_URL } from '../src/open-url.ts';
 import { openRecentFiles } from '../src/recent.ts';
+import { Store } from '../src/store.ts';
 import type { App } from '../src/types.ts';
-import { displayWidth, stripAnsi } from '../src/ui.ts';
+import { displayWidth, formatLocalTime, stripAnsi } from '../src/ui.ts';
 import { fakeTty, type FakeTty } from './helpers/fake-tty.ts';
 import { scriptedTerminal } from './helpers/menu-io.ts';
 import { screenGrid } from './helpers/screen-grid.ts';
@@ -274,6 +275,22 @@ describe('rich main menu (arrow keys on a real terminal)', () => {
     // The accounts are still shown, in words and ASCII.
     expect(view(tty)).toContain('Accounts ready: [ ] telegram none');
     await tty.send('0\r');
+    await done;
+  });
+});
+
+describe('a configuration that cannot be read', () => {
+  it('is explained on the home screen at once, with the file to mend', async () => {
+    const tty = fakeTty({ columns: 100 });
+    const { host, configFile } = build(tty.io);
+    writeFileSync(configFile, '{ "maxAgeDays": "soon" }');
+    const done = runMenu(host);
+    await until(tty, 'q quit');
+    const screen = view(tty).replaceAll('│ ', '');
+    expect(screen).toContain('The configuration file cannot be used, so checks and logins will not work: Config error: maxAgeDays must be a non-negative number');
+    expect(screen.replaceAll(' ', '')).toContain(configFile);
+    expect(screen).not.toContain('Accounts ready');
+    await tty.send('0');
     await done;
   });
 });
@@ -649,7 +666,9 @@ describe('login method list and the closing box on a rich terminal', () => {
     // The path is long (a temp folder): the title and the Finder hint cut it from the left, keeping the file name.
     expect(box).toMatch(/╭─ Report saved to [^ ]*report\.csv ─/);
     expect(box).toContain('│ Next: open the file with Excel or Numbers (double-click it).');
-    expect(box).toMatch(/│ To show it in Finder, type: open -R '[^ ]*report\.csv'/);
+    // A cut path cannot be pasted: the command is left out and the whole path shown instead.
+    expect(box).not.toContain('open -R');
+    expect(box.replaceAll('│ ', '').replaceAll(' ', '')).toContain(out);
     expect(box).not.toContain('INCOMPLETE');
     // The check ends in a pause: Enter returns to the menu.
     await tty.send('\r');
@@ -663,9 +682,9 @@ describe('login method list and the closing box on a rich terminal', () => {
     // (the fake command writes no file, so no overwrite question comes up)
     // The box wraps long sentences at the window width; each continuation line starts with the box bar.
     await until(tty, 'INCOMPLETE: the report is NOT final.', at);
-    await until(tty, 'Numbers without a', at);
+    await until(tty, 'Lookups without a', at);
     box = view(tty).slice(at).replaceAll('│ ', '');
-    expect(box).toContain('Numbers without a fresh answer: 7.');
+    expect(box).toContain('Lookups without a fresh answer: 7.');
     expect(box).toContain('Run the same check again with the same file to continue; finished numbers are not repeated.');
     // The warning is bold red on a rich terminal.
     expect(tty.screen()).toMatch(/\u001b\[31m\u001b\[1m[^\n]*INCOMPLETE/);
@@ -673,6 +692,30 @@ describe('login method list and the closing box on a rich terminal', () => {
     await quitFrom(tty, at);
     await done;
     expect(runs.map((run) => run[0])).toEqual(['check', 'check']);
+  });
+
+  it('a check stopped with Ctrl+C ends in the box alone: no failure message, the reasons inside', async () => {
+    const csv = join(work, 'customers.csv');
+    writeFileSync(csv, CSV);
+    const tty = fakeTty({ columns: 100 });
+    const { host } = build(tty.io, {
+      accounts: { telegram: ['a'] },
+      results: [{ code: 130, report: { path: '/r/customers-report.csv', inconclusive: 3, notes: ['telegram: 3 inconclusive (0 attempted, 0 conclusive)', '  - aborted: the run was interrupted'] } }],
+    });
+    const done = runMenu(host);
+    let at = await chooseCsv(tty, csv);
+    at = await answer(tty, 'Report file (Enter = ', '\r', at);
+    const end = await until(tty, 'Press Enter for the menu.', at);
+    const closing = view(tty).slice(at, end).replaceAll('│ ', '');
+    expect(closing).not.toContain('did not succeed');
+    expect(closing).not.toContain('Stopped midway');
+    expect(closing.match(/INCOMPLETE/g)).toHaveLength(1);
+    expect(closing).toContain('- aborted: the run was interrupted');
+    // The path is short enough here for a command that can be copied whole.
+    expect(closing).toContain("open -R '/r/customers-report.csv'");
+    await tty.send('\r');
+    await quitFrom(tty, end);
+    await done;
   });
 
   it('truncates a very long report path from the left in the box instead of wrapping it', async () => {
@@ -801,7 +844,44 @@ describe('the file step: recent files, preview, app checklist', () => {
     at = await answer(tty, 'Report file (Enter = ', '\r', at);
     await quitFrom(tty, at);
     await done;
-    expect(runs).toEqual([['check', '--out', join(work, 'report.csv'), '--apps', 'whatsapp,zalo', '--', csv]]);
+    expect(runs).toEqual([['check', '--out', join(work, 'customers-report.csv'), '--apps', 'whatsapp,zalo', '--', csv]]);
+  });
+
+  it('does not tick an app that is turned off in the config: Enter leaves it alone', async () => {
+    const csv = join(work, 'customers.csv');
+    writeFileSync(csv, CSV);
+    const tty = fakeTty({ columns: 100 });
+    const { host, runs } = build(tty.io, { accounts: { telegram: ['a'], line: ['l'] } });
+    const done = runMenu(host);
+    let at = await chooseCsv(tty, csv);
+    at = await until(tty, 'Which apps?', at);
+    const list = view(tty).slice(at);
+    expect(list).toContain('[x] telegram');
+    expect(list).toContain('[ ] line');
+    expect(list).toContain('l · turned off in the config');
+    await tty.send('\r');
+    at = await answer(tty, 'Report file (Enter = ', '\r', at);
+    await quitFrom(tty, at);
+    await done;
+    expect(runs[0]?.[4]).toBe('telegram');
+  });
+
+  it('tells a first-time user to drag the file in, and never sends a column title raw to the terminal', async () => {
+    const csv = join(work, 'hostile.csv');
+    writeFileSync(csv, `name,"phone${ESC}]0;pwned\u0007${ESC}[2J"\nAn,0901234567\n`);
+    const tty = fakeTty({ columns: 100 });
+    const { host } = build(tty.io, { accounts: { telegram: ['a'] } });
+    const done = runMenu(host);
+    let at = await answer(tty, 'q quit', '1');
+    at = await until(tty, 'Drag the CSV file from Finder into this window', at);
+    at = await answer(tty, 'CSV file (b = back): ', `${csv}\r`, at);
+    at = await until(tty, 'phone column "phone"', at);
+    expect(tty.screen()).not.toContain('pwned');
+    expect(tty.screen()).not.toContain(`${ESC}[2J`);
+    at = await answer(tty, 'Use this file? (Enter = continue, b = pick another): ', 'b\r', at);
+    at = await answer(tty, 'CSV file (b = back): ', 'b\r', at);
+    await quitFrom(tty, at);
+    await done;
   });
 
   it('Enter with nothing ticked asks again instead of starting an empty run', async () => {
@@ -914,9 +994,29 @@ describe('QR window check before a QR login', () => {
 });
 
 describe('accounts view with actions', () => {
-  it('lists the accounts as an arrow list; r resets the cooldown of the highlighted account, b goes back', async () => {
+  const NOW = Date.UTC(2026, 9, 8, 5, 0, 0);
+  const HOUR = 60 * 60 * 1000;
+
+  /** Record account states in a real database and let the menu read them, as the CLI does. */
+  function record(host: MenuHost, states: { app: App; name: string; cooldownUntil?: number; disabledReason?: string }[]): void {
+    const store = Store.open(join(dir, 'data'));
+    for (const { app, name, ...state } of states) store.saveAccount({ ...store.getAccount(app, name), ...state });
+    store.close();
+    host.now = () => NOW;
+    host.readStore = (cfg, read) => {
+      const open = Store.open(cfg.dataDir);
+      try {
+        return read(open);
+      } finally {
+        open.close();
+      }
+    };
+  }
+
+  it('r on a resting account says why it rests and for how long; Enter leaves it alone, only a yes resets it', async () => {
     const tty = fakeTty({ columns: 100 });
     const { host, runs } = build(tty.io, { accounts: { telegram: ['a', 'b'] } });
+    record(host, [{ app: 'telegram', name: 'b', cooldownUntil: NOW + 6 * HOUR }]);
     const done = runMenu(host);
     let at = await answer(tty, 'q quit', '3');
     at = await until(tty, 'r reset cooldown · l log in again · b back', at);
@@ -924,12 +1024,73 @@ describe('accounts view with actions', () => {
     expect(view(tty)).toContain('telegram: b');
     await tty.send(DOWN);
     await tty.send('r');
-    await settle(() => runs.length === 2);
-    expect(runs).toEqual([['accounts'], ['account-reset', 'telegram', 'b']]);
-    await tty.send('b'); // the list is open again after the reset
+    at = await until(tty, 'telegram account "b" is resting until', at);
+    at = await until(tty, '(6 h 00 min left): the app asked it to slow down', at);
+    at = await answer(tty, 'Use this account again right away anyway? (y/N; y = yes, n = no): ', '\r', at);
+    at = await until(tty, 'r reset cooldown', at);
+    expect(runs).toEqual([['accounts']]);
+
+    await tty.send(DOWN);
+    await tty.send('r');
+    at = await answer(tty, 'Use this account again right away anyway?', 'y\r', at);
+    // The table is printed again after the reset: the first one still says "resting".
+    await settle(() => runs.length === 3);
+    expect(runs).toEqual([['accounts'], ['account-reset', 'telegram', 'b'], ['accounts']]);
+    at = await until(tty, 'r reset cooldown', at);
+    await tty.send('b');
     await quitFrom(tty, at);
     await done;
-    expect(runs).toHaveLength(2);
+  });
+
+  it('r on a disabled account suggests logging in again, and Enter does that', async () => {
+    const tty = colourTty();
+    const { host, runs } = build(tty.io, { accounts: { zalo: ['z'] } });
+    record(host, [{ app: 'zalo', name: 'z', disabledReason: 'USER_DEACTIVATED_BAN' }]);
+    const done = runMenu(host);
+    let at = await answer(tty, 'q quit', '3');
+    at = await answer(tty, 'r reset cooldown', 'r', at);
+    at = await until(tty, 'zalo account "z" is disabled: USER_DEACTIVATED_BAN.', at);
+    at = await answer(tty, 'Log in again now? (Y/n; y = yes, n = no): ', '\r', at);
+    await settle(() => runs.length === 2);
+    expect(runs[1]).toEqual(['login', 'zalo', '--account', 'z', ...EN]);
+    await quitFrom(tty, at);
+    await done;
+  });
+
+  it('r on an account in good order has nothing to clear', async () => {
+    const tty = fakeTty({ columns: 100 });
+    const { host, runs } = build(tty.io, { accounts: { telegram: ['a'] } });
+    record(host, []);
+    const done = runMenu(host);
+    let at = await answer(tty, 'q quit', '3');
+    at = await answer(tty, 'r reset cooldown', 'r', at);
+    at = await until(tty, 'telegram account "a" is neither resting nor disabled', at);
+    at = await until(tty, 'r reset cooldown', at);
+    await tty.send('b');
+    await quitFrom(tty, at);
+    await done;
+    expect(runs).toEqual([['accounts']]);
+  });
+
+  it('the home screen shows resting and disabled accounts as such, not as ready', async () => {
+    const tty = fakeTty({ columns: 120 });
+    const { host } = build(tty.io, { accounts: { telegram: ['a', 'b', 'c'], whatsapp: ['w'], zalo: ['z'], line: ['l'] } });
+    record(host, [
+      { app: 'telegram', name: 'b', cooldownUntil: NOW + HOUR },
+      { app: 'telegram', name: 'c', disabledReason: 'banned' },
+      { app: 'whatsapp', name: 'w', cooldownUntil: NOW + 2 * HOUR },
+      { app: 'zalo', name: 'z', disabledReason: 'logged out' },
+      { app: 'line', name: 'l', cooldownUntil: NOW - HOUR },
+    ]);
+    const done = runMenu(host);
+    await until(tty, 'q quit');
+    const screen = view(tty).replaceAll('│ ', '');
+    expect(screen).toContain('✔ telegram 1 account (1 resting, 1 disabled)');
+    expect(screen).toContain(`◷ whatsapp resting until ${formatLocalTime(NOW + 2 * HOUR, NOW)}`);
+    expect(screen).toContain('✖ zalo disabled');
+    expect(screen).toContain('✔ line 1 account');
+    await tty.send('0');
+    await done;
   });
 
   it('Enter on an account logs it in again, after asking before replacing the old session', async () => {

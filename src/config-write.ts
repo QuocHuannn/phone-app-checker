@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { migrateConfigObject } from './config.ts';
+import { loadConfig, migrateConfigObject } from './config.ts';
 import { writePrivateFileAtomic } from './private-file.ts';
 import { THEME_MODES, type ThemeMode } from './ui.ts';
 
@@ -25,8 +25,9 @@ function isObject(value: unknown): value is Record<string, unknown> {
  * Read the config file at `file` into a plain object (an empty one when the file is missing),
  * upgraded to the current format version. Throws when the file exists but is not valid JSON,
  * not an object, or newer than this program: every writer refuses to touch it in that state.
+ * `outdated` is true when the file itself is still in an older format.
  */
-function readConfigRoot(file: string): Record<string, unknown> {
+function readConfigRoot(file: string): { root: Record<string, unknown>; outdated: boolean } {
   let text: string | undefined;
   try {
     text = readFileSync(file, 'utf8');
@@ -35,7 +36,7 @@ function readConfigRoot(file: string): Record<string, unknown> {
       throw new Error(`cannot read the config file (${(error as NodeJS.ErrnoException).code ?? 'read error'})`);
     }
   }
-  if (text === undefined) return migrateConfigObject({});
+  if (text === undefined) return { root: migrateConfigObject({}), outdated: false };
   let parsed: unknown;
   try {
     parsed = JSON.parse(text.replace(/^\uFEFF/, ''));
@@ -44,10 +45,21 @@ function readConfigRoot(file: string): Record<string, unknown> {
   }
   if (!isObject(parsed)) throw new Error('the config file must contain a JSON object');
   try {
-    return migrateConfigObject(parsed);
+    const root = migrateConfigObject(parsed);
+    // The same object back means there was nothing to upgrade.
+    return { root, outdated: root !== parsed };
   } catch (error) {
     throw new Error(`${(error as Error).message}; not writing`);
   }
+}
+
+/**
+ * Replace the config file with `root` (atomic, mode 0600). A file still in an older format first goes through the upgrade
+ * every read does: that validates it and keeps the original as a `.bak`, which this write alone would lose.
+ */
+function writeConfigRoot(file: string, root: Record<string, unknown>, outdated: boolean): void {
+  if (outdated) loadConfig(file);
+  writePrivateFileAtomic(file, `${JSON.stringify(root, null, 2)}\n`);
 }
 
 /**
@@ -56,7 +68,7 @@ function readConfigRoot(file: string): Record<string, unknown> {
  * credentials. Throws when the existing file is not a JSON object with object-valued `apps.telegram`.
  */
 export function saveTelegramCredentials(file: string, apiId: number, apiHash: string): void {
-  const root = readConfigRoot(file);
+  const { root, outdated } = readConfigRoot(file);
   const apps = root.apps ?? {};
   if (!isObject(apps)) throw new Error('"apps" in the config file must be an object');
   const telegram = apps.telegram ?? {};
@@ -65,7 +77,7 @@ export function saveTelegramCredentials(file: string, apiId: number, apiHash: st
   if (!isObject(options)) throw new Error('"apps.telegram.options" in the config file must be an object');
 
   root.apps = { ...apps, telegram: { ...telegram, options: { ...options, apiId, apiHash } } };
-  writePrivateFileAtomic(file, `${JSON.stringify(root, null, 2)}\n`);
+  writeConfigRoot(file, root, outdated);
 }
 
 /**
@@ -74,7 +86,7 @@ export function saveTelegramCredentials(file: string, apiId: number, apiHash: st
  */
 export function saveTheme(file: string, theme: ThemeMode): void {
   if (!THEME_MODES.includes(theme)) throw new Error(`theme must be one of ${THEME_MODES.join(', ')}`);
-  const root = readConfigRoot(file);
+  const { root, outdated } = readConfigRoot(file);
   root.theme = theme;
-  writePrivateFileAtomic(file, `${JSON.stringify(root, null, 2)}\n`);
+  writeConfigRoot(file, root, outdated);
 }

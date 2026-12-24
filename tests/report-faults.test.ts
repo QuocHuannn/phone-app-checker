@@ -2,7 +2,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { writeReport } from '../src/report.ts';
+import { formatReportCsv, writeReport } from '../src/report.ts';
 import { reportRows } from './helpers/report-rows.ts';
 
 /*
@@ -71,6 +71,14 @@ describe('report writer under disk faults', () => {
     // And the next attempt, once the fault is gone, succeeds.
     writeReport(out, reportRows(2, 0, 4000));
     expect(readFileSync(out, 'utf8')).toContain('writer-2-');
+  });
+
+  it('a disk that takes only part of each write without an error still ends in a complete report', () => {
+    const out = join(dir, 'report.csv');
+    faults.writeSync = () => 1000;
+    const rows = reportRows(1, 0, 4000);
+    writeReport(out, rows);
+    expect(readFileSync(out, 'utf8')).toBe(formatReportCsv(rows));
   });
 
   it('a fault on the very first report leaves no partial file behind', () => {

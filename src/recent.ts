@@ -1,5 +1,6 @@
-import { closeSync, constants, fchmodSync, fstatSync, mkdirSync, openSync, readFileSync, statSync, writeSync } from 'node:fs';
+import { closeSync, constants, fchmodSync, fstatSync, mkdirSync, openSync, readFileSync, writeSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { safeStat } from './safe-stat.ts';
 
 /** The remembered CSVs: newest first, at most five. */
 export interface RecentEntry {
@@ -102,14 +103,14 @@ export class RecentFiles {
   /** The remembered paths, missing files dropped (the drop is persisted), newest first. */
   list(): RecentEntry[] {
     const state = this.read();
-    const files = state.files.filter((entry) => statSync(entry.path, { throwIfNoEntry: false })?.isFile() === true);
+    const files = state.files.filter((entry) => safeStat(entry.path)?.isFile() === true);
     if (files.length !== state.files.length) this.write({ ...state, files });
     return files;
   }
 
   /** The paths a picker can offer without checking them again: existing or not, marked by `exists`. */
   listWithMissing(): (RecentEntry & { exists: boolean })[] {
-    return this.read().files.map((entry) => ({ ...entry, exists: statSync(entry.path, { throwIfNoEntry: false })?.isFile() === true }));
+    return this.read().files.map((entry) => ({ ...entry, exists: safeStat(entry.path)?.isFile() === true }));
   }
 
   /** Remember `path` (deduplicated, newest first, capped at five); a no-op when disabled. */

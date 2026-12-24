@@ -1,12 +1,14 @@
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { Writable } from 'node:stream';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createProgram, main, type CliDeps } from '../src/cli.ts';
 import { CURRENT_CONFIG_VERSION } from '../src/config.ts';
 import { DOCTOR_FOOTER } from '../src/doctor.ts';
 import { Store } from '../src/store.ts';
 import { APPS, AccountBanned, type Adapter, type App, type CheckStatus } from '../src/types.ts';
+import { displayWidth } from '../src/ui.ts';
 import { COLS, REPORT_HEADER, reportLine } from './helpers/report-rows.ts';
 
 const NOW = Date.UTC(2026, 9, 8, 5, 0, 0);
@@ -381,6 +383,32 @@ describe('accounts and account-reset', () => {
     expect(env.printed.join('\n')).toMatch(/zalo\s+z\s+ready/);
   });
 
+  it('does not call an account ready whose session is gone', async () => {
+    await run(['check', env.csv, '--out', env.out]);
+    rmSync(join(env.dir, 'data', 'sessions', 'zalo', 'z'), { recursive: true });
+    env.printed.length = 0;
+    await run(['accounts']);
+    expect(env.printed.join('\n')).toMatch(/zalo\s+z\s+no session: log in again\s+1\/100/);
+    expect(env.printed.join('\n')).toMatch(/telegram\s+a\s+ready/);
+  });
+
+  it('lines the columns up in a language with double-width characters', async () => {
+    await run(['check', env.csv, '--out', env.out], { zalo: fakeAdapter('zalo', { banned: true }) });
+    env.printed.length = 0;
+    const program = createProgram({
+      now: () => NOW,
+      env: { PHONE_APP_CHECKER_LANG: 'zh' },
+      lifecycleDir: join(env.dir, 'lifecycle'),
+      log: () => {},
+      print: (text) => env.printed.push(text),
+    });
+    await program.parseAsync(['--config', env.config, 'accounts'], { from: 'user' });
+    const rows = env.printed.join('\n').split('\n');
+    const starts = rows.slice(1).map((row) => displayWidth(row.slice(0, row.search(/\d+\/\d+/))));
+    expect(starts).toHaveLength(2);
+    expect(new Set([...starts, displayWidth((rows[0] ?? '').split('今日')[0] ?? '')]).size).toBe(1);
+  });
+
   it('says so when there is nothing to reset', async () => {
     await run(['account-reset', 'zalo', 'nobody']);
     expect(env.logs.join('\n')).toContain('nothing to reset');
@@ -537,19 +565,21 @@ describe('check run lock', () => {
     await run(['check', env.csv, '--out', env.out]);
     expect(existsSync(lockFile())).toBe(false);
 
-    // A failure after the lock was taken (the report target turns bad mid-run) still releases it.
+    // A failure after the lock was taken (the report's folder goes away mid-run) still releases it.
+    const folder = join(env.dir, 'reports');
+    mkdirSync(folder);
     const sabotage: Adapter = {
       app: 'telegram',
       login: async () => {},
       open: async () => ({
         async check(batch) {
-          writeFileSync(env.out, 'not,a,report\n');
+          rmSync(folder, { recursive: true });
           return new Map<string, CheckStatus>(batch.map((n) => [n.e164, 'yes']));
         },
         async close() {},
       }),
     };
-    await expect(run(['check', env.csv, '--out', env.out, '--apps', 'telegram', '--max-age', '0'], { telegram: sabotage })).rejects.toThrow(/--force/);
+    await expect(run(['check', env.csv, '--out', join(folder, 'r.csv'), '--apps', 'telegram', '--max-age', '0'], { telegram: sabotage })).rejects.toThrow(/ENOENT.*The answers are saved/);
     expect(existsSync(lockFile())).toBe(false);
   });
 
@@ -641,6 +671,149 @@ describe('check run lock', () => {
     expect(existsSync(lockFile())).toBe(false);
     expect(process.listenerCount('SIGHUP')).toBe(listeners);
     expect(env.logs.join('\n')).toContain('Interrupt received');
+  });
+});
+
+describe('answers a report already had', () => {
+  const statuses = (file = env.out) => {
+    const row = readFileSync(file, 'utf8').split('\n')[1]?.split(',').slice(COLS.statuses) ?? [];
+    return Object.fromEntries(APPS.map((app, index) => [app, row[index]]));
+  };
+
+  it('stay when another app is checked into the same report; a new file has only the app asked for', async () => {
+    await run(['check', env.csv, '--out', env.out, '--apps', 'zalo']);
+    env.logs.length = 0;
+    env.printed.length = 0;
+    await run(['check', env.csv, '--out', env.out, '--apps', 'telegram']);
+    expect(env.calls).toEqual(['zalo:1', 'telegram:2']);
+    expect(statuses()).toMatchObject({ telegram: 'yes', zalo: 'yes', whatsapp: 'skipped' });
+    expect(env.logs.join('\n')).toContain('Not checked this time, but their saved answers stay in the report: zalo');
+    // The summary is about this run.
+    expect(env.printed.join('\n')).not.toContain('zalo');
+
+    const fresh = join(env.dir, 'fresh.csv');
+    await run(['check', env.csv, '--out', fresh, '--apps', 'telegram']);
+    expect(statuses(fresh)).toMatchObject({ telegram: 'yes', zalo: 'skipped' });
+  });
+
+  it('stay when the report is rebuilt for another app', async () => {
+    await run(['check', env.csv, '--out', env.out]);
+    await run(['report', env.csv, '--out', env.out, '--apps', 'whatsapp']);
+    expect(statuses()).toMatchObject({ telegram: 'yes', zalo: 'yes', whatsapp: 'unknown' });
+  });
+});
+
+describe('the report at the end of a check', () => {
+  /** Answers yes to everything after doing `during`. */
+  const adapterDoing = (during: () => void): Adapter => ({
+    app: 'telegram',
+    login: async () => {},
+    open: async () => ({
+      async check(batch) {
+        during();
+        return new Map<string, CheckStatus>(batch.map((n) => [n.e164, 'yes']));
+      },
+      async close() {},
+    }),
+  });
+
+  it('goes beside a file that appeared in its place during the run, which is left alone', async () => {
+    const edited = 'input;e164;country\n0901234567;+84901234567;VN\n';
+    await run(['check', env.csv, '--out', env.out, '--apps', 'telegram'], { telegram: adapterDoing(() => writeFileSync(env.out, edited)) });
+    const moved = join(env.dir, 'report-2.csv');
+    expect(readFileSync(env.out, 'utf8')).toBe(edited);
+    expect(readFileSync(moved, 'utf8')).toContain('+84901234567,VN,yes');
+    expect(env.logs.join('\n')).toContain(`${env.out} was changed while the check was running, so it was left alone. The report is in ${moved}`);
+    expect(env.logs).toContain(`Report written to ${moved}`);
+  });
+
+  it.each(['check', 'report'])('%s: a missing or read-only folder is refused before anything is checked', async (command) => {
+    await expect(run([command, env.csv, '--out', join(env.dir, 'nope', 'r.csv')])).rejects.toThrow(/folder .*nope does not exist/);
+    if (process.getuid?.() !== 0) {
+      const locked = join(env.dir, 'locked');
+      mkdirSync(locked, { mode: 0o500 });
+      await expect(run([command, env.csv, '--out', join(locked, 'r.csv')])).rejects.toThrow(/folder .*locked is not writable/);
+    }
+    expect(env.calls).toEqual([]);
+  });
+
+  it('does not call an answer stale that the run has just fetched, even with --max-age 0', async () => {
+    await run(['check', env.csv, '--out', env.out, '--max-age', '0']);
+    expect(readFileSync(env.out, 'utf8')).toBe(REPORT);
+    expect(env.printed.join('\n')).not.toContain('STALE');
+  });
+
+  it('is still written after the terminal window was closed: write errors of the dead terminal are ignored', async () => {
+    let gone = false;
+    let survived = true;
+    const eio = () => Object.assign(new Error('write EIO'), { code: 'EIO' });
+    const screen = Object.assign(new Writable({ autoDestroy: false, write: (_chunk, _encoding, done) => done(gone ? eio() : null) }), { isTTY: true, columns: 80, rows: 24 });
+    const hangUp = adapterDoing(() => {
+      gone = true;
+      // What the stream does on its next write; without a handler this throws and would end the process.
+      try {
+        screen.emit('error', eio());
+      } catch {
+        survived = false;
+      }
+      process.emit('SIGHUP');
+    });
+    const program = createProgram({
+      loadAdapter: async () => hangUp,
+      now: () => NOW,
+      sleep: async () => {},
+      lifecycleDir: join(env.dir, 'lifecycle'),
+      env: { TERM: 'xterm-256color' },
+      display: screen as unknown as NonNullable<CliDeps['display']>,
+      log: () => {},
+      print: () => {},
+      exit: () => {},
+    });
+    try {
+      await program.parseAsync(['--config', env.config, 'check', env.csv, '--out', env.out, '--apps', 'telegram'], { from: 'user' });
+    } finally {
+      process.exitCode = undefined;
+    }
+    expect(readFileSync(env.out, 'utf8')).toContain('+84901234567,VN,yes');
+    expect(survived).toBe(true);
+    // Any other stream error is still an error.
+    expect(() => screen.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }))).toThrow('EPIPE');
+  });
+});
+
+describe('run logs', () => {
+  const RICH: Partial<CliDeps> = { env: { TERM: 'xterm-256color' }, display: { isTTY: true, columns: 100, rows: 30, write: () => true } };
+  const logs = () => readdirSync(join(env.dir, 'data')).filter((name) => name.endsWith('.log')).sort();
+  const check = (extra: Partial<CliDeps>) =>
+    createProgram({
+      loadAdapter: async (app) => fakeAdapter(app),
+      now: () => NOW,
+      sleep: async () => {},
+      lifecycleDir: join(env.dir, 'lifecycle'),
+      log: () => {},
+      print: () => {},
+      exit: () => {},
+      ...extra,
+    }).parseAsync(['--config', env.config, 'check', env.csv, '--out', env.out], { from: 'user' });
+
+  it('keeps the five newest, the current one included', async () => {
+    for (let n = 1; n <= 7; n += 1) writeFileSync(join(env.dir, 'data', `check-2020-01-0${n}.log`), 'old\n');
+    await check(RICH);
+    expect(logs()).toHaveLength(5);
+    expect(logs().slice(0, 4)).toEqual([4, 5, 6, 7].map((n) => `check-2020-01-0${n}.log`));
+  });
+
+  it('a log that cannot be created leaves neither the run lock nor the database behind', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: NOW });
+    try {
+      writeFileSync(join(env.dir, 'data', `check-${ISO.replace(/[:.]/g, '-')}.log`), 'taken\n');
+      await expect(check(RICH)).rejects.toThrow(/EEXIST/);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(existsSync(join(env.dir, 'data', 'check.lock'))).toBe(false);
+    await check(RICH);
+    expect(existsSync(env.out)).toBe(true);
   });
 });
 

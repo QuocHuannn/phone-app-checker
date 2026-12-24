@@ -29,14 +29,13 @@ export const ms = {
   confirmRetry: 'Sila taip y (ya) atau t (tidak).',
   answerYes: 'y, ya, yes',
   answerNo: 't, tidak, n, no',
-  cancelledNoOverwrite: 'Dibatalkan, tiada fail yang ditimpa.',
 
   askCsvIntro: 'Seret fail CSV dari Finder ke tetingkap ini (atau taip laluannya), kemudian tekan Enter.',
   askCsvPrompt: ({ hint }) => `Fail CSV (${hint}): `,
   askCsvHintBack: 'b = kembali',
   askCsvHintDefault: ({ path }) => `b = kembali · Enter = ${path}`,
   askReportPrompt: ({ path }) => `Fail laporan (Enter = ${path}): `,
-  reportExists: ({ path }) => `Fail ${path} sudah wujud. Timpa`,
+  reportExists: ({ path }) => `Fail ${path} sudah wujud dan bukan laporan terdahulu untuk senarai ini. Timpa dan hilangkan kandungannya`,
 
   appsLoggedInHeader: 'Aplikasi yang telah log masuk:',
   appsChoosePrompt: 'Semak aplikasi yang mana? (Enter = semua, atau nombor dipisahkan koma): ',
@@ -140,7 +139,7 @@ export const ms = {
   reportSavedTo: ({ path }) => `Laporan disimpan ke ${path}`,
   finalNextOpen: 'Seterusnya: buka fail dengan Excel atau Numbers (klik dua kali fail).',
   finalNextFinder: ({ command }) => `Untuk memaparkannya dalam Finder, taip: ${command}`,
-  finalIncomplete: ({ count }) => `INCOMPLETE: laporan ini BUKAN muktamad. Nombor tanpa jawapan baharu: ${count}.`,
+  finalIncomplete: ({ count }) => `INCOMPLETE: laporan ini BUKAN muktamad. Semakan tanpa jawapan baharu: ${count}.`,
   finalIncompleteNext: 'Jalankan semakan yang sama dengan fail yang sama untuk meneruskan; nombor yang telah siap tidak diulang.',
 
   qrPlainNote: 'Kod QR teks biasa (tanpa warna). Jika tidak dapat diimbas, gunakan tema terminal cerah atau terminal berwarna biasa (tanpa NO_COLOR).',
@@ -404,4 +403,36 @@ export const ms = {
   themeDark: 'Gelap',
   themeLight: 'Cerah',
   themeHighContrast: 'Kontras tinggi',
+
+  // v0.4.0: report updates, column choice, history counts, account states.
+  homeRestingCount: ({ count }) => `${count} berehat`,
+  homeDisabledCount: ({ count }) => `${count} dinyahaktifkan`,
+  homeConfigProblem: ({ reason }) => `Fail konfigurasi tidak dapat digunakan, jadi semakan dan log masuk belum boleh dijalankan: ${reason}`,
+  previewColumns: ({ list }) => `Lajur: ${list} (taip nombor untuk guna lajur lain)`,
+  previewPromptNone: 'Tiada nombor telefon yang boleh digunakan dalam lajur ini. Taip nombor lajur lain, atau b = pilih fail lain: ',
+  appsOff: 'dimatikan dalam konfigurasi',
+  appsChoosePromptOn: ({ apps }) => `Semak aplikasi yang mana? (Enter = ${apps}, atau nombor dipisahkan koma): `,
+  appsChooseNumbers: 'Semak aplikasi yang mana? (nombor dipisahkan koma): ',
+  reportPickAnother: 'Tiada apa-apa yang diubah. Pilih nama lain untuk laporan.',
+  reportFolderMissing: ({ path }) => `Folder ${path} belum wujud. Cipta folder ini`,
+  reportFolderFailed: ({ path }) => `Folder ${path} tidak dapat dicipta. Pilih tempat lain untuk laporan.`,
+  reportFolderReadOnly: ({ path }) => `Tidak dapat menulis dalam folder ${path}. Pilih tempat lain untuk laporan.`,
+  reportIsInput: 'Laporan tidak boleh menggantikan senarai nombor itu sendiri. Pilih nama lain.',
+  reportInDataFolder: 'Laporan tidak boleh disimpan dalam folder data program ini. Pilih tempat lain.',
+  reportPathUnusable: ({ path }) => `Ini tidak boleh digunakan sebagai fail laporan: ${path}`,
+  historyReportChanged: 'Fail laporan telah berubah sejak semakan ini. Jadual di atas ialah hasil semakan itu sendiri.',
+  historyFromFile: 'Semakan ini direkodkan oleh versi lama, jadi jadual menunjukkan kandungan fail laporan sekarang.',
+  cliAccountNoSession: 'tiada sesi: log masuk semula',
+  cliKeptApps: ({ apps }) => `Tidak disemak kali ini, tetapi jawapan yang disimpan kekal dalam laporan: ${apps}`,
+  cliReportMoved: ({ path, moved }) => `${path} berubah semasa semakan berjalan, jadi ia dibiarkan. Laporan berada di ${moved}`,
+  cliReportNotWritten: ({ reason }) =>
+    `Laporan tidak dapat ditulis: ${reason}. Jawapan telah disimpan: jalankan semakan yang sama sekali lagi, atau bina semula laporan.`,
+  finalResumeAt: ({ time }) => `Lebih banyak nombor boleh disemak mulai ${time}.`,
+  resetRestingWhy: ({ app, account, time, left }) =>
+    `Akaun ${app} "${account}" sedang berehat sehingga ${time} (baki ${left}): aplikasi memintanya perlahan, atau semakan terakhir gagal. Menamatkan rehat lebih awal boleh menyebabkan akaun disekat.`,
+  resetDisabledWhy: ({ app, account, reason }) =>
+    `Akaun ${app} "${account}" dinyahaktifkan: ${reason}. Memadam tanda ini tidak membuka sekatan akaun: semak aplikasi pada telefon, kemudian log masuk semula.`,
+  resetLoginInstead: 'Log masuk semula sekarang?',
+  resetConfirm: 'Tetap guna akaun ini semula sekarang?',
+  resetNothing: ({ app, account }) => `Akaun ${app} "${account}" tidak berehat atau dinyahaktifkan; tiada apa-apa untuk dipadam.`,
 } satisfies Catalog;

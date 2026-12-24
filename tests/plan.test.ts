@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DEFAULT_APPS, listAccountNames, type AppConfig, type Config } from '../src/config.ts';
-import { parsePhoneCsv, type ParsedInput } from '../src/csv.ts';
-import { planRun, validNumbers, withEmptyStore, type Plan } from '../src/plan.ts';
+import { numbersToCheck, parsePhoneCsv, type ParsedInput } from '../src/csv.ts';
+import { planRun, withEmptyStore, type Plan } from '../src/plan.ts';
 import { runChecks, selectPending } from '../src/scheduler.ts';
 import { localDay, Store } from '../src/store.ts';
 import type { App } from '../src/types.ts';
@@ -48,7 +48,7 @@ describe('planRun', () => {
     store.saveResults('zalo', new Map([['+84912345678', 'not_found']]), NOW - 31 * DAY);
     store.saveResults('zalo', new Map([['+84987654321', 'unknown']]), NOW - DAY);
     const { counts, apps } = plan(input, ['telegram', 'zalo']);
-    expect(counts).toEqual({ rows: 8, numbers: 5, duplicates: 2, invalid: 1 });
+    expect(counts).toEqual({ rows: 8, check: 5, duplicate: 1, invalid: 2, noConsent: 0 });
     expect(apps.map(({ app, toAsk, reused, outOfScope }) => ({ app, toAsk, reused, outOfScope }))).toEqual([
       { app: 'telegram', toAsk: 5, reused: 0, outOfScope: 0 },
       // The old answer, the one without a result and the one never asked; Singapore is not Zalo's.
@@ -58,7 +58,7 @@ describe('planRun', () => {
 
   it('asks for exactly the numbers the scheduler would select, for any max age', () => {
     const input = list(...vietnamese(30), '+65 9123 4567');
-    const numbers = validNumbers(input);
+    const numbers = numbersToCheck(input);
     numbers.forEach(({ e164 }, i) => {
       if (i % 3 === 0) store.saveResults('zalo', new Map([[e164, i % 2 === 0 ? 'yes' : 'unknown']]), NOW - i * DAY);
       if (i % 7 === 0) store.recordFailedChecks('zalo', [e164], NOW - DAY);
@@ -100,7 +100,7 @@ describe('planRun', () => {
     session('telegram', 'a', 'b');
     const cfg = config('telegram');
     const input = list(...vietnamese(300));
-    const numbers = validNumbers(input);
+    const numbers = numbersToCheck(input);
     store.saveResults('telegram', new Map(numbers.slice(0, 40).map(({ e164 }) => [e164, 'yes'])), NOW - DAY);
     store.recordFailedChecks('telegram', numbers.slice(295).map(({ e164 }) => e164), NOW - DAY);
     store.saveAccount({ ...store.getAccount('telegram', 'a'), day: localDay(NOW), usedToday: 150 });

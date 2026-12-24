@@ -451,8 +451,6 @@ export const en = {
   notifyIncomplete: ({ done, total }: { done: number; total: number }) => `Check ended early: ${done} of ${total} checks done. The report says what is missing.`,
   progressPercent: ({ percent, done, total }: { percent: number; done: number; total: number }) =>
     `progress ${percent}% ${done}/${total}`,
-  progressEta: ({ time }: { time: string }) => `ETA ${time}`,
-  progressPacing: ({ time }: { time: string }) => `pacing ${time}`,
   progressRestingUntil: ({ clock }: { clock: string }) => `resting until ${clock}`,
   summaryDone: ({ time, numbers, unfinished }: { time: string; numbers: number; unfinished: number }) =>
     `Done in ${time} · ${numbers} numbers · ${unfinished} unfinished`,
@@ -615,6 +613,20 @@ export const en = {
 
   // #region plan
 
+  planNothingAsked: 'Nothing was looked up. This is what the check would do:',
+  planRows: ({ rows, check, duplicate, invalid, noConsent }: { rows: number; check: number; duplicate: number; invalid: number; noConsent: number }) =>
+    `${rows} rows: ${check} numbers to look up, ${duplicate} repeated, ${invalid} not valid, ${noConsent} without consent`,
+  planColAsk: 'to ask',
+  planColReused: 'saved',
+  planColSkipped: 'not asked',
+  planColRoom: 'left today',
+  planColFinish: 'earliest finish',
+  planColDays: 'days',
+  planNoAccount: 'no account',
+  planNothingToAsk: 'nothing to ask',
+  planNote:
+    '"saved": recent answers that are used again. "not asked": numbers this app is not checked for. "earliest finish": when the check waits through rests and daily limits and nothing goes wrong. "days": when it stops at the daily limit instead and is continued every day.',
+
   // #endregion plan
 
   // #region excel
@@ -647,6 +659,9 @@ export const en = {
   jobContinued: ({ time }: { time: string }) => `Continuing the check that started at ${time}: its answers are kept until the whole list is done.`,
   jobColumnMoved: ({ title }: { title: string }) =>
     `The column "${title}" is no longer where it was when this check started. Start a new check and choose the column again; saved answers are used again.`,
+
+  /** End of the name of a result file: `customers-result.xlsx`. Letters, digits and hyphens only. */
+  resultSuffix: 'result',
 
   // The result workbook.
   xlsxNumber: 'Standard number',

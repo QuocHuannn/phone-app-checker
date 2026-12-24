@@ -74,8 +74,9 @@ export function registerCheckNumber(program: Command, context: CommandContext): 
         });
         const finished = now();
         const answers = readAnswers(phone, summaries, { startedAt, now: finished, maxAgeMs });
+        context.onAnswers?.(answers);
         const width = Math.max(...answers.map(({ app }) => displayWidth(app)));
-        print([number, ...answers.map((answer) => `  ${padDisplay(answer.app, width)}  ${describeAnswer(answer, tr, finished)}`)].join('\n'));
+        if (!context.embedded) print([number, ...answers.map((answer) => `  ${padDisplay(answer.app, width)}  ${describeAnswer(answer, tr, finished)}`)].join('\n'));
         if (stopped) process.exitCode = 130;
       } finally {
         store.close();

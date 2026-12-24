@@ -386,8 +386,6 @@ export const ms = {
   notifyIncomplete: ({ done, total }: { done: number; total: number }) => `Semakan tamat awal: ${done} daripada ${total} siap. Laporan menunjukkan yang belum.`,
   progressPercent: ({ percent, done, total }: { percent: number; done: number; total: number }) =>
     `kemajuan ${percent}% ${done}/${total}`,
-  progressEta: ({ time }: { time: string }) => `anggaran ${time}`,
-  progressPacing: ({ time }: { time: string }) => `rentak ${time}`,
   progressRestingUntil: ({ clock }: { clock: string }) => `berehat sehingga ${clock}`,
   summaryDone: ({ time, numbers, unfinished }: { time: string; numbers: number; unfinished: number }) =>
     `Selesai dalam ${time} · ${numbers} nombor · ${unfinished} belum selesai`,
@@ -549,6 +547,20 @@ export const ms = {
 
   // #region plan
 
+  planNothingAsked: 'Tiada nombor disemak. Jika dijalankan, inilah yang akan dilakukan:',
+  planRows: ({ rows, check, duplicate, invalid, noConsent }: { rows: number; check: number; duplicate: number; invalid: number; noConsent: number }) =>
+    `${rows} baris: ${check} nombor akan disemak, ${duplicate} berulang, ${invalid} tidak sah, ${noConsent} tanpa persetujuan`,
+  planColAsk: 'disemak',
+  planColReused: 'tersimpan',
+  planColSkipped: 'tidak ditanya',
+  planColRoom: 'baki hari ini',
+  planColFinish: 'paling awal siap',
+  planColDays: 'hari',
+  planNoAccount: 'tiada akaun',
+  planNothingToAsk: 'tiada',
+  planNote:
+    '"tersimpan": jawapan yang masih baharu dan digunakan semula. "tidak ditanya": nombor yang tidak disemak pada aplikasi ini. "paling awal siap": jika program menunggu melepasi waktu rehat dan had harian tanpa masalah. "hari": jika berhenti pada had harian dan disambung setiap hari.',
+
   // #endregion plan
 
   // #region excel
@@ -604,6 +616,7 @@ export const ms = {
   xlsxNoteUnknown: '"Belum jelas" bermaksud belum ada jawapan: semak senarai yang sama sekali lagi untuk bertanya.',
   xlsxNoteOld: 'Jawapan lama datang daripada semakan terdahulu dan mungkin sudah berubah.',
 
+  resultSuffix: 'keputusan',
   // #endregion excel
 
   // #region consent

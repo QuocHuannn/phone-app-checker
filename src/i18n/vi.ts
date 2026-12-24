@@ -385,8 +385,6 @@ export const vi = {
   notifyIncomplete: ({ done, total }) => `Kết thúc sớm: đã kiểm ${done}/${total} lượt. Báo cáo cho biết còn thiếu gì.`,
   progressPercent: ({ percent, done, total }) =>
     `tiến độ ${percent}% ${done}/${total}`,
-  progressEta: ({ time }) => `dự kiến ${time}`,
-  progressPacing: ({ time }) => `giãn nhịp ${time}`,
   progressRestingUntil: ({ clock }) => `nghỉ đến ${clock}`,
   summaryDone: ({ time, numbers, unfinished }) =>
     `Xong trong ${time} · ${numbers} số · ${unfinished} chưa xong`,
@@ -548,6 +546,20 @@ export const vi = {
 
   // #region plan
 
+  planNothingAsked: 'Chưa tra số nào. Nếu chạy, chương trình sẽ làm như sau:',
+  planRows: ({ rows, check, duplicate, invalid, noConsent }) =>
+    `${rows} dòng: ${check} số sẽ tra, ${duplicate} trùng, ${invalid} sai số, ${noConsent} chưa đồng ý`,
+  planColAsk: 'cần tra',
+  planColReused: 'đã có',
+  planColSkipped: 'không tra',
+  planColRoom: 'hôm nay còn',
+  planColFinish: 'sớm nhất xong',
+  planColDays: 'số ngày',
+  planNoAccount: 'chưa có tài khoản',
+  planNothingToAsk: 'không cần tra',
+  planNote:
+    '"đã có": kết quả còn mới, được dùng lại. "không tra": số mà app này không hỗ trợ. "sớm nhất xong": khi chương trình chờ qua các lần nghỉ và hạn mức ngày, và không gặp trục trặc. "số ngày": khi mỗi ngày dừng ở hạn mức rồi hôm sau làm tiếp.',
+
   // #endregion plan
 
   // #region excel
@@ -603,6 +615,7 @@ export const vi = {
   xlsxNoteUnknown: '"Chưa rõ" nghĩa là chưa có câu trả lời: kiểm tra lại đúng danh sách này để hỏi tiếp.',
   xlsxNoteOld: 'Kết quả cũ là từ lần kiểm tra trước, đến nay có thể đã khác.',
 
+  resultSuffix: 'ket-qua',
   // #endregion excel
 
   // #region consent

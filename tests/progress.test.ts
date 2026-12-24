@@ -5,7 +5,7 @@ import type { AppWork } from '../src/estimate.ts';
 import { ProgressRenderer, type AccountProgress, type ProgressEvent } from '../src/progress.ts';
 import type { App, CheckStatus } from '../src/types.ts';
 import { createUi, displayWidth, formatDuration, formatLocalTime, PLAIN_UI, stripAnsi, type ResolvedTheme } from '../src/ui.ts';
-import { screenGrid, type ScreenGrid } from './helpers/screen-grid.ts';
+import { screenGrid } from './helpers/screen-grid.ts';
 
 const ESC = '';
 const RICH_ENV = { TERM: 'xterm-256color' };

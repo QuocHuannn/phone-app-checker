@@ -52,7 +52,8 @@ export interface RunOutcome {
   durationMs: number | undefined;
 }
 
-function leftReasons(run: AppRunSummary): LeftReason[] {
+/** Why a run left work, as codes. */
+export function leftReasons(run: AppRunSummary): LeftReason[] {
   if (run.inconclusive === 0) return [];
   const reasons: LeftReason[] = [];
   if (run.stopped === 'no_accounts') reasons.push({ kind: 'no_accounts' });

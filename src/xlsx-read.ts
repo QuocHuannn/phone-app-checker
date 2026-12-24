@@ -227,19 +227,26 @@ function errorText(content: Buffer, at: number): string {
 /** A copy of `text` that stands alone: a piece cut from the XML keeps all of it in memory, twice the size of the sheet. */
 const detach = (text: string): string => ` ${text}`.slice(1);
 
-/** Whether this program made the workbook and no other program has saved it since. False for anything that cannot be read. */
-export function isUntouchedWorkbook(path: string): boolean {
+/** Who wrote a workbook: `ours` = this program, and nobody saved it since; `edited` = ours, saved by another program since. */
+export type WorkbookOrigin = 'ours' | 'edited' | 'foreign';
+
+/** `foreign` as well for anything that cannot be read. */
+export function workbookOrigin(path: string): WorkbookOrigin {
   try {
     const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
     try {
       const zip = new ZipReader(fd, fstatSync(fd).size);
-      const properties = zip.entry('docProps/app.xml');
-      return properties !== undefined && properties.size < MEGABYTE && zip.read(properties).toString('utf8').includes(`<Application>${APPLICATION}</Application>`);
+      const holds = (part: string, text: string): boolean => {
+        const entry = zip.entry(part);
+        return entry !== undefined && entry.size < MEGABYTE && zip.read(entry).toString('utf8').includes(text);
+      };
+      if (holds('docProps/app.xml', `<Application>${APPLICATION}</Application>`)) return 'ours';
+      return holds('docProps/custom.xml', `name="${SOURCE_COLUMNS_PROPERTY}"`) ? 'edited' : 'foreign';
     } finally {
       closeSync(fd);
     }
   } catch {
-    return false;
+    return 'foreign';
   }
 }
 

@@ -120,20 +120,34 @@ const sameApps = (a: readonly App[], b: readonly App[]): boolean => a.length ===
 const sameChoices = (a: RunInput | undefined, b: RunInput | undefined): boolean =>
   a?.sheet === b?.sheet && a?.column === b?.column && a?.consentColumn === b?.consentColumn;
 
+/** A job to go on with. */
+export interface UnfinishedRun {
+  run: RunEntry;
+  /** Its last run ended without a word: the window was closed, the program crashed or the power went. */
+  interrupted: boolean;
+  /** The apps it is about: those of the run that have an account and that no newer check of the same list covers. */
+  apps: App[];
+}
+
 /**
- * The newest job that is not finished, for "continue". `interrupted` means that its last run ended without a word: the
- * window was closed, the program crashed or the power went. A list that was started again later counts by its newest job.
+ * The newest job that is not finished, for "continue". A list that was checked again later counts, app by app, by its newest
+ * job: a check of one app does not finish the others. `hasAccount`: whether an app can be asked now; without an account there
+ * is nothing to go on with, unless no app of the job has one.
  */
-export function unfinishedRun(dataDir: string): { run: RunEntry; interrupted: boolean } | undefined {
+export function unfinishedRun(dataDir: string, hasAccount: (app: App) => boolean = () => true): UnfinishedRun | undefined {
   const runs = openRunHistory(dataDir)?.list() ?? [];
-  const run = runs.find(
-    (candidate, n) =>
-      candidate.id !== undefined &&
-      candidate.state !== 'finished' &&
-      !isRunning(candidate, dataDir) &&
-      !runs.slice(0, n).some((newer) => newer.csv === candidate.csv && sameChoices(newer.input, candidate.input)),
-  );
-  return run === undefined ? undefined : { run, interrupted: run.state === 'running' };
+  for (const [n, run] of runs.entries()) {
+    if (run.id === undefined || run.state === 'finished' || isRunning(run, dataDir)) continue;
+    const newer = runs.slice(0, n).filter((other) => other.csv === run.csv && sameChoices(other.input, run.input));
+    const own = run.apps.filter((app) => !newer.some((other) => other.apps.includes(app)));
+    if (own.length === 0) continue;
+    const usable = own.filter(hasAccount);
+    const interrupted = run.state === 'running';
+    const { progress } = run;
+    // What an interrupted run got done was never written down, and neither was its result.
+    if (interrupted || progress === undefined || !isFinished(progress, usable)) return { run, interrupted, apps: usable.length === 0 ? own : usable };
+  }
+  return undefined;
 }
 
 /** What a check that is about to start asks for. */

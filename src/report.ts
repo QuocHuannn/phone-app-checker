@@ -11,7 +11,7 @@ import type { Store, StoredResult } from './store.ts';
 import { APPS, type App, type PhoneNumber, type Status } from './types.ts';
 import { displayWidth, PLAIN_UI, formatDuration, type Paint, type Ui } from './ui.ts';
 import { translator, type Translator } from './i18n/index.ts';
-import { isUntouchedWorkbook } from './xlsx-read.ts';
+import { workbookOrigin } from './xlsx-read.ts';
 
 export const STATUSES: readonly Status[] = ['yes', 'not_found', 'unknown', 'skipped', 'invalid'];
 
@@ -302,7 +302,7 @@ export function isPriorReport(path: string): boolean {
   try {
     const stat = lstatSync(path, { throwIfNoEntry: false });
     if (stat === undefined || !stat.isFile() || stat.size === 0) return false;
-    return isWorkbookPath(path) ? isUntouchedWorkbook(path) : looksLikePriorReport(path);
+    return isWorkbookPath(path) ? workbookOrigin(path) === 'ours' : looksLikePriorReport(path);
   } catch {
     return false;
   }
@@ -381,7 +381,7 @@ export function checkReportTarget(path: string, target: ReportTarget = {}): stri
     return dest;
   }
   if (!existing.isFile()) throw new ReportTargetError('not_a_file', `--out ${path} exists and is not a regular file`);
-  if (target.force !== true && !(isWorkbookPath(dest) ? existing.size === 0 || isUntouchedWorkbook(dest) : looksLikePriorReport(dest))) {
+  if (target.force !== true && !(isWorkbookPath(dest) ? existing.size === 0 || workbookOrigin(dest) === 'ours' : looksLikePriorReport(dest))) {
     const what = isWorkbookPath(dest) ? 'is not a workbook written by this tool, or was saved by another program since' : 'is not a report written by this tool';
     throw new ReportTargetError('foreign', `--out ${path} already exists and ${what}; pass --force to overwrite it`);
   }

@@ -867,7 +867,7 @@ describe('the file step: recent files, preview, app checklist', () => {
     at = await answer(tty, 'Report file (Enter = ', '\r', at);
     await quitFrom(tty, at);
     await done;
-    expect(runs).toEqual([['check', '--out', join(work, 'customers-report.csv'), '--apps', 'whatsapp,zalo', '--', csv]]);
+    expect(runs).toEqual([['check', '--out', join(work, 'customers-result.xlsx'), '--apps', 'whatsapp,zalo', '--with-csv', '--no-wait', '--', csv]]);
   });
 
   it('does not tick an app that is turned off in the config: Enter leaves it alone', async () => {

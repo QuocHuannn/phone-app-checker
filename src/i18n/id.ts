@@ -386,8 +386,6 @@ export const id = {
   notifyIncomplete: ({ done, total }) => `Pemeriksaan berakhir lebih awal: ${done} dari ${total} selesai. Laporan menunjukkan yang belum.`,
   progressPercent: ({ percent, done, total }) =>
     `progres ${percent}% ${done}/${total}`,
-  progressEta: ({ time }) => `perkiraan ${time}`,
-  progressPacing: ({ time }) => `jeda ${time}`,
   progressRestingUntil: ({ clock }) => `istirahat sampai ${clock}`,
   summaryDone: ({ time, numbers, unfinished }) =>
     `Selesai dalam ${time} · ${numbers} nomor · ${unfinished} belum selesai`,
@@ -549,6 +547,20 @@ export const id = {
 
   // #region plan
 
+  planNothingAsked: 'Belum ada nomor yang diperiksa. Jika dijalankan, inilah yang akan dilakukan:',
+  planRows: ({ rows, check, duplicate, invalid, noConsent }) =>
+    `${rows} baris: ${check} nomor akan diperiksa, ${duplicate} berulang, ${invalid} tidak valid, ${noConsent} tanpa persetujuan`,
+  planColAsk: 'diperiksa',
+  planColReused: 'tersimpan',
+  planColSkipped: 'tidak ditanya',
+  planColRoom: 'sisa hari ini',
+  planColFinish: 'selesai paling cepat',
+  planColDays: 'hari',
+  planNoAccount: 'belum ada akun',
+  planNothingToAsk: 'tidak ada',
+  planNote:
+    '"tersimpan": jawaban yang masih baru dan dipakai lagi. "tidak ditanya": nomor yang tidak diperiksa di aplikasi ini. "selesai paling cepat": jika program menunggu melewati masa istirahat dan batas harian tanpa gangguan. "hari": jika berhenti pada batas harian dan dilanjutkan setiap hari.',
+
   // #endregion plan
 
   // #region excel
@@ -604,6 +616,7 @@ export const id = {
   xlsxNoteUnknown: '"Belum jelas" berarti belum ada jawaban: periksa daftar yang sama lagi untuk menanyakannya.',
   xlsxNoteOld: 'Jawaban lama berasal dari pemeriksaan sebelumnya dan mungkin sudah berubah.',
 
+  resultSuffix: 'hasil',
   // #endregion excel
 
   // #region consent

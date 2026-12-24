@@ -300,10 +300,14 @@ describe.runIf(WINDOWS)('on a real Windows', () => {
           $selected = @($window.Document.SelectedItems() | ForEach-Object { $_.Path })
           if ($selected.Count -gt 0) { [Console]::Out.WriteLine($selected -join '|'); $window.Quit(); exit 0 }
         }
-        Start-Sleep -Milliseconds 500
+        Start-Sleep -Milliseconds 250
       }
-      exit 1`;
-    const selected = execFileSync(windowsProgram('System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true });
+      [Console]::Out.WriteLine("CONTROL explorer processes: $(@(Get-Process explorer -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id)/s$($_.SessionId)" }) -join ',') own session: $((Get-Process -Id $PID).SessionId) windows: $(@($shell.Windows()).Count)")
+      $shell.Open($env:FOLDER); Start-Sleep -Seconds 5
+      [Console]::Out.WriteLine("CONTROL after Open: windows $(@($shell.Windows()).Count) $(@($shell.Windows() | ForEach-Object { $_.LocationURL }) -join ',')")
+      Start-Process "$env:SystemRoot\\explorer.exe" -ArgumentList '/select,"C:\\Windows\\win.ini"'; Start-Sleep -Seconds 5
+      [Console]::Out.WriteLine("CONTROL after plain select: windows $(@($shell.Windows()).Count) $(@($shell.Windows() | ForEach-Object { $_.LocationURL }) -join ',')")`;
+    const selected = execFileSync(windowsProgram('System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true, env: { ...process.env, FOLDER: folder } });
     expect(selected.trim()).toBe(file);
   });
 

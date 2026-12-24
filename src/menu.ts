@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { readTelegramCredentials } from './adapters/telegram-credentials.ts';
 import { assertAccountName, listAccountNames, type Config } from './config.ts';
 import { parseTelegramApiHash, parseTelegramApiId } from './config-write.ts';
-import { PhoneColumnError, readPhoneCsv, safeLabel, type ParsedInput } from './csv.ts';
+import { describeOtherPhones, PhoneColumnError, readPhoneCsv, safeLabel, type ParsedInput } from './csv.ts';
 import { openRunHistory, readReportRows, stampOf, summaryOf, type RunEntry } from './history.ts';
 import {
   LANGS,
@@ -434,6 +434,8 @@ async function previewCsv(menu: Menu, cfg: Config, path: string): Promise<Chosen
     const usable = parsed === undefined ? 0 : parsed.entries.filter((entry) => entry.phone !== null).length;
     if (parsed !== undefined) showPreview(menu, path, parsed, usable);
     if (titles.length > 1) menu.say(columnsLine(menu, titles));
+    const others = parsed === undefined ? '' : describeOtherPhones(parsed);
+    if (others !== '') menu.say(`${menu.ui.icons.warn} ${t(menu, 'previewOtherPhones', { list: others })}`);
     const answer = await confirmCsv(menu, usable, titles.length);
     if (answer === 'back') return undefined;
     if (answer === 'use') {
@@ -469,13 +471,15 @@ function defaultReportPath(csv: string, cwd: string): string {
 }
 
 /**
- * True when `out` is an earlier report of this phone list, which a new run simply updates: the run history says so, or
- * every number in the report is in the list (a report rebuilt or written by a command, a list that has only grown).
+ * True when `out` is an earlier report of this phone list that a new run can simply update, because nothing in it gets
+ * lost: every number in it is in the list, and the run history does not name another file or another phone column for it.
+ * The file name proves nothing: next month's export often has the same one.
  */
 function isReportOf(cfg: Config, csv: ChosenCsv, out: string): boolean {
   if (!isPriorReport(out)) return false;
   const writer = openRunHistory(cfg.dataDir)?.list().find((run) => run.report === out);
-  if (writer?.csv === csv.path) return true;
+  if (writer !== undefined && writer.csv !== csv.path) return false;
+  if (writer?.column !== undefined && writer.column !== csv.parsed.columnNumber) return false;
   const numbers = new Set(csv.parsed.entries.map((entry) => entry.phone?.e164));
   try {
     return readReportRows(out).every((row) => row.e164 === '' || numbers.has(row.e164));
@@ -530,7 +534,8 @@ async function askReportPath(menu: Menu, cfg: Config, csv: ChosenCsv): Promise<{
     if (!(await reportPathUsable(menu, cfg, csv.path, out))) continue;
     // lstat: a link that leads nowhere is still something in the way.
     if (lstatSync(out, { throwIfNoEntry: false }) === undefined || isReportOf(cfg, csv, out)) return { out, force: false };
-    if (await confirm(menu, t(menu, 'reportExists', { path: shown(out) }), false)) return { out, force: true };
+    const question = isPriorReport(out) ? 'reportDiffers' : 'reportExists';
+    if (await confirm(menu, t(menu, question, { path: shown(out) }), false)) return { out, force: true };
     fallback = freeSibling(out);
     say(t(menu, 'reportPickAnother'));
   }

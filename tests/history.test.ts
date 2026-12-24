@@ -288,6 +288,7 @@ describe('recording a real check', () => {
       rows: 4,
       report: out,
       log: '',
+      column: 1,
       counts: {
         valid: 2,
         invalid: 1,

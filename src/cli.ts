@@ -20,7 +20,7 @@ import { countsOf, openRunHistory, stampOf } from './history.ts';
 import { bootstrapHome, ensureHomeDirectory, packageVersion } from './home.ts';
 import { LANG_ENV, resolveLang, translate, translator, type Lang, type Translator } from './i18n/index.ts';
 import { LANG_FILE, readLanguageFile, writeLanguageFile } from './i18n/store.ts';
-import { readPhoneCsv, safeLabel, type ParsedInput } from './csv.ts';
+import { describeOtherPhones, readPhoneCsv, safeLabel, type ParsedInput } from './csv.ts';
 import { acquireLifecycleShared, acquireRunLock, lifecycleDir, type RunLock } from './lock.ts';
 import { isInteractive, runMenu, type CommandResult, type MenuHost } from './menu.ts';
 import { openUrl, revealPath } from './open-url.ts';
@@ -171,11 +171,20 @@ function lockDataDir(dataDir: string): RunLock {
   return acquireRunLock(dataDir);
 }
 
+/** Open the database and, when that upgraded it, say where the previous one was kept (once: the next open finds nothing to upgrade). */
+function openStore(dataDir: string, log: (message: string) => void): Store {
+  const store = Store.open(dataDir);
+  if (store.upgradeBackup !== undefined) {
+    log(`Results database upgraded. The previous database was kept at ${terminalSafe(store.upgradeBackup, DISPLAY_PATH_MAX)}`);
+  }
+  return store;
+}
+
 /** `lockDataDir`, then open the database: nothing opens (or creates) the database before it holds the lock. */
-function openLockedStore(dataDir: string): { store: Store; lock: RunLock } {
+function openLockedStore(dataDir: string, log: (message: string) => void): { store: Store; lock: RunLock } {
   const lock = lockDataDir(dataDir);
   try {
-    return { store: Store.open(dataDir), lock };
+    return { store: openStore(dataDir, log), lock };
   } catch (error) {
     lock.release();
     throw error;
@@ -322,6 +331,8 @@ export function createProgram(deps: CliDeps = {}): Command {
         duplicates: input.duplicates,
       }),
     );
+    const others = describeOtherPhones(input);
+    if (others !== '') log(tr('cliOtherPhones', { list: others }));
     return input;
   }
 
@@ -440,7 +451,7 @@ export function createProgram(deps: CliDeps = {}): Command {
           for (const signal of STOP_SIGNALS) process.off(signal, onInterrupt);
         }
         // Account state is touched only after a successful login.
-        const store = Store.open(cfg.dataDir);
+        const store = openStore(cfg.dataDir, log);
         try {
           store.resetAccount(app, options.account);
         } finally {
@@ -477,7 +488,7 @@ export function createProgram(deps: CliDeps = {}): Command {
       if (validNumbers(input).length === 0) throw new Error(noValidNumbersMessage(input, tr));
       const maxAgeDays = options.maxAge ?? cfg.maxAgeDays;
 
-      const { store, lock } = openLockedStore(cfg.dataDir);
+      const { store, lock } = openLockedStore(cfg.dataDir, log);
       const abort = new AbortController();
       let runLog: RunLog | undefined;
       let progress: ProgressRenderer | undefined;
@@ -491,16 +502,24 @@ export function createProgram(deps: CliDeps = {}): Command {
       // State changes and warnings go to the screen and the run log; routine per-batch lines go to the
       // file alone while the dashboard is up (and to the screen as before on every other tier).
       let say = screenAndFile;
-      const onInterrupt = () => {
-        if (abort.signal.aborted) {
-          say(tr('cliInterruptTwice'));
-          exit(130);
-          return;
-        }
+      const stopGently = () => {
+        if (abort.signal.aborted) return;
         const parallel = apps.some((app) => cfg.apps[app].maxParallelAccounts > 1);
         say(parallel ? tr('cliInterruptOnceParallel') : tr('cliInterruptOnce'));
         abort.abort();
       };
+      let asked = false;
+      const onInterrupt = () => {
+        if (asked) {
+          say(tr('cliInterruptTwice'));
+          exit(130);
+          return;
+        }
+        asked = true;
+        stopGently();
+      };
+      // Closing the window can send SIGHUP more than once (zsh passes it on again), so it never counts as a second Ctrl-C.
+      const handlers = { SIGINT: onInterrupt, SIGTERM: onInterrupt, SIGHUP: stopGently };
       const accountsUsed = new Map<App, Set<string>>();
       const recordAccounts = (event: ProgressEvent): void => {
         for (const row of event.accounts ?? []) {
@@ -535,7 +554,7 @@ export function createProgram(deps: CliDeps = {}): Command {
                 : undefined;
         if (progress !== undefined) say = progress.wrapLog(screenAndFile);
         outliveTerminal(process.stdout, process.stderr, display);
-        for (const signal of STOP_SIGNALS) process.on(signal, onInterrupt);
+        for (const signal of STOP_SIGNALS) process.on(signal, handlers[signal]);
         const startedAt = now();
         const summaries = await runChecks({
           store,
@@ -589,6 +608,7 @@ export function createProgram(deps: CliDeps = {}): Command {
           rows: input.rows,
           report,
           log: runLog?.path ?? '',
+          column: input.columnNumber,
           counts: countsOf(summary, apps),
           ...(reportStamp === undefined ? {} : { reportStamp }),
         });
@@ -609,7 +629,7 @@ export function createProgram(deps: CliDeps = {}): Command {
       } finally {
         progress?.finish();
         runLog?.close();
-        for (const signal of STOP_SIGNALS) process.off(signal, onInterrupt);
+        for (const signal of STOP_SIGNALS) process.off(signal, handlers[signal]);
         store.close();
         lock.release();
       }
@@ -631,7 +651,7 @@ export function createProgram(deps: CliDeps = {}): Command {
       const apps = resolveApps(cfg, options.apps);
       const input = readInput(csv, options, cfg, translator(loginLanguage(undefined)));
       const maxAgeMs = (options.maxAge ?? cfg.maxAgeDays) * DAY_MS;
-      const store = Store.open(cfg.dataDir);
+      const store = openStore(cfg.dataDir, log);
       try {
         const covered = reportApps(store, input, apps, options.out);
         const rows = buildReport(store, input.entries, covered, { now: now(), maxAgeMs });
@@ -658,7 +678,7 @@ export function createProgram(deps: CliDeps = {}): Command {
     .description('List accounts with cooldown, ban state and today\'s usage')
     .action(guarded(async () => {
       const cfg = config();
-      const store = Store.open(cfg.dataDir);
+      const store = openStore(cfg.dataDir, log);
       try {
         const tr = translator(loginLanguage(undefined));
         const header = [tr('cliColApp'), tr('cliColAccount'), tr('cliColState'), tr('cliColUsedToday'), tr('cliColBatchTime')];
@@ -674,7 +694,7 @@ export function createProgram(deps: CliDeps = {}): Command {
             const state = refreshDay(store.getAccount(app, name), now());
             let status = tr('cliAccountReady');
             if (!withSession.includes(name)) status = tr('cliAccountNoSession');
-            else if (state.disabledReason !== null) status = tr('cliAccountDisabled', { reason: state.disabledReason });
+            else if (state.disabledReason !== null) status = tr('cliAccountDisabled', { reason: terminalSafe(state.disabledReason, 300) });
             else if (state.cooldownUntil > now()) status = tr('cliAccountCooling', { time: new Date(state.cooldownUntil).toLocaleString('sv-SE') });
             const took = (ms: number | null) => (ms === null ? '-' : `${(ms / 1000).toFixed(1)}s`);
             lines.push([app, name, status, `${state.usedToday}/${cfg.apps[app].dailyCap}`, `${took(state.avgBatchMs)} / ${took(state.lastBatchMs)}`]);
@@ -700,7 +720,7 @@ export function createProgram(deps: CliDeps = {}): Command {
       assertAccountName(account);
       const cfg = config();
       // Same exclusive lock as `check`/`login`: a reset must not change account state under a running check.
-      const { store, lock } = openLockedStore(cfg.dataDir);
+      const { store, lock } = openLockedStore(cfg.dataDir, log);
       try {
         if (!store.resetAccount(app, account)) {
           log(translator(loginLanguage(undefined))('cliNoResetState', { app, account }));
@@ -739,6 +759,7 @@ export function createProgram(deps: CliDeps = {}): Command {
         resolveAdapter: deps.resolveAdapter,
         deep: options.deep === true,
         listDevices: adbDevices,
+        openStore: (dataDir) => openStore(dataDir, log),
         env,
       });
       print(formatDoctor(checks));
@@ -778,6 +799,7 @@ function menuHost(io: PromptIo, deps: CliDeps, flags: { langFlag?: string; theme
   const home = env[HOME_ENV] || undefined;
   const lifecycle = deps.lifecycleDir ?? lifecycleDir(env.HOME || undefined);
   const appHome = home === undefined ? undefined : resolve(home);
+  const log = deps.log ?? ((message: string) => console.error(message));
   const languageFile = appHome === undefined ? undefined : join(appHome, LANG_FILE);
   return {
     io,
@@ -805,7 +827,7 @@ function menuHost(io: PromptIo, deps: CliDeps, flags: { langFlag?: string; theme
       try {
         const hold = acquireLifecycleShared(lifecycle);
         try {
-          const store = Store.open(cfg.dataDir);
+          const store = openStore(cfg.dataDir, log);
           try {
             return read(store);
           } finally {

@@ -431,6 +431,14 @@ describe('1 - the phone column', () => {
     expect(rebuild.runs).toEqual([['report', '--out', OUT(), '--apps', 'telegram', '--column=3', '--', csv]]);
   });
 
+  it('names the other phone columns in one line, and stops once a column was chosen', async () => {
+    const csv = file('SĐT khách hàng,SĐT cửa hàng\n,0987654321\n0901234567,0987654322\n');
+    const f = fixture(['1', csv, '1', '', '', '0'], { accounts: { telegram: ['a'] } });
+    await runMenu(f.host);
+    expect(f.flat()).toContain('phone column "SĐT khách hàng"');
+    expect(f.flat().match(/Other columns also hold phone numbers: 2 "SĐT cửa hàng"\. Make sure this is the column of the people who agreed; type a number to switch\./g)).toHaveLength(1);
+  });
+
   it('does not go on with a column without a usable number, whatever is pressed', async () => {
     const csv = file('phone,backup\nabc,0901234567\nxyz,0912345678\n');
     const f = fixture(['1', csv, '1', '', 'y', '9', 'b', 'b', '0'], { accounts: { telegram: ['a'] } });
@@ -464,12 +472,28 @@ describe('1 - where the report goes', () => {
     expect(f.runs).toEqual([check(REPORT_PATH())]);
   });
 
-  it('updates it when the history says this list was behind it, even if a number has left the list since', async () => {
+  it('asks when a newer list of the same name lacks a number of the old report: Enter keeps it and offers a free name', async () => {
     writeFileSync(REPORT_PATH(), report('+84901234567', '+84999999999'));
-    openRunHistory(join(dir, 'data'))?.add({ at: 1, csv: CSV_PATH(), apps: ['telegram'], rows: 2, report: REPORT_PATH(), log: '' });
-    const f = fixture(['1', CSV_PATH(), '', '', '0'], { accounts: { telegram: ['a'] } });
+    openRunHistory(join(dir, 'data'))?.add({ at: 1, csv: CSV_PATH(), apps: ['telegram'], rows: 2, report: REPORT_PATH(), log: '', column: 2 });
+    const f = fixture(['1', CSV_PATH(), '', '', '', '', '0'], { accounts: { telegram: ['a'] } });
     await runMenu(f.host);
-    expect(f.runs).toEqual([check(REPORT_PATH())]);
+    expect(f.flat()).toContain(`File ${REPORT_PATH()} is a report with other numbers, or made from another file or phone column. Overwrite it`);
+    expect(f.runs).toEqual([check(join(work, 'customers-report-2.csv'))]);
+  });
+
+  it.each([
+    ['another file', { csv: '/elsewhere/customers.csv', column: 2 }, true],
+    ['another phone column', { column: 3 }, true],
+    ['the same file and column', { column: 2 }, false],
+    ['the same file, before columns were recorded', {}, false],
+  ])('with every number in the list, history naming %s decides', async (_name, run, asks) => {
+    writeFileSync(REPORT_PATH(), report('+84901234567'));
+    openRunHistory(join(dir, 'data'))?.add({ at: 1, csv: CSV_PATH(), apps: ['telegram'], rows: 2, report: REPORT_PATH(), log: '', ...run });
+    const f = fixture(['1', CSV_PATH(), '', '', ...(asks ? ['n', 'b'] : []), '0'], { accounts: { telegram: ['a'] } });
+    await runMenu(f.host);
+    expect(f.flat().includes('is a report with other numbers')).toBe(asks);
+    expect(f.runs).toEqual(asks ? [] : [check(REPORT_PATH())]);
+    expect(f.remaining()).toEqual([]);
   });
 
   it('asks before replacing the report of another list', async () => {
@@ -477,7 +501,7 @@ describe('1 - where the report goes', () => {
     writeFileSync(other, report('+84999999999'));
     const f = fixture(['1', CSV_PATH(), '', other, 'n', '', '0'], { accounts: { telegram: ['a'] } });
     await runMenu(f.host);
-    expect(f.flat()).toContain('is not an earlier report of this phone list');
+    expect(f.flat()).toContain('is a report with other numbers');
     expect(f.runs).toEqual([check(join(work, 'other-2.csv'))]);
   });
 
@@ -1124,7 +1148,7 @@ describe('menu through main()', () => {
     expect(existsSync(join(work, 'feb-report.csv'))).toBe(true);
     const screen = flat(terminal);
     // February's one number is in January's report, but the file is January's: asked, and Enter keeps it.
-    expect(screen).toContain('already exists and is not an earlier report of this phone list');
+    expect(screen).toContain('is a report with other numbers, or made from another file');
     expect(screen).toContain('jan.csv · 1 app · 3 rows');
     const history = screen.slice(screen.indexOf('RUN HISTORY'));
     expect(history).toContain('Numbers: 2 unique (2 valid, 0 invalid)');

@@ -506,4 +506,10 @@ export const vi = {
   resetLoginInstead: 'Đăng nhập lại ngay bây giờ?',
   resetConfirm: 'Vẫn dùng lại tài khoản này ngay?',
   resetNothing: ({ app, account }) => `Tài khoản "${account}" của ${app} không nghỉ và cũng không bị vô hiệu; không có gì để xóa.`,
+  previewOtherPhones: ({ list }) =>
+    `Cột khác cũng có số điện thoại: ${list}. Hãy chắc chắn đây là cột của những người đã đồng ý; gõ số để đổi cột.`,
+  cliOtherPhones: ({ list }) =>
+    `cột khác cũng có số điện thoại: ${list}; hãy chắc chắn đã đúng cột, hoặc đổi bằng --column <số>`,
+  reportDiffers: ({ path }) =>
+    `File ${path} là báo cáo có số khác, hoặc được tạo từ file hay cột số điện thoại khác. Ghi đè`,
 } satisfies Catalog;

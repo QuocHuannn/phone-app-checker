@@ -126,6 +126,49 @@ describe('choosing between columns with a promising title', () => {
     expect(valid(text)).toEqual([column, 2]);
   });
 
+  /** `rows` people: the first column has every `blankEvery`-th cell blank, the second is full. */
+  const twoColumns = (titles: string, rows: number, blankEvery: number): string =>
+    [titles, ...Array.from({ length: rows }, (_, i) => `${i % blankEvery === 0 ? '' : `09012345${10 + i}`},09876543${10 + i}`), ''].join('\n');
+
+  it.each([
+    ['SĐT khách hàng', 'SĐT cửa hàng', 10],
+    ['Customer phone', 'Sales rep phone', 10],
+    ['Điện thoại', 'Điện thoại người nhận', 3],
+    ['Phone', 'Referrer phone', 4],
+    ['SĐT khách hàng', 'SĐT người giới thiệu', 60],
+    ['Mobile', 'Số liên hệ khẩn cấp', 2],
+    ['Phone 1', 'Phone 2', 2],
+    ['Home phone', 'Zalo nhân viên', 2],
+    ['No HP', 'No HP Sales', 4],
+  ])('%s with blanks keeps its place before a full "%s" column, which is named', (wanted, other, blankEvery) => {
+    const parsed = parsePhoneCsv(twoColumns(`${wanted},${other}`, 60, blankEvery), opts);
+    expect(parsed).toMatchObject({ column: wanted, columnNumber: 1, otherPhoneColumns: [2] });
+    // The order in the file does not matter either.
+    const swapped = parsePhoneCsv(twoColumns(`${wanted},${other}`, 60, blankEvery).replace(/^(.*),(.*)$/gm, '$2,$1'), opts);
+    expect(swapped.column).toBe(wanted);
+  });
+
+  it('never falls through to somebody else when the customer column is nearly or entirely empty', () => {
+    expect(parsePhoneCsv(twoColumns('Phone,Referrer phone', 60, 1), opts).column).toBe('Phone');
+    const one = `Phone,Referrer phone\n0901234567,0987654321\n${',0987654322\n'.repeat(40)}`;
+    expect(parsePhoneCsv(one, opts).column).toBe('Phone');
+    // With no other phone title it is simply the list.
+    expect(parsePhoneCsv('Tên,SĐT nhân viên\nAn,0901234567\n', opts)).toMatchObject({ column: 'SĐT nhân viên', otherPhoneColumns: [] });
+  });
+
+  it.each(['ĐTDĐ', 'Số DĐ', 'dtdd', 'so dd', 'DĐ'])('%s is a plain phone title', (title) => {
+    expect(parsePhoneCsv(twoColumns(`${title},Home phone`, 20, 3), opts).column).toBe(title);
+    expect(parsePhoneCsv(twoColumns(`Home phone,${title}`, 20, 3), opts).column).toBe(title);
+  });
+
+  it('a revenue column called DT does not pass for a phone column', () => {
+    expect(parsePhoneCsv('DT,SĐT KH\n901234567,0901234567\n912345678,\n', opts).column).toBe('SĐT KH');
+  });
+
+  it('a column the caller named is not questioned', () => {
+    expect(parsePhoneCsv(twoColumns('Phone,Mobile', 5, 9), { ...opts, column: '2' })).toMatchObject({ columnNumber: 2, otherPhoneColumns: [] });
+  });
+
   it('reads its own report back: the app columns hold answers, not numbers', () => {
     const report = 'input,e164,country,telegram,whatsapp,zalo\n0901234567,+84901234567,VN,yes,not_found,yes\n';
     expect(valid(report)).toEqual(['input', 1]);

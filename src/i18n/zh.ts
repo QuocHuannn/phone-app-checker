@@ -495,4 +495,10 @@ export const zh = {
   resetLoginInstead: '现在重新登录吗?',
   resetConfirm: '仍要立即再次使用这个账号吗?',
   resetNothing: ({ app, account }) => `${app} 账号 "${account}" 既没有休息也没有被禁用; 没有需要清除的内容。`,
+  previewOtherPhones: ({ list }) =>
+    `其他列也有电话号码: ${list}。请确认这一列属于已同意的人; 输入编号可切换。`,
+  cliOtherPhones: ({ list }) =>
+    `其他列也有电话号码: ${list}; 请确认所用的列正确，或用 --column <编号> 切换`,
+  reportDiffers: ({ path }) =>
+    `文件 ${path} 是包含其他号码的报告，或由其他文件或电话号码列生成。是否覆盖`,
 } satisfies Catalog;

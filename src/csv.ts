@@ -18,6 +18,10 @@ export interface ParsedInput {
   entries: InputEntry[];
   /** Header text, or "#<n>" (1-based) for a headerless file. */
   column: string;
+  /** 1-based position of that column. */
+  columnNumber: number;
+  /** 1-based positions of the other columns that hold phone numbers; empty when the caller named the column. */
+  otherPhoneColumns: number[];
   hasHeader: boolean;
   /** Data rows read, before deduplication. */
   rows: number;
@@ -43,22 +47,26 @@ export interface ParseOptions {
   defaultRegion: string;
 }
 
-/**
- * Titles that suggest a phone column, matched on lower-cased, accent-stripped text; the first match counts. The weight
- * multiplies the number of cells that parse as phone numbers, so the cells decide and the title settles close calls: a
- * column called just "Phone" beats "Referrer phone", and an app's name is a weak hint (that column often says yes or no).
- * `phone` marks titles that name a phone number outright; only those are trusted when no cell parses.
- */
-const HEADER_HINT: readonly { title: RegExp; weight: number; phone: boolean }[] = [
-  {
-    title: /^(so )?(phone|mobile|mobile phone|tel|telephone|cell|cellphone|cell phone|msisdn|gsm|sdt|sodt|dt|dien thoai|di dong|dien thoai di dong)( no| number)?$/,
-    weight: 1,
-    phone: true,
-  },
-  { title: /^(so )?(lien he|lien lac|contact)( no| number)?$/, weight: 0.9, phone: false },
-  { title: /\b(phone|mobile|tel|telephone|cell|cellphone|msisdn|gsm|sdt|sodt|so dt)\b|dien thoai|di dong/, weight: 0.8, phone: true },
-  { title: /\b(lien he|lien lac|contact|zalo|whatsapp|viber|threema|matrix)\b/, weight: 0.5, phone: false },
-];
+/** Title words for a phone number, on lower-cased, accent-stripped text (see `titleHint` for the "ĐT" / "DĐ" abbreviations). */
+const PHONE_WORD =
+  '(?:mobile phone|cell phone|phone|mobile|telephone|tel|cellphone|cell|msisdn|gsm|sdt|sodt|so dt|so dd|dtdd|dien thoai di dong|dien thoai|di dong|handphone|hp|telepon|telp|telefon|ponsel)';
+/** A phone title with nothing more to it, once the words for "customer" are taken out: the column this tool is for. */
+const PLAIN_PHONE = new RegExp(`^(?:so |no |nomor |nombor )?${PHONE_WORD}(?: no| number)?(?: 1)?$`);
+const ANY_PHONE = new RegExp(`\\b${PHONE_WORD}\\b`);
+const CUSTOMER = /\b(?:(?:cua )?(?:khach hang|khach|kh)|customer s|customers?|clients?|pelanggan)\b/g;
+const PLAIN_CONTACT = /^(?:so )?(?:lien he|lien lac|contact)(?: no| number)?$/;
+/** Weak hints: "contact" is often a name, and an app's column often says yes or no. */
+const WEAK_HINT = /\b(?:lien he|lien lac|contact|zalo|whatsapp|viber|threema|matrix)\b/;
+/** Words that make it the number of somebody else than the customer, who may never have agreed to be looked up. */
+const SOMEONE_ELSE =
+  /\b(?:gioi thieu|cua hang|nhan vien|nv|nguoi nhan|nguoi than|nguoi ban|bao lanh|khan|khan cap|tu van|phu trach|quan ly|dai ly|chi nhanh|cong tac vien|ctv|giao hang|cskh|hotline|sales?|reps?|representative|store|shop|refer(?:rer|ral|red|ee|ence)|ref|emergency|guarantor|staff|employee|agent|manager|receiver|recipient|branch|dealer|seller|supplier|relative|spouse|next of kin|support|customer service|shipper|toko|karyawan|darurat|penerima|penjamin|kedai|pekerja|kecemasan)\b/;
+
+/** How promising a title is: a lower `rank` is better. `phone`: it names a phone number outright. `other`: somebody else's. */
+interface TitleHint {
+  rank: number;
+  phone: boolean;
+  other: boolean;
+}
 
 /** Rows sampled when guessing the phone column from content. */
 const SAMPLE_ROWS = 200;
@@ -73,10 +81,19 @@ function normalizeHeader(text: string): string {
     .trim();
 }
 
-function headerHint(title: string): (typeof HEADER_HINT)[number] | undefined {
-  // "ĐT" abbreviates "điện thoại", but without its bar it is a common abbreviation of other words: expand it first.
-  const text = normalizeHeader(title.normalize('NFC').replace(/(?<!\p{L})đt(?!\p{L})/giu, 'dien thoai'));
-  return HEADER_HINT.find((hint) => hint.title.test(text));
+function titleHint(title: string): TitleHint | undefined {
+  // "ĐT" is "điện thoại" and "DĐ" is "di động", but without the bar both abbreviate other words too: expand them first.
+  const expanded = title
+    .normalize('NFC')
+    .replace(/(?<!\p{L})đt(?!\p{L})/giu, 'dien thoai')
+    .replace(/(?<!\p{L})dđ(?!\p{L})/giu, 'di dong');
+  const text = normalizeHeader(expanded);
+  const phone = ANY_PHONE.test(text);
+  if (!phone && !WEAK_HINT.test(text)) return undefined;
+  if (SOMEONE_ELSE.test(text)) return { rank: 4, phone, other: true };
+  if (PLAIN_PHONE.test(text.replace(CUSTOMER, ' ').replace(/ +/g, ' ').trim())) return { rank: 0, phone, other: false };
+  if (PLAIN_CONTACT.test(text)) return { rank: 1, phone, other: false };
+  return { rank: phone ? 2 : 3, phone, other: false };
 }
 
 /** Excel's own first line naming the separator (`sep=;`): an instruction, not a row of the table. */
@@ -154,18 +171,38 @@ function bestIndex(scores: number[]): number {
   return best;
 }
 
+/** A column with fewer valid cells than one row in this many holds something else (blanks, yes/no, codes). */
+const MIN_FILLED = 10;
+
+/** Columns (0-based, in file order) that hold phone numbers in the sampled rows, whatever their title. */
+function filledColumns(counts: number[], rows: number): number[] {
+  return counts.flatMap((count, index) => (count > 0 && count * MIN_FILLED >= rows ? [index] : []));
+}
+
 /**
- * The phone column of a file with a title row, or -1. Titled columns compete first (see `HEADER_HINT`). When none of
- * them holds a number, a column titled "phone" is still the answer - its bad cells must be reported, not replaced by some
- * other column of digits - and only a file without such a title is judged by its cells alone.
+ * The phone column of a file with a title row, or -1. The title decides and the cells only rule a column out: a customer
+ * column with some blanks must never lose to a fuller one with the numbers of referrers or staff, because that looks up
+ * people who did not agree to it. So the first column of the best title class that holds numbers wins, and somebody else's
+ * column is used only when no other title suggests a phone. A column titled "phone" without a valid cell stays the answer:
+ * its bad cells must be reported. Without any promising title the cells alone decide.
  */
-function phoneColumn(titles: string[], rows: string[][], defaultRegion: string): number {
-  const counts = countPhones(rows, defaultRegion);
-  const hints = titles.map(headerHint);
-  const hinted = bestIndex(hints.map((hint, index) => (counts[index] ?? 0) * (hint?.weight ?? 0)));
-  if (hinted >= 0) return hinted;
-  const named = bestIndex(hints.map((hint) => (hint?.phone === true ? hint.weight : 0)));
-  return named >= 0 ? named : bestIndex(counts);
+function phoneColumn(titles: string[], counts: number[], rows: number): number {
+  const filled = new Set(filledColumns(counts, rows));
+  const hinted = titles
+    .flatMap((title, index) => {
+      const hint = titleHint(title);
+      return hint === undefined ? [] : [{ index, ...hint }];
+    })
+    .sort((a, b) => a.rank - b.rank || a.index - b.index);
+  for (const other of [false, true]) {
+    const group = hinted.filter((column) => column.other === other);
+    const best =
+      group.find((column) => filled.has(column.index)) ??
+      group.find((column) => (counts[column.index] ?? 0) > 0) ??
+      group.find((column) => column.phone);
+    if (best !== undefined) return best.index;
+  }
+  return bestIndex(counts);
 }
 
 /** Digits and separators shaped like a calendar date (`2026-10-01`, `01/10/2026`): a common column title in exports. */
@@ -189,6 +226,17 @@ export function safeLabel(text: string): string {
   return terminalSafe(clean, MAX_DESCRIBED_CELL);
 }
 
+/** `2 "Store phone", 3 "Referrer phone"`: the other phone columns by the number that selects them; '' when there are none. */
+export function describeOtherPhones(input: ParsedInput): string {
+  const label = (column: number): string => {
+    const title = safeLabel(input.titles[column - 1] ?? '');
+    return title === '' ? `#${column}` : `${column} "${title}"`;
+  };
+  const shown = input.otherPhoneColumns.slice(0, MAX_DESCRIBED_COLUMNS).map(label);
+  if (input.otherPhoneColumns.length > MAX_DESCRIBED_COLUMNS) shown.push('...');
+  return shown.join(', ');
+}
+
 function describeColumns(header: string[]): string {
   const shown = header.slice(0, MAX_DESCRIBED_COLUMNS).map((cell, i) => `${i + 1}:"${safeLabel(cell)}"`);
   if (header.length > MAX_DESCRIBED_COLUMNS) shown.push(`... (${header.length - MAX_DESCRIBED_COLUMNS} more)`);
@@ -207,6 +255,7 @@ class PhoneColumnBuilder {
   private buffered: string[][] = [];
   private firstRow: string[] | undefined;
   private col = -1;
+  private others: number[] = [];
   private hasHeader = false;
   private decided = false;
   private atEnd = false;
@@ -274,20 +323,25 @@ class PhoneColumnBuilder {
       return;
     }
     // Digits that are no valid number do not make a row of titles data when another cell is titled "phone".
-    const titled = first.some((cell) => headerHint(cell)?.phone === true);
+    const titled = first.some((cell) => titleHint(cell)?.phone === true);
     if (first.some((cell) => this.isPhone(cell)) || (!titled && first.some((cell) => this.looksLikePhone(cell)))) {
       // The cells of the first SAMPLE_ROWS rows decide; wait until that many are seen or the file ends.
       if (!this.atEnd && this.buffered.length < SAMPLE_ROWS) return;
       this.hasHeader = false;
-      this.col = bestIndex(countPhones(this.buffered, this.defaultRegion));
+      const counts = countPhones(this.buffered, this.defaultRegion);
+      this.col = bestIndex(counts);
       if (this.col < 0) this.col = first.findIndex((cell) => this.looksLikePhone(cell));
+      this.others = filledColumns(counts, Math.min(this.buffered.length, SAMPLE_ROWS)).filter((index) => index !== this.col);
       this.decideDone();
       return;
     }
     // The choice samples the first SAMPLE_ROWS data rows: the header row plus that many buffered.
     if (!this.atEnd && this.buffered.length < SAMPLE_ROWS + 1) return;
     this.hasHeader = true;
-    this.col = phoneColumn(first, this.buffered.slice(1), this.defaultRegion);
+    const sample = this.buffered.slice(1, SAMPLE_ROWS + 1);
+    const counts = countPhones(sample, this.defaultRegion);
+    this.col = phoneColumn(first, counts, sample.length);
+    this.others = filledColumns(counts, sample.length).filter((index) => index !== this.col);
     if (this.col < 0) {
       this.pendingError = new PhoneColumnError(
         `Cannot find a phone column. Name its header "phone" (or use --column). Columns: ${describeColumns(first)}`,
@@ -332,6 +386,8 @@ class PhoneColumnBuilder {
     return {
       entries: this.entries,
       column: this.hasHeader ? (this.firstRow?.[this.col] ?? '').trim() : `#${this.col + 1}`,
+      columnNumber: this.col + 1,
+      otherPhoneColumns: this.others.map((index) => index + 1),
       hasHeader: this.hasHeader,
       rows: this.rows,
       duplicates: this.duplicates,

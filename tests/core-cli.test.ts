@@ -328,6 +328,14 @@ describe('check', () => {
   });
 });
 
+describe('a file with several phone columns', () => {
+  it.each(['check', 'report'])('%s names the others and how to switch', async (command) => {
+    writeFileSync(env.csv, 'SĐT khách hàng,SĐT cửa hàng\n0901234567,0987654321\n');
+    await run([command, env.csv, '--out', env.out, '--apps', 'telegram']);
+    expect(env.logs).toContain('other columns also hold phone numbers: 2 "SĐT cửa hàng"; make sure this is the right one, or switch with --column <number>');
+  });
+});
+
 describe('report', () => {
   it('rebuilds the report from stored results without checking', async () => {
     await run(['check', env.csv, '--out', env.out]);
@@ -381,6 +389,17 @@ describe('accounts and account-reset', () => {
     await run(['account-reset', 'zalo', 'z']);
     await run(['accounts']);
     expect(env.printed.join('\n')).toMatch(/zalo\s+z\s+ready/);
+  });
+
+  it('prints the reason of a disabled account without control characters, and not without end', async () => {
+    const store = Store.open(join(env.dir, 'data'));
+    store.saveAccount({ ...store.getAccount('zalo', 'z'), disabledReason: `\u001b[2Jbanned\u202e\r\n${'x'.repeat(1000)}` });
+    store.close();
+    await run(['accounts']);
+    const listing = env.printed.join('\n');
+    expect(listing).toContain('DISABLED: banned');
+    expect(listing).not.toMatch(/[\u001b\u202e\r]/);
+    expect(listing).not.toContain('x'.repeat(301));
   });
 
   it('does not call an account ready whose session is gone', async () => {
@@ -696,6 +715,13 @@ describe('answers a report already had', () => {
     expect(statuses(fresh)).toMatchObject({ telegram: 'yes', zalo: 'skipped' });
   });
 
+  it('stay when a spreadsheet has saved the report again with a byte order mark and CRLF', async () => {
+    await run(['check', env.csv, '--out', env.out, '--apps', 'zalo']);
+    writeFileSync(env.out, `\uFEFF${readFileSync(env.out, 'utf8').replaceAll('\n', '\r\n')}`);
+    await run(['check', env.csv, '--out', env.out, '--apps', 'telegram']);
+    expect(statuses()).toMatchObject({ telegram: 'yes', zalo: 'yes' });
+  });
+
   it('stay when the report is rebuilt for another app', async () => {
     await run(['check', env.csv, '--out', env.out]);
     await run(['report', env.csv, '--out', env.out, '--apps', 'whatsapp']);
@@ -756,6 +782,8 @@ describe('the report at the end of a check', () => {
       } catch {
         survived = false;
       }
+      // zsh passes the hangup on to its jobs again: twice is still one closed window, not a forced exit.
+      process.emit('SIGHUP');
       process.emit('SIGHUP');
     });
     const program = createProgram({
@@ -767,7 +795,7 @@ describe('the report at the end of a check', () => {
       display: screen as unknown as NonNullable<CliDeps['display']>,
       log: () => {},
       print: () => {},
-      exit: () => {},
+      exit: (code) => void env.exits.push(code),
     });
     try {
       await program.parseAsync(['--config', env.config, 'check', env.csv, '--out', env.out, '--apps', 'telegram'], { from: 'user' });
@@ -776,8 +804,35 @@ describe('the report at the end of a check', () => {
     }
     expect(readFileSync(env.out, 'utf8')).toContain('+84901234567,VN,yes');
     expect(survived).toBe(true);
+    expect(env.exits).toEqual([]);
     // Any other stream error is still an error.
     expect(() => screen.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }))).toThrow('EPIPE');
+  });
+});
+
+describe('stopping a check by force', () => {
+  it.each([
+    [['SIGINT', 'SIGINT'], [130]],
+    [['SIGINT', 'SIGTERM'], [130]],
+    [['SIGHUP', 'SIGINT'], []],
+    [['SIGINT', 'SIGHUP'], []],
+  ] as const)('%j', async (signals, exits) => {
+    const adapter: Adapter = {
+      ...fakeAdapter('telegram'),
+      open: async () => ({
+        async check(batch) {
+          for (const signal of signals) process.emit(signal);
+          return new Map<string, CheckStatus>(batch.map((n) => [n.e164, 'yes']));
+        },
+        async close() {},
+      }),
+    };
+    try {
+      await run(['check', env.csv, '--out', env.out, '--apps', 'telegram'], { telegram: adapter });
+    } finally {
+      process.exitCode = undefined;
+    }
+    expect(env.exits).toEqual(exits);
   });
 });
 

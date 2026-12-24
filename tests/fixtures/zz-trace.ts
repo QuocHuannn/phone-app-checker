@@ -5,7 +5,7 @@ const log = (text: string): void => appendFileSync(file, `${Date.now()} ${text}\
 log(`node started at ${Math.round(performance.timeOrigin)}`);
 const stdin = process.stdin as any;
 const { setRawMode, pause, resume, push } = stdin;
-const reading = (): string => `reading=${stdin._handle?.reading} raw=${stdin.isRaw}`;
+const reading = (): string => `reading=${stdin._handle?.reading} raw=${stdin.isRaw} flowing=${stdin.readableFlowing} paused=${stdin.isPaused()} data=${stdin.listenerCount('data')} keypress=${stdin.listenerCount('keypress')} len=${stdin.readableLength}`;
 let wanted = false;
 stdin.setRawMode = (mode: boolean) => {
   log(`setRawMode ${mode} ${reading()}`);

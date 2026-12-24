@@ -1,29 +1,19 @@
 // Temporary: why do keys stop on Windows, and what takes so long at the start?
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { homeEnv } from '../helpers/home-env.ts';
-import { POWERSHELL, POWERSHELL_ENV } from '../helpers/powershell.ts';
 import { offlineProgram } from '../helpers/pty.ts';
 import { windowsPty } from '../helpers/windows-pty.ts';
 
+process.stdout.write(`probe started\n`);
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const fixture = (name: string) => fileURLToPath(new URL(`../fixtures/${name}`, import.meta.url));
 
-const isolated = () => ({ ...homeEnv(realpathSync(mkdtempSync(join(tmpdir(), 'pac-ps-')))), PATH: process.env.PATH ?? '' });
-for (const [name, env] of [['own env', () => ({ ...process.env })], ['own env, modules', () => ({ ...process.env, ...POWERSHELL_ENV })], ['fresh home', isolated], ['fresh home, modules', () => ({ ...isolated(), ...POWERSHELL_ENV })]] as const) {
-  for (const [what, script] of [['nothing', '1'], ['Add-Type', "Add-Type -TypeDefinition 'public static class A { public static int B() { return 1; } }'; [A]::B()"]] as const) {
-    const from = Date.now();
-    const done = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', script], { env: env() as NodeJS.ProcessEnv, encoding: 'utf8' });
-    console.log(`START ${name} / ${what}: ${Date.now() - from} ms, exit ${done.status} ${done.stderr.slice(0, 200)}`);
-  }
-}
-
 async function session(name: string, program: { command: string; args: readonly string[] }, extra: Record<string, string>, ready: string): Promise<void> {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'pac-diag-')));
-  mkdirSync(join(dir, 'app', 'data'), { recursive: true });
+  mkdirSync(join(dir, 'app', 'data', 'sessions', 'telegram', 'a'), { recursive: true });
   writeFileSync(join(dir, 'app', 'checker.config.json'), JSON.stringify({ configVersion: 3, dataDir: 'data', apps: {} }));
   const log = join(dir, 'trace.log');
   const from = Date.now();
@@ -55,7 +45,8 @@ const keys = { command: process.execPath, args: ['--disable-warning=Experimental
 for (const round of [1, 2]) {
   await session(`menu as it is, ${round}`, traced, {}, 'Excel');
   await session(`menu, raw mode left late, ${round}`, traced, { DIAG_FIX: 'late' }, 'Excel');
-  await session(`keys raw, ${round}`, keys, { DIAG_MODE: 'raw' }, 'READY');
-  await session(`keys toggle, ${round}`, keys, { DIAG_MODE: 'toggle' }, 'READY');
+  await session(`menu without trace, ${round}`, menu, {}, 'Excel');
+  await session(`keys question, ${round}`, keys, { DIAG_MODE: 'question' }, 'READY');
+  await session(`keys question-toggle, ${round}`, keys, { DIAG_MODE: 'question-toggle' }, 'READY');
 }
 process.exit(0);

@@ -67,7 +67,7 @@ describe.skipIf(!pythonPty.available()).each([
     const again = join(dir, 'lại.csv');
     await play([
       { see: vi('closeToMenu'), type: '0' },
-      { see: vi('menuHistory'), type: '5' },
+      { see: vi('menuHistory'), type: '4' },
       { see: vi('savedPart', { done: 3, total: 4 }), press: 'enter' },
       { see: vi('savedRemakeThis'), type: 'r' },
       { see: 'khách hàng.xlsx', type: '1' },
@@ -88,11 +88,11 @@ describe.skipIf(!pythonPty.available()).each([
   it('Esc leads back from every one of these screens, one at a time', async () => {
     const { play, exited } = start();
     await play([
-      { see: vi('menuCheck'), type: '5' },
+      { see: vi('menuCheck'), type: '4' },
       { see: vi('historyEmpty'), press: 'esc' },
       ...check(),
       { see: vi('closeToMenu'), press: 'esc' },
-      { see: vi('menuHistory'), type: '5' },
+      { see: vi('menuHistory'), type: '4' },
       { see: vi('savedPart', { done: 3, total: 4 }), type: 'r' },
       // Nothing is made before a list is chosen.
       { see: vi('pickCsvType'), press: 'esc' },

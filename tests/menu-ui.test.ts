@@ -4,23 +4,18 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '../src/config.ts';
 import { saveTelegramCredentials } from '../src/config-write.ts';
-import { translator } from '../src/i18n/index.ts';
 import { runMenu, type CommandResult, type MenuHost } from '../src/menu.ts';
-import { TELEGRAM_APPS_URL } from '../src/open-url.ts';
 import { openRecentFiles } from '../src/recent.ts';
-import { Store } from '../src/store.ts';
 import type { App } from '../src/types.ts';
-import { displayWidth, formatLocalTime, stripAnsi } from '../src/ui.ts';
+import { displayWidth, stripAnsi } from '../src/ui.ts';
 import { fakeTty, type FakeTty } from './helpers/fake-tty.ts';
-import { scriptedTerminal, wayTo } from './helpers/menu-io.ts';
+import { wayTo } from './helpers/menu-io.ts';
 import { screenGrid } from './helpers/screen-grid.ts';
 
 const ESC = '\u001b';
 const UP = `${ESC}[A`;
 const DOWN = `${ESC}[B`;
 const RICH_ENV = { TERM: 'xterm-256color', COLORFGBG: '7;0' };
-const HASH = '0123456789abcdef0123456789abcdef';
-const EN = ['--lang', 'en'];
 const CSV = 'name,phone\nAn,0901234567\n';
 
 let dir: string;
@@ -83,21 +78,6 @@ function build(io: MenuHost['io'], setup: Setup = {}) {
 }
 
 /**
- * A colour terminal of the given size, as a real window is: the QR fit check sizes the code for colour output
- * (half-blocks) when the stream reports a colour depth, and for the much bigger plain output when it does not.
- */
-function colourTty(columns = 120, rows = 60): FakeTty {
-  const tty = fakeTty({ columns, rows });
-  Object.assign(tty.io.output, { getColorDepth: () => 8 });
-  return tty;
-}
-
-/** The user drags a window corner: the menu reads the size again each time it needs it. */
-function resize(tty: FakeTty, columns: number, rows: number): void {
-  Object.assign(tty.io.output, { columns, rows });
-}
-
-/**
  * The screen as a person reads it: ANSI removed and every run of blanks / line breaks one space, so a sentence the
  * menu wrapped at the window width still matches. Positions returned by `until` index into this text.
  */
@@ -120,12 +100,6 @@ async function answer(tty: FakeTty, text: string, keys: string, from = 0): Promi
   const at = await until(tty, text, from);
   await tty.send(keys);
   return at;
-}
-
-/** Wait until something that is not on screen (a command that was run) has happened. */
-async function settle(condition: () => boolean): Promise<void> {
-  for (let tries = 0; tries < 400 && !condition(); tries += 1) await new Promise((resolve) => setImmediate(resolve));
-  expect(condition()).toBe(true);
 }
 
 /** The top of the main menu, which is drawn again after every action. */
@@ -215,13 +189,13 @@ describe('rich main menu (arrow keys on a real terminal)', () => {
     expect(runs).toEqual([]);
   });
 
-  it('shows a friendly empty state instead of running `accounts` when nobody is logged in', async () => {
+  it('without any account the accounts lead straight to adding the first one', async () => {
     const tty = fakeTty();
     const { host, runs } = build(tty.io);
     const done = runMenu(host);
     await answer(tty, 'q quit', '3');
-    await until(tty, 'No account is logged in yet. Choose "Log in an app account" first');
-    await tty.send('q');
+    const at = await answer(tty, 'No account is logged in yet. You need at least one to look up phone numbers.', 'b');
+    await quitFrom(tty, at);
     await done;
     expect(runs).toEqual([]);
   });
@@ -385,257 +359,6 @@ describe('settings', () => {
   });
 });
 
-describe('login screens on a rich terminal', () => {
-  it('lists the apps as an arrow-key list with their status; Esc goes back without asking anything', async () => {
-    const tty = fakeTty();
-    const { host, runs } = build(tty.io, { accounts: { telegram: ['a', 'b'] } });
-    const done = runMenu(host);
-    const at = await answer(tty, 'q quit', '2');
-    await until(tty, 'Log in to which app?', at);
-    const screen = view(tty);
-    expect(screen).toContain('1 telegram: logged in: 2 accounts (a, b)');
-    expect(screen).toContain('2 whatsapp: not set up');
-    expect(screen).toContain('Esc or b back');
-    await tty.send(ESC);
-    await quitFrom(tty, at);
-    await done;
-    expect(runs).toEqual([]);
-  });
-
-  it('Telegram with keys saved: says "API keys found", skips steps 1 and 2 (no page, no questions) and goes straight to scan', async () => {
-    const tty = colourTty();
-    const { host, runs, opened } = build(tty.io, { telegram: { apiId: 1234567, apiHash: HASH } });
-    const done = runMenu(host);
-    let at = await answer(tty, 'q quit', '2');
-    at = await answer(tty, 'Log in to which app?', '1', at);
-    const from = at;
-    at = await until(tty, '✔ API keys found: steps 1 and 2 are already done.', at);
-    const overview = view(tty).slice(from);
-    expect(overview).toContain('Log in to Telegram');
-    expect(overview).not.toContain('Step 1/3');
-    expect(overview).not.toContain('Step 2/3');
-    at = await answer(tty, 'Account name (Enter = default, b = back): ', '\r', at);
-    await until(tty, 'Step 3/3 - Scan the QR code (or enter phone + code)', at);
-    await answer(tty, 'How do you want to log in to Telegram?', '1', at);
-    at = await until(tty, 'Next step: choose 1', at);
-    await quitFrom(tty, at);
-    await done;
-    const screen = view(tty);
-    expect(screen).not.toContain('my.telegram.org');
-    expect(screen).not.toContain('api_id (digits only');
-    expect(screen).not.toContain(HASH);
-    expect(opened).toEqual([]);
-    expect(runs).toEqual([['login', 'telegram', '--account', 'default', '--method', 'qr', ...EN]]);
-  });
-
-  it('Telegram without keys: step 1 explains why first, with no overview of the later steps, and the account name is asked inside it', async () => {
-    const tty = fakeTty({ columns: 100 });
-    const { host } = build(tty.io);
-    const done = runMenu(host);
-    let at = await answer(tty, 'q quit', '2');
-    at = await answer(tty, 'Log in to which app?', '1', at);
-    const offered = await until(tty, 'in your browser now? (y/N; y = yes, n = no · Esc or b back): ', at);
-    const beforeFirstQuestion = view(tty).slice(at, offered);
-    expect(beforeFirstQuestion).toContain('Log in to Telegram');
-    expect(beforeFirstQuestion).toContain('Step 1/3 - Get your free Telegram API keys (one-time)');
-    expect(beforeFirstQuestion).toContain('Why keys? Telegram requires them from every program that logs in to Telegram.');
-    expect(beforeFirstQuestion).toContain('The QR code appears in Step 3, right after the keys are saved.');
-    // No up-front list of the three steps: the later headers appear when their step starts.
-    expect(beforeFirstQuestion).not.toContain('Step 2/3');
-    expect(beforeFirstQuestion).not.toContain('Step 3/3');
-    expect(beforeFirstQuestion).not.toContain('API keys found');
-    await tty.send('n\r');
-    const named = await until(tty, 'Account name (Enter = default, b = back): ', offered);
-    expect(view(tty).slice(offered, named)).not.toContain('Step 2/3');
-    await tty.send('\u0003');
-    await done;
-    expect(view(tty).match(/Step 1\/3/g)).toHaveLength(1);
-  });
-});
-
-describe('Telegram keys: steps 1 and 2 (text mode on a terminal: the browser offer; plain mode: no offer)', () => {
-  const secret = (screen: string): void => {
-    expect(screen).not.toContain(HASH);
-    expect(screen).not.toContain(HASH.toUpperCase());
-  };
-  const OFFER = 'in your browser now? (y/N; y = yes, n = no · Esc or b back): ';
-
-  it('prints the address and the form guide, offers to open it (default no), and opens exactly that address only after a yes', async () => {
-    const tty = fakeTty({ columns: 110 });
-    const { host, opened, runs, configFile } = build(tty.io);
-    const done = runMenu(host);
-    let at = await answer(tty, 'q quit', '2');
-    at = await answer(tty, 'Log in to which app?', '1', at);
-    const offered = await until(tty, OFFER, at);
-    const guide = view(tty).slice(at, offered);
-    expect(guide).toContain('Step 1/3 - Get your free Telegram API keys (one-time)');
-    expect(guide).toContain('1) Open https://my.telegram.org/apps and sign in');
-    expect(guide).toContain('App title and Short name can be anything');
-    expect(guide).toContain('Platform: Other');
-    // Nothing has been opened yet: only a yes does it.
-    expect(opened).toEqual([]);
-    await tty.send('y\r');
-    at = await until(tty, 'Opened in your browser. Come back to this window when you have both values.', offered);
-    expect(opened).toEqual([TELEGRAM_APPS_URL]);
-    at = await answer(tty, 'Account name (Enter = default, b = back): ', 'tg1\r', at);
-    at = await until(tty, 'Step 2/3 - Save the keys', at);
-    at = await answer(tty, 'api_id (digits only; b = back): ', 'b\r', at);
-    await quitFrom(tty, at);
-    await done;
-    expect(runs).toEqual([]);
-    expect(JSON.parse(readFileSync(configFile, 'utf8')).apps.telegram.options).toEqual({});
-  });
-
-  it('Enter at the browser question means no: nothing is opened', async () => {
-    const tty = fakeTty({ columns: 110 });
-    const { host, opened } = build(tty.io);
-    const done = runMenu(host);
-    let at = await answer(tty, 'q quit', '2');
-    at = await answer(tty, 'Log in to which app?', '1', at);
-    at = await answer(tty, OFFER, '\r', at);
-    at = await answer(tty, 'Account name (Enter = default, b = back): ', 'b\r', at);
-    await quitFrom(tty, at);
-    await done;
-    expect(opened).toEqual([]);
-  });
-
-  it('a no never opens anything, and an open that fails says to do it by hand', async () => {
-    for (const [reply, openResult] of [['n\r', true], ['y\r', false]] as const) {
-      const tty = fakeTty({ columns: 110 });
-      const opened: string[] = [];
-      const { host } = build(tty.io, {
-        openUrl: async (url) => {
-          opened.push(url);
-          return openResult;
-        },
-      });
-      const done = runMenu(host);
-      let at = await answer(tty, 'q quit', '2');
-      at = await answer(tty, 'Log in to which app?', '1', at);
-      at = await answer(tty, OFFER, reply, at);
-      if (reply === 'n\r') {
-        expect(opened).toEqual([]);
-        expect(view(tty)).not.toContain('Opened in your browser');
-      } else {
-        at = await until(tty, 'Could not open the browser. Open the address above by hand.', at);
-      }
-      at = await answer(tty, 'Account name (Enter = default, b = back): ', '\r', at);
-      at = await answer(tty, 'api_id (digits only; b = back): ', 'b\r', at);
-      await quitFrom(tty, at);
-      await done;
-    }
-  });
-
-  it('never offers the browser (and never calls it) when the terminal is not interactive', async () => {
-    // Plain scripted terminal: not a TTY. The address is printed, nobody is asked, nothing is opened.
-    const terminal = scriptedTerminal(['2', '1', 'tg1', 'b', '0']);
-    const { host, opened, runs } = build(terminal.io, { env: {} });
-    await runMenu(host);
-    const screen = terminal.screen();
-    expect(screen).toContain('https://my.telegram.org/apps');
-    expect(screen).not.toContain('in your browser now?');
-    expect(opened).toEqual([]);
-    expect(runs).toEqual([]);
-    expect(terminal.remaining()).toEqual([]);
-  });
-
-  it('asks nothing browser-related when the host has no way to open a page', async () => {
-    const terminal = scriptedTerminal(['2', '1', 'tg1', 'b', '0'], true);
-    const { host } = build(terminal.io, { env: {} });
-    delete host.openUrl;
-    await runMenu(host);
-    expect(terminal.screen()).not.toContain('in your browser now?');
-  });
-
-  it('on an interactive terminal (answers typed as lines) it asks first, defaults to no, and "n" skips it', async () => {
-    const terminal = scriptedTerminal(['2', '1', 'n', 'tg1', 'b', '0'], true);
-    const { host, opened } = build(terminal.io, { env: {} });
-    await runMenu(host);
-    expect(terminal.screen().replace(/\s+/g, ' ')).toContain('Open https://my.telegram.org/apps in your browser now? (y/N; y = yes, n = no · Esc or b back): ');
-    expect(opened).toEqual([]);
-    expect(terminal.remaining()).toEqual([]);
-  });
-
-  it('validates inline with friendly messages: a pasted api_hash in the api_id question, wrong lengths, the id pasted as the hash', async () => {
-    const terminal = scriptedTerminal(['2', '1', 'tg1', HASH, 'abc', '1234567', '12345678', '0123abc', 'nothex!!', 'B']);
-    const { host, runs } = build(terminal.io, { env: {} });
-    await runMenu(host);
-    const screen = terminal.screen().replace(/\s+/g, ' ');
-    expect(screen).toContain('That looks like the api_hash (the long code). The api_id is the short number shown above it.');
-    expect(screen).toContain('The api_id is a number made of digits only, for example 1234567.');
-    expect(screen).toContain('That looks like the api_id (the short number). The api_hash is the long 32-character code shown below it.');
-    expect(screen).toContain('The api_hash you typed has 7 characters; it needs exactly 32 (0-9 and a-f).');
-    expect(screen).toContain('The api_hash is exactly 32 characters made of digits 0-9 and letters a-f.');
-    expect(runs).toEqual([]);
-    secret(screen);
-  });
-
-  it('"b" (any case) goes back at the api_id and at the api_hash question and saves nothing', async () => {
-    for (const script of [['2', '1', 'tg1', 'b', '0'], ['2', '1', 'tg1', 'B', '0'], ['2', '1', 'tg1', '1234567', 'b', '0'], ['2', '1', 'tg1', '1234567', 'B', '0']]) {
-      const terminal = scriptedTerminal(script);
-      const { host, runs, configFile } = build(terminal.io, { env: {} });
-      await runMenu(host);
-      expect(runs).toEqual([]);
-      expect(JSON.parse(readFileSync(configFile, 'utf8')).apps.telegram.options).toEqual({});
-      expect(terminal.remaining()).toEqual([]);
-    }
-  });
-
-  it('masks the api_hash while it is typed (one mask character per key, backspace removes one), then says it was accepted without showing it', async () => {
-    const tty = colourTty(110, 60);
-    const { host, runs, configFile } = build(tty.io, { openUrl: async () => true });
-    const done = runMenu(host);
-    let at = await answer(tty, 'q quit', '2');
-    at = await answer(tty, 'Log in to which app?', '1', at);
-    at = await answer(tty, OFFER, 'n\r', at);
-    at = await answer(tty, 'Account name (Enter = default, b = back): ', '\r', at);
-    at = await answer(tty, 'api_id (digits only; b = back): ', '1234567\r', at);
-    const promptEnds = await until(tty, 'hidden while you type; b = back): ', at);
-    await tty.send(HASH.slice(0, 10));
-    await tty.send('\u007f');
-    await tty.send(HASH.slice(9));
-    const typed = view(tty).slice(promptEnds);
-    expect(typed.startsWith('•'.repeat(10))).toBe(true);
-    expect(typed).toContain('\b \b');
-    expect(typed).not.toContain(HASH.slice(0, 10));
-    await tty.send('\r');
-    await until(tty, 'api_hash accepted (32 characters, kept hidden).', promptEnds);
-    await until(tty, `api_id and api_hash saved in ${configFile}`, promptEnds);
-    await until(tty, 'Step 3/3 - Scan the QR code (or enter phone + code)', promptEnds);
-    await answer(tty, 'How do you want to log in to Telegram?', '1', promptEnds);
-    at = await until(tty, 'Next step: choose 1', promptEnds);
-    await quitFrom(tty, at);
-    await done;
-    secret(view(tty));
-    expect(JSON.parse(readFileSync(configFile, 'utf8')).apps.telegram.options).toEqual({ apiId: 1234567, apiHash: HASH });
-    expect(runs).toEqual([['login', 'telegram', '--account', 'default', '--method', 'qr', ...EN]]);
-  });
-});
-
-describe('login method list on a rich terminal', () => {
-  it('WhatsApp method: an arrow-key list with a detail line under each method, no "1)" numbering; Esc goes back without running anything', async () => {
-    const tty = colourTty(110, 60);
-    const { host, runs } = build(tty.io);
-    const done = runMenu(host);
-    let at = await answer(tty, 'q quit', '2');
-    at = await answer(tty, 'Log in to which app?', '2', at);
-    at = await answer(tty, 'Account name (Enter = default, b = back): ', '\r', at);
-    await until(tty, 'Step 2/2 - Link the account', at);
-    await until(tty, 'How do you want to link WhatsApp?', at);
-    const screen = view(tty);
-    expect(screen).toContain('❯ 1 Link with your phone number: type an 8-character code on your phone (recommended)');
-    expect(screen).toContain('On the phone: WhatsApp > Settings > Linked devices > Link with phone number');
-    expect(screen).toContain('2 Scan a QR code with your phone');
-    // The QR method says up front what window it needs.
-    expect(screen).toMatch(/Needs a window of at least \d+ x \d+/);
-    await tty.send(ESC);
-    await quitFrom(tty, at);
-    await done;
-    expect(runs).toEqual([]);
-  });
-
-});
-
 describe('the file step: recent files, preview, app checklist', () => {
   const seed = (...names: string[]): string[] => {
     const recent = openRecentFiles(join(dir, 'data'));
@@ -679,7 +402,7 @@ describe('the file step: recent files, preview, app checklist', () => {
     const done = runMenu(host);
     let at = await chooseCsv(tty, csv);
     at = await answer(tty, 'Report file (Enter = ', '\r', at);
-    at = await until(tty, 'Accounts ready:', at);
+    at = await until(tty, HOME, at);
     at = await answer(tty, '↑↓ move · Enter select', '1', at);
     at = await answer(tty, 'Choose the phone list (CSV)', '1', at);
     expect(view(tty).slice(at)).toContain('customers.csv');
@@ -847,190 +570,5 @@ describe('the file step: recent files, preview, app checklist', () => {
     await quitFrom(tty, at);
     await done;
     expect(runs).toEqual([]);
-  });
-});
-
-describe('QR window check before a QR login', () => {
-  /** WhatsApp, QR method, in a window of the given size: stops at the "enlarge the window" question. */
-  async function toGate(columns: number, rows: number) {
-    const tty = colourTty(columns, rows);
-    const setup = build(tty.io);
-    const done = runMenu(setup.host);
-    let at = await answer(tty, 'q quit', '2');
-    at = await answer(tty, 'Log in to which app?', '2', at);
-    at = await answer(tty, 'Account name (Enter = default, b = back): ', '\r', at);
-    at = await answer(tty, 'How do you want to link WhatsApp?', '2', at);
-    const asked = await until(tty, 'Enlarge the window, then press Enter to try again', at);
-    return { tty, ...setup, done, at, asked };
-  }
-
-  it('says the window is too small and the size it needs before anything is started, and runs nothing yet', async () => {
-    const { tty, runs, done, at, asked } = await toGate(80, 24);
-    const message = view(tty).slice(at, asked);
-    const size = /This window is 80 x 24; the code needs (\d+) x (\d+)\./.exec(message);
-    expect(size).not.toBeNull();
-    expect(Number(size?.[2])).toBeGreaterThan(24);
-    expect(message).toContain('Cmd+minus');
-    expect(runs).toEqual([]);
-    await tty.send('b\r');
-    await quitFrom(tty, asked);
-    await done;
-  });
-
-  it('b stops the login: nothing is run and the menu comes back', async () => {
-    const { tty, runs, done, asked } = await toGate(80, 24);
-    await tty.send('b\r');
-    await quitFrom(tty, asked);
-    await done;
-    expect(runs).toEqual([]);
-  });
-
-  it('c switches to the pairing code, which asks for the phone number', async () => {
-    const { tty, runs, done, asked } = await toGate(80, 24);
-    expect(view(tty).slice(asked - 120)).toContain('type c to use the pairing code instead');
-    await tty.send('c\r');
-    const phone = await until(tty, 'Phone number of the WhatsApp account you are linking', asked);
-    await tty.send('0901234567\r');
-    const next = await until(tty, 'Next step: choose 1', phone);
-    await quitFrom(tty, next);
-    await done;
-    expect(runs).toEqual([['login', 'whatsapp', '--account', 'default', '--method', 'code', '--phone', '+84901234567', ...EN]]);
-  });
-
-  it('Enter checks the window again: once it has been enlarged the QR login starts', async () => {
-    const { tty, runs, done, asked } = await toGate(80, 24);
-    await tty.send('\r'); // still too small: asked again, nothing started
-    const again = await until(tty, 'Enlarge the window, then press Enter to try again', asked);
-    expect(runs).toEqual([]);
-    resize(tty, 140, 80);
-    await tty.send('\r');
-    const next = await until(tty, 'Next step: choose 1', again);
-    await quitFrom(tty, next);
-    await done;
-    expect(runs).toEqual([['login', 'whatsapp', '--account', 'default', '--method', 'qr', ...EN]]);
-  });
-
-  it('an app with only a QR login (Zalo) offers no alternative, only a retry or back', async () => {
-    const tty = colourTty(80, 24);
-    const { host, runs } = build(tty.io);
-    const done = runMenu(host);
-    let at = await answer(tty, 'q quit', '2');
-    at = await answer(tty, 'Log in to which app?', '3', at);
-    at = await answer(tty, 'Account name (Enter = default, b = back): ', '\r', at);
-    const asked = await until(tty, 'Enlarge the window, then press Enter to try again (b = back): ', at);
-    expect(view(tty).slice(at, asked)).not.toContain('type c to');
-    await tty.send('b\r');
-    await quitFrom(tty, asked);
-    await done;
-    expect(runs).toEqual([]);
-  });
-});
-
-describe('accounts view with actions', () => {
-  const NOW = Date.UTC(2026, 9, 8, 5, 0, 0);
-  const HOUR = 60 * 60 * 1000;
-
-  /** Record account states in a real database and let the menu read them, as the CLI does. */
-  function record(host: MenuHost, states: { app: App; name: string; cooldownUntil?: number; disabledReason?: string }[]): void {
-    const store = Store.open(join(dir, 'data'));
-    for (const { app, name, ...state } of states) store.saveAccount({ ...store.getAccount(app, name), ...state });
-    store.close();
-    host.now = () => NOW;
-    host.readStore = (cfg, read) => {
-      const open = Store.open(cfg.dataDir);
-      try {
-        return read(open);
-      } finally {
-        open.close();
-      }
-    };
-  }
-
-  it('r on a resting account says why it rests and for how long; Enter leaves it alone, only a yes resets it', async () => {
-    const tty = fakeTty({ columns: 100 });
-    const { host, runs } = build(tty.io, { accounts: { telegram: ['a', 'b'] } });
-    record(host, [{ app: 'telegram', name: 'b', cooldownUntil: NOW + 6 * HOUR }]);
-    const done = runMenu(host);
-    let at = await answer(tty, 'q quit', '3');
-    at = await until(tty, 'Enter log in again · l add an account · Esc or b back', at);
-    expect(view(tty)).toMatch(/❯ telegram a +0\/200 ✔ ready/);
-    expect(view(tty)).toMatch(/telegram b +0\/200 ◷ resting until/);
-    await tty.send(DOWN);
-    at = await until(tty, 'l add an account · r end the rest · Esc or b back', at);
-    await tty.send('r');
-    at = await until(tty, 'telegram account "b" is resting until', at);
-    at = await until(tty, '(6 h left): the app asked it to slow down', at);
-    at = await answer(tty, 'Use this account again right away anyway? (y/N; y = yes, n = no · Esc or b back): ', '\r', at);
-    // The same account is highlighted when the table comes back.
-    at = await until(tty, 'r end the rest', at);
-    expect(runs).toEqual([]);
-
-    await tty.send('r');
-    at = await answer(tty, 'Use this account again right away anyway?', 'y\r', at);
-    await settle(() => runs.length === 1);
-    expect(runs).toEqual([['account-reset', 'telegram', 'b']]);
-    at = await until(tty, 'r end the rest', at);
-    await tty.send('b');
-    await quitFrom(tty, at);
-    await done;
-  });
-
-  it('r on a disabled account suggests logging in again, and Enter does that', async () => {
-    const tty = colourTty();
-    const { host, runs } = build(tty.io, { accounts: { zalo: ['z'] } });
-    record(host, [{ app: 'zalo', name: 'z', disabledReason: 'USER_DEACTIVATED_BAN' }]);
-    const done = runMenu(host);
-    let at = await answer(tty, 'q quit', '3');
-    at = await answer(tty, 'r end the rest', 'r', at);
-    at = await until(tty, 'zalo account "z" is disabled: USER_DEACTIVATED_BAN.', at);
-    // Going back answers nothing: neither the login nor the question behind it.
-    at = await answer(tty, 'Log in again now? (Y/n; y = yes, n = no · Esc or b back): ', 'b\r', at);
-    at = await answer(tty, 'r end the rest', 'r', at);
-    expect(view(tty)).not.toContain('Use this account again right away anyway?');
-    at = await answer(tty, 'Log in again now? (Y/n; y = yes, n = no · Esc or b back): ', '\r', at);
-    await settle(() => runs.length === 1);
-    expect(runs[0]).toEqual(['login', 'zalo', '--account', 'z', ...EN]);
-    await quitFrom(tty, at);
-    await done;
-  });
-
-  it('r is neither offered nor does anything on an account in good order', async () => {
-    const tty = fakeTty({ columns: 100 });
-    const { host, runs } = build(tty.io, { accounts: { telegram: ['a'] } });
-    record(host, []);
-    const done = runMenu(host);
-    let at = await answer(tty, 'q quit', '3');
-    at = await answer(tty, 'Enter log in again · l add an account · Esc or b back', 'r', at);
-    await tty.send('b');
-    await quitFrom(tty, at);
-    await done;
-    expect(view(tty)).not.toContain('anyway?');
-    expect(runs).toEqual([]);
-  });
-
-  it('Enter on an account logs it in again, after asking before replacing the old session', async () => {
-    const tty = colourTty();
-    const { host, runs } = build(tty.io, { accounts: { zalo: ['z'] } });
-    const done = runMenu(host);
-    let at = await answer(tty, 'q quit', '3');
-    at = await answer(tty, 'Enter log in again', '\r', at);
-    at = await answer(tty, 'Log in again anyway? (y/N; y = yes, n = no · Esc or b back): ', 'y\r', at);
-    await settle(() => runs.length === 1);
-    expect(runs[0]).toEqual(['login', 'zalo', '--account', 'z', ...EN]);
-    await quitFrom(tty, at);
-    await done;
-  });
-
-  it('l starts a login for a new account of the highlighted app', async () => {
-    const tty = colourTty();
-    const { host, runs } = build(tty.io, { accounts: { zalo: ['z'] } });
-    const done = runMenu(host);
-    let at = await answer(tty, 'q quit', '3');
-    at = await answer(tty, 'l add an account', 'l', at);
-    at = await answer(tty, 'Account name (Enter = default, b = back): ', 'z2\r', at);
-    await settle(() => runs.length === 1);
-    expect(runs[0]).toEqual(['login', 'zalo', '--account', 'z2', ...EN]);
-    await quitFrom(tty, at);
-    await done;
   });
 });

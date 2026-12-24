@@ -1,6 +1,6 @@
 import { describeTraces } from '../commands/traces.ts';
 import { translator, type MessageKey, type Translator } from '../i18n/index.ts';
-import type { CleaningStep, PurgeOutcome, Traces } from '../privacy.ts';
+import type { CleaningStep, PurgeOutcome } from '../privacy.ts';
 import { APPS, type App } from '../types.ts';
 import type { Ui } from '../ui.ts';
 import { UserError } from '../user-error.ts';

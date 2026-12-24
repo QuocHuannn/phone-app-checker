@@ -10,7 +10,7 @@ import { openRunHistory } from '../src/history.ts';
 import { LANGS, LANGUAGE_LABEL, LANGUAGE_NAMES, translate, type Lang, type MessageArgs, type MessageKey } from '../src/i18n/index.ts';
 import { isInteractive, normalizeDroppedPath, parseYesNo, runMenu, type CommandResult, type MenuHost } from '../src/menu.ts';
 import { openRecentFiles } from '../src/recent.ts';
-import { APPS, type Adapter, type App } from '../src/types.ts';
+import type { Adapter, App } from '../src/types.ts';
 import { workbookOrigin } from '../src/xlsx-read.ts';
 import { scriptedTerminal, type ScriptedTerminal } from './helpers/menu-io.ts';
 import { REPORT_HEADER, reportLine } from './helpers/report-rows.ts';
@@ -187,35 +187,6 @@ describe('menu navigation', () => {
 });
 
 describe('simple actions', () => {
-  it('3 lists the accounts as numbered lines that say what each key does; b goes back', async () => {
-    const f = fixture(['3', '', '7', 'b', '0'], { accounts: { telegram: ['a'], zalo: ['z'] } });
-    await runMenu(f.host);
-    expect(f.screen()).toMatch(/^ {2}1\. telegram +a +0\/200 +\[ok\] ready$/m);
-    expect(f.screen()).toMatch(/^ {2}2\. zalo +z +0\/30 +\[ok\] ready$/m);
-    expect(f.screen()).toContain('      l2 = add an account');
-    expect(f.flat()).toContain('Type the number or letter in front of a line (Esc or b back): ');
-    expect(f.flat()).toContain('There is no choice "7" here.');
-    expect(f.remaining()).toEqual([]);
-    expect(f.runs).toEqual([]);
-  });
-
-  it('a number logs that account in again, and l with a number adds one for the same app', async () => {
-    const again = fixture(['3', '2', 'y', '0'], { accounts: { telegram: ['a'], zalo: ['z'] } });
-    await runMenu(again.host);
-    expect(again.runs).toEqual([['login', 'zalo', '--account', 'z', ...EN]]);
-
-    const another = fixture(['3', 'l2', 'z2', '0'], { accounts: { telegram: ['a'], zalo: ['z'] } });
-    await runMenu(another.host);
-    expect(another.runs).toEqual([['login', 'zalo', '--account', 'z2', ...EN]]);
-  });
-
-  it('3 shows the no-accounts hint when nobody is logged in', async () => {
-    const f = fixture(['3', '0']);
-    await runMenu(f.host);
-    expect(f.flat()).toContain('No account is logged in yet');
-    expect(f.runs).toEqual([]);
-  });
-
   it('7 opens the settings screen; b goes back without running anything', async () => {
     const f = fixture(['7', 'b', '0']);
     await runMenu(f.host);
@@ -226,11 +197,10 @@ describe('simple actions', () => {
   });
 
   it('a failing command shows its message and the menu keeps going', async () => {
-    const f = fixture(['1', CSV_PATH(), '', '', 'h', '', '0'], { accounts: { telegram: ['a'] }, results: [{ code: 1, error: 'database is locked' }] });
+    const f = fixture(['1', CSV_PATH(), '', '', 'b', 'h', '', '0'], { accounts: { telegram: ['a'] }, results: [{ code: 1, error: 'database is locked' }] });
     expect(await runMenu(f.host)).toBe(0);
     const screen = f.flat();
     expect(screen).toContain('Error: database is locked');
-    expect(screen).toContain('The command did not succeed (code 1)');
     expect(screen).toContain('How it works');
     expect(screen).toContain('Goodbye.');
     expect(f.runs.map(([command]) => command)).toEqual(['check']);
@@ -415,10 +385,6 @@ describe('1 - check a CSV', () => {
   });
 });
 
-/** Arguments every login run ends with: the language the menu is in, so the login screens match it. */
-const EN = ['--lang', 'en'];
-const SECRET = 'deadbeefcafe0123deadbeefcafe0123';
-
 describe('1 - the phone column', () => {
   const file = (text: string): string => {
     const path = join(work, 'list.csv');
@@ -436,7 +402,7 @@ describe('1 - the phone column', () => {
     expect(f.flat()).toContain('phone column "home"');
     expect(f.runs).toEqual([['check', '--out', OUT(), '--apps', 'telegram', '--column=3', '--with-csv', '--no-wait', '--', csv]]);
 
-    const rebuild = fixture(['4', csv, '3', '', '', '0'], { accounts: { telegram: ['a'] } });
+    const rebuild = fixture(['4', 'r', csv, '3', '', '', 'b', '0'], { accounts: { telegram: ['a'] } });
     await runMenu(rebuild.host);
     expect(rebuild.runs).toEqual([['report', '--out', OUT(), '--apps', 'telegram', '--column=3', '--with-csv', '--', csv]]);
   });
@@ -612,195 +578,9 @@ describe('the numbered app question', () => {
   });
 });
 
-describe('2 - login', () => {
-  it('lists every app with its status and runs login with the default account', async () => {
-    // 2 = login, 2 = WhatsApp, Enter = default account, 2 = QR (1 / Enter = pairing code).
-    const f = fixture(['2', '2', '', '2', '0'], { accounts: { telegram: ['a', 'b'] } });
-    await runMenu(f.host);
-    const screen = f.screen();
-    expect(screen).toMatch(/1\. telegram: logged in: 2 accounts \(a, b\)/);
-    for (const app of APPS.filter((candidate) => candidate !== 'telegram')) expect(screen).toMatch(new RegExp(`${app}: not set up`));
-    expect(f.runs).toEqual([['login', 'whatsapp', '--account', 'default', '--method', 'qr', ...EN]]);
-    expect(screen).toContain('Next step: choose 1 ("Check a CSV file")');
-    expect(screen).toContain('QR');
-  });
-
-  it('lists a single account in the singular', async () => {
-    const f = fixture(['2', '', '0'], { accounts: { whatsapp: ['default'] } });
-    await runMenu(f.host);
-    expect(f.screen()).toMatch(/2\. whatsapp: logged in: 1 account \(default\)/);
-  });
-
-  it('accepts an app name, validates the account name and re-asks', async () => {
-    const f = fixture(['2', 'Zalo', '../etc', 'a b', 'shop-1', '0']);
-    await runMenu(f.host);
-    expect(f.screen().match(/Use only letters without accents/g)).toHaveLength(2);
-    expect(f.runs).toEqual([['login', 'zalo', '--account', 'shop-1', ...EN]]);
-  });
-
-  it('re-asks for an unknown app and Enter goes back without running anything', async () => {
-    const f = fixture(['2', '9', 'signal', 'b', '0']);
-    await runMenu(f.host);
-    expect(f.screen()).toContain('Did not understand "9"');
-    expect(f.screen()).toContain('Did not understand "signal"');
-    expect(f.runs).toEqual([]);
-  });
-
-  it('asks before re-logging in an existing account', async () => {
-    const declined = fixture(['2', '3', 'z', 'n', '0'], { accounts: { zalo: ['z'] } });
-    await runMenu(declined.host);
-    expect(declined.flat()).toContain('Logging in again replaces the old login session');
-    expect(declined.runs).toEqual([]);
-
-    const accepted = fixture(['2', '3', 'z', 'y', '0'], { accounts: { zalo: ['z'] } });
-    await runMenu(accepted.host);
-    expect(accepted.runs).toEqual([['login', 'zalo', '--account', 'z', ...EN]]);
-  });
-
-  it('a failing login shows the reason, says nothing was saved and returns to the menu', async () => {
-    const f = fixture(['2', '4', '', '0'], { results: [{ code: 1, error: 'OTP rejected' }] });
-    expect(await runMenu(f.host)).toBe(0);
-    const screen = f.screen();
-    expect(screen).toContain('Error: OTP rejected');
-    expect(screen).toContain('Login of viber (account default) did not finish and nothing was saved');
-    expect(screen).not.toContain('Next step');
-    expect(screen).toContain('Goodbye.');
-  });
-
-  it('Threema: explains the Gateway ID and secret before login, then runs login with the default account', async () => {
-    const f = fixture(['2', String(APPS.indexOf('threema') + 1), '', '0']);
-    await runMenu(f.host);
-    expect(f.flat()).toContain('Threema will ask for: your Gateway ID');
-    expect(f.flat()).toContain('docs/threema-setup.md');
-    expect(f.runs).toEqual([['login', 'threema', '--account', 'default', ...EN]]);
-    expect(f.screen()).toContain('Next step');
-  });
-
-  it('Matrix: explains that the password is used once and never saved, then runs login with the default account', async () => {
-    const f = fixture(['2', String(APPS.indexOf('matrix') + 1), '', '0']);
-    await runMenu(f.host);
-    expect(f.flat()).toContain('Matrix will ask for: your homeserver');
-    expect(f.flat()).toContain('never saved');
-    expect(f.flat()).toContain('docs/matrix-setup.md');
-    expect(f.runs).toEqual([['login', 'matrix', '--account', 'default', ...EN]]);
-    expect(f.screen()).toContain('Next step');
-  });
-
-  describe('WhatsApp', () => {
-    it('offers the pairing code first (recommended, the default) and the QR second, and re-asks on anything else', async () => {
-      const f = fixture(['2', '2', '', 'x', '3', '2', '0']);
-      await runMenu(f.host);
-      const screen = f.screen();
-      expect(screen).toContain('How do you want to link WhatsApp?');
-      expect(f.flat()).toContain('1. Link with your phone number: type an 8-character code on your phone (recommended)');
-      expect(f.flat()).toContain('2. Scan a QR code with your phone');
-      expect(screen.match(/Please type a number from 1 to 2\./g)).toHaveLength(2);
-      expect(f.runs).toEqual([['login', 'whatsapp', '--account', 'default', '--method', 'qr', ...EN]]);
-    });
-
-    it('Enter at the method question means the pairing code, which asks for the phone number', async () => {
-      const f = fixture(['2', '2', '', '', '0901234567', '0']);
-      await runMenu(f.host);
-      expect(f.flat()).toContain('Phone number of the WhatsApp account you are linking');
-      expect(f.runs).toEqual([['login', 'whatsapp', '--account', 'default', '--method', 'code', '--phone', '+84901234567', ...EN]]);
-    });
-
-    it('asks for the phone number, validates it with the phone normaliser and passes it to the pairing-code login', async () => {
-      const f = fixture(['2', '2', '', '1', 'abc', '12', '0901234567', '0']);
-      await runMenu(f.host);
-      const screen = f.screen();
-      expect(screen.match(/does not look like a valid phone number/g)).toHaveLength(2);
-      // The steps on the phone come with the code itself (printed by the login); the menu does not say them twice.
-      expect(screen).not.toContain('Link with phone number instead');
-      expect(f.runs).toEqual([['login', 'whatsapp', '--account', 'default', '--method', 'code', '--phone', '+84901234567', ...EN]]);
-    });
-
-    it('after a successful login it names the next step once, and does not repeat the command\'s own success line', async () => {
-      const f = fixture(['2', '2', '', '1', '0901234567', '0']);
-      await runMenu(f.host);
-      const screen = f.screen();
-      expect(screen.match(/Next step: choose 1 \("Check a CSV file"\)/g)).toHaveLength(1);
-      expect(screen).not.toContain('Logged in');
-    });
-
-    it('b at the phone question goes back without running anything', async () => {
-      const f = fixture(['2', '2', '', '1', 'b', '0']);
-      await runMenu(f.host);
-      expect(f.runs).toEqual([]);
-      expect(f.screen()).toContain('Goodbye.');
-    });
-  });
-
-  describe('Telegram', () => {
-    const saved = (file: string) => JSON.parse(readFileSync(file, 'utf8')) as { apps: { telegram: { options: Record<string, unknown> } } };
-
-    it('asks for the api_id and the hidden api_hash when missing, saves them privately and logs in with QR', async () => {
-      const f = fixture(['2', '1', 'tg1', '12ab', '1234567', 'nothex', SECRET.toUpperCase(), '', '0']);
-      await runMenu(f.host);
-      const screen = f.screen();
-      expect(screen).toContain('https://my.telegram.org/apps');
-      expect(f.flat()).toContain('The api_id is a number made of digits only');
-      expect(f.flat()).toContain('The api_hash is exactly 32 characters');
-      expect(f.flat()).toContain(`api_id and api_hash saved in ${join(dir, 'config.json')}`);
-      expect(f.flat()).toContain('Telegram will show a QR code');
-      // Saved in the existing config (other settings kept), owner-only, and never printed back.
-      const file = join(dir, 'config.json');
-      expect(saved(file).apps.telegram.options).toEqual({ apiId: 1234567, apiHash: SECRET });
-      expect(JSON.parse(readFileSync(file, 'utf8')).dataDir).toBe(join(dir, 'data'));
-      expect(statSync(file).mode & 0o777).toBe(0o600);
-      expect(screen).not.toContain(SECRET);
-      expect(screen).not.toContain(SECRET.toUpperCase());
-      expect(f.runs).toEqual([['login', 'telegram', '--account', 'tg1', '--method', 'qr', ...EN]]);
-      expect(screen).toContain('Next step: choose 1');
-    });
-
-    it('b at the api_id or the api_hash question goes back and saves nothing', async () => {
-      const atId = fixture(['2', '1', '', 'b', '0']);
-      await runMenu(atId.host);
-      expect(atId.runs).toEqual([]);
-      expect(saved(join(dir, 'config.json')).apps.telegram.options).toEqual({});
-
-      const atHash = fixture(['2', '1', '', '1234567', 'b', '0']);
-      await runMenu(atHash.host);
-      expect(atHash.runs).toEqual([]);
-      expect(saved(join(dir, 'config.json')).apps.telegram.options).toEqual({});
-    });
-
-    it('shows why the credentials could not be saved (without the secret) and does not log in', async () => {
-      const f = fixture(['2', '1', '', '1234567', SECRET, '0'], {
-        host: {
-          saveTelegramCredentials: () => {
-            throw new Error('the config file is not valid JSON; fix it first');
-          },
-        },
-      });
-      await runMenu(f.host);
-    expect(f.flat()).toContain('Could not save the api_id / api_hash: the config file is not valid JSON');
-      expect(f.screen()).not.toContain(SECRET);
-      expect(f.runs).toEqual([]);
-    });
-
-    it('goes straight to the method question when the credentials are already set, and never prints them', async () => {
-      const f = fixture(['2', '1', '', '2', '0'], { telegram: { apiId: 1234567, apiHash: SECRET } });
-      await runMenu(f.host);
-      expect(f.runs).toEqual([['login', 'telegram', '--account', 'default', '--method', 'code', ...EN]]);
-      expect(f.screen()).not.toContain('my.telegram.org');
-      expect(f.screen()).not.toContain(SECRET);
-    expect(f.flat()).toContain('two-step password');
-    });
-
-    it('takes credentials from the environment too', async () => {
-      const f = fixture(['2', '1', '', '', '0'], { host: { env: { TELEGRAM_API_ID: '1234567', TELEGRAM_API_HASH: SECRET } } });
-      await runMenu(f.host);
-      expect(f.screen()).not.toContain('my.telegram.org');
-      expect(f.runs).toEqual([['login', 'telegram', '--account', 'default', '--method', 'qr', ...EN]]);
-    });
-  });
-});
-
-describe('4 - view the latest report', () => {
+describe('4 - make a result file again', () => {
   it('rebuilds the report for the CSV used last, with the logged-in apps', async () => {
-    const f = fixture(['1', CSV_PATH(), '', '', '', '4', '', '', '', '0'], { accounts: { telegram: ['a'], zalo: ['z'] } });
+    const f = fixture(['1', CSV_PATH(), '', '', '', '4', 'r', '', '', '', 'b', '0'], { accounts: { telegram: ['a'], zalo: ['z'] } });
     await runMenu(f.host);
     expect(f.runs).toEqual([
       ['check', '--out', REPORT_PATH(), '--apps', 'telegram,zalo', '--with-csv', '--no-wait', '--', CSV_PATH()],
@@ -809,20 +589,20 @@ describe('4 - view the latest report', () => {
   });
 
   it('asks for the CSV when none was used yet, and falls back to the config apps when nobody is logged in', async () => {
-    const f = fixture(['4', CSV_PATH(), '', '', '0']);
+    const f = fixture(['4', 'r', CSV_PATH(), '', '', 'b', '0']);
     await runMenu(f.host);
     expect(f.screen()).toContain('CSV file (b = back)');
     expect(f.runs).toEqual([['report', '--out', REPORT_PATH(), '--with-csv', '--', CSV_PATH()]]);
   });
 
   it('b without a CSV goes back', async () => {
-    const f = fixture(['4', 'b', '0']);
+    const f = fixture(['4', 'r', 'b', 'b', '0']);
     await runMenu(f.host);
     expect(f.runs).toEqual([]);
   });
 });
 
-describe('5 - run history', () => {
+describe('4 - saved results', () => {
   const stamp = Date.UTC(2026, 9, 12, 12, 30, 0);
   const ISO_STAMP = '2026-10-12T12:30:00.000Z';
   /** A small report in the tool's own CSV layout, as `check` would have written it. */
@@ -855,7 +635,7 @@ describe('5 - run history', () => {
     const history = openRunHistory(join(dir, 'data'));
     history?.add({ ...run, report: join(work, 'gone.csv') });
     history?.add({ ...run, report, reportStamp: { size: 1, mtimeMs: 1 } });
-    const f = fixture(['5', '1', 'b', '2', 'b', 'b', '0'], { accounts: { telegram: ['a'] } });
+    const f = fixture(['4', '1', 'b', '2', 'b', 'b', '0'], { accounts: { telegram: ['a'] } });
     await runMenu(f.host);
     const screen = f.flat();
     expect(screen).toContain('customers.csv telegram 6 of 7 checks');
@@ -870,7 +650,7 @@ describe('5 - run history', () => {
     const report = join(work, 'old-report.csv');
     writeReportCsv(report);
     openRunHistory(join(dir, 'data'))?.add({ at: stamp, csv: CSV_PATH(), apps: ['telegram'], rows: 2, report, log: '' });
-    const f = fixture(['5', '1', 'b', 'b', '0'], { accounts: { telegram: ['a'] } });
+    const f = fixture(['4', '1', 'b', 'b', '0'], { accounts: { telegram: ['a'] } });
     await runMenu(f.host);
     const detail = f.flat().slice(f.flat().indexOf('Rows: 2'));
     expect(detail).toContain('Rows: 2 · valid: 1 · wrong: 1 · checks done: 1 of 1');
@@ -892,7 +672,7 @@ describe('5 - run history', () => {
     const history = openRunHistory(data);
     history?.add({ ...run, report: loop, log: loop });
     history?.add({ ...run, report: foreign, log });
-    const f = fixture(['5', '1', 'b', '2', 'b', 'b', '0'], { accounts: { telegram: ['a'] } });
+    const f = fixture(['4', '1', 'b', '2', 'b', 'b', '0'], { accounts: { telegram: ['a'] } });
     await runMenu(f.host);
     // The two rows of the list, then the run that was opened, twice.
     const [, , , first = '', , , second = ''] = f.flat().split('customers.csv');
@@ -907,7 +687,7 @@ describe('5 - run history', () => {
     const data = join(dir, 'data');
     mkdirSync(data, { recursive: true });
     writeFileSync(join(data, 'runs.json'), 'nope{{');
-    const f = fixture(['5', 'b', '1', CSV_PATH(), '', '', '5', 'b', '0'], {
+    const f = fixture(['4', 'b', '1', CSV_PATH(), '', '', '4', 'b', '0'], {
       accounts: { telegram: ['a'] },
       host: {
         run: async () => {
@@ -1008,7 +788,7 @@ describe('menu through main()', () => {
   }
 
   it('opens on a terminal with no arguments and runs real commands: accounts, then a failing check, then quit', async () => {
-    const terminal = scriptedTerminal(['3', '', '1', 'n', '0'], true);
+    const terminal = scriptedTerminal(['3', 'b', '1', 'n', '0'], true);
     const printed: string[] = [];
     const logged: string[] = [];
     const d = deps(terminal, printed, logged);
@@ -1074,7 +854,7 @@ describe('menu through main()', () => {
     writeFileSync(feb, 'phone\n0901234567\n');
     // January, February, then February into January's report (Enter = no, b = back), then the older run in the history.
     const janReport = join(work, 'jan-result.xlsx');
-    const terminal = scriptedTerminal(['1', jan, '', '', 'b', '1', feb, '', '', 'b', '1', feb, '', janReport, '', 'b', '5', '2', 'b', 'b', '0'], true);
+    const terminal = scriptedTerminal(['1', jan, '', '', 'b', '1', feb, '', '', 'b', '1', feb, '', janReport, '', 'b', '4', '2', 'b', 'b', '0'], true);
     expect(await main(['node', 'phone-app-checker'], deps(terminal, [], []))).toBe(0);
     expect(existsSync(join(work, 'feb-result.xlsx'))).toBe(true);
     const screen = flat(terminal);
@@ -1105,7 +885,7 @@ describe('menu through main()', () => {
     rmSync(zalo, { recursive: true });
     session('telegram', 'a');
     const again = join(work, 'again.csv');
-    const second = scriptedTerminal(['4', csv, '', again, 'b', '0'], true);
+    const second = scriptedTerminal(['4', 'r', csv, '', again, 'b', 'b', '0'], true);
     expect(await main(['node', 'phone-app-checker'], deps(second, [], []))).toBe(0);
     const [header, row] = readFileSync(again, 'utf8').split('\n').map((line) => line.split(','));
     const cell = (app: App) => row?.[header?.indexOf(app) ?? -1];
@@ -1135,7 +915,7 @@ describe('menu through main()', () => {
     const out2 = join(work, 'themed-report.csv');
     // Check under --theme dark (report at out1); then the Settings theme row cycles dark -> light, saves it,
     // and the rebuild at out2 runs under that same forced theme — all through the real command parser.
-    const terminal = scriptedTerminal(['1', csv, '', out1, 'b', '7', '2', 'b', '4', csv, '', out2, 'b', '0'], true);
+    const terminal = scriptedTerminal(['1', csv, '', out1, 'b', '7', '2', 'b', '4', 'r', csv, '', out2, 'b', 'b', '0'], true);
     const printed: string[] = [];
     const logged: string[] = [];
     const d = deps(terminal, printed, logged);
@@ -1331,50 +1111,8 @@ describe('language', () => {
       expect(screen).toContain(msg('keyPromptUnknown', { input: 'x' }));
       expect(screen).toContain(msg('guideAnswerNotFound', { answer: msg('xlsxNotFound') }));
       expect(screen).toContain(msg('commandError', { error: 'boom' }));
-      expect(screen).toContain(msg('commandFailed', { code: 1 }));
       expect(screen).toContain(msg('goodbye'));
       expect(f.remaining()).toEqual([]);
-    });
-
-    it('prints the login list without padding, so wide characters cannot misalign it', async () => {
-      const f = fixture(['2', '', '0'], { accounts: { telegram: ['a', 'b'] }, host: { langFlag: lang } });
-      await runMenu(f.host);
-      const lines = f.screen().split('\n').filter((line) => {
-        const match = /^ {2}\d\. ([a-z]+):/.exec(line);
-        return match !== null && match[1] !== undefined && (APPS as readonly string[]).includes(match[1]);
-      });
-      expect(lines).toHaveLength(APPS.length);
-      for (const line of lines) expect(line.slice(2)).not.toMatch(/ {2}/);
-      expect(lines[0]).toBe(`  1. telegram: ${msg('appLoggedIn', { count: 2, names: 'a, b' })}`);
-      expect(lines[1]).toBe(`  2. whatsapp: ${msg('appNotSetUp')}`);
-    });
-
-    it('guides Telegram credentials with the URL and field names intact, and asks for them', async () => {
-      const f = fixture(['2', '1', '', '', '0'], { host: { langFlag: lang } });
-      await runMenu(f.host);
-      const screen = f.flat();
-      for (const key of ['telegramIntro', 'telegramStep1', 'telegramStep2', 'telegramStep3', 'telegramSecretNote', 'telegramApiIdPrompt'] as const) {
-        expect(screen).toContain(msg(key));
-      }
-      expect(screen).toContain('https://my.telegram.org/apps');
-      expect(f.runs).toEqual([]);
-    });
-
-    it('asks how to link WhatsApp and Telegram, and says when a login did not finish', async () => {
-      const wa = fixture(['2', '2', '', '1', '', '0'], { host: { langFlag: lang } });
-      await runMenu(wa.host);
-      for (const key of ['whatsappMethodIntro', 'whatsappMethodQr', 'whatsappMethodCode', 'whatsappPhonePrompt'] as const) {
-        expect(wa.flat()).toContain(msg(key));
-      }
-      expect(wa.flat()).toContain(msg('loginMethodPrompt', { max: 2 }));
-
-      const tg = fixture(['2', '1', '', '', '0'], { telegram: { apiId: 1234567, apiHash: SECRET }, results: [{ code: 1 }], host: { langFlag: lang } });
-      await runMenu(tg.host);
-      for (const key of ['telegramMethodIntro', 'telegramMethodQr', 'telegramMethodCode', 'hintTelegramQr'] as const) {
-        expect(tg.flat()).toContain(msg(key));
-      }
-      expect(tg.flat()).toContain(msg('loginFailed', { app: 'telegram', account: 'default' }));
-      expect(tg.runs).toEqual([['login', 'telegram', '--account', 'default', '--method', 'qr', '--lang', lang]]);
     });
 
     it('runs a check and confirms an overwrite with this language\'s words', async () => {

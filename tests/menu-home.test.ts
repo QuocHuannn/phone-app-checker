@@ -282,8 +282,8 @@ describe('in the menu', () => {
     });
 
     it('the welcome leads to the login and to the guide, and from there to the main menu', async () => {
-      const login = await walk(['2', '1', '', '0']);
-      expect(login).toContain(vi('loginAppsHeader'));
+      const login = await walk(['2', '1', 'b', '0']);
+      expect(login).toContain(vi('loginPickApp'));
       expect(login).toContain(vi('homeNoAccount'));
       rmSync(join(dir, 'data'), { recursive: true });
       const guide = await walk(['2', '', '0'], { langFlag: 'vi' });

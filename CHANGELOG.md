@@ -20,7 +20,7 @@ Install over 0.3.0 with the new `install.sh`; config, sessions and results are k
 ### Added
 
 - **Choose the phone column in the menu.** The preview lists the columns; type a number to use another one.
-- **A warning when several columns hold phone numbers.** `check`, `report` and the menu name the other columns and say how to switch, so you do not check people who never agreed to it.
+- **Warnings about the phone column.** `check`, `report` and the menu name the other phone columns and say how to switch, and warn when the chosen column looks like somebody else's number (staff, a relative, a driver), so you do not check people who never agreed to it. When only you can tell which column is right, the commands ask for `--column` and the menu asks you to pick.
 - **Reasons in the closing message.** An incomplete run says, app by app, why lookups are missing and from what time more numbers can be checked.
 - **Translated login problems.** Login failures and the reasons for a resting or disabled account are explained in all six menu languages, with what to do next. (Indonesian, Malay, Korean and Chinese are still unreviewed drafts.)
 - `accounts` marks an account whose login is gone (`no session: log in again`), and `doctor` warns about disabled accounts.
@@ -30,7 +30,7 @@ Install over 0.3.0 with the new `install.sh`; config, sessions and results are k
 
 - **Every lookup is paced and counted, even when it fails.** Numbers count against the daily cap as soon as they are sent. Errors, throttles, timeouts, a crash and a forced quit used to be free, and a failed lookup could be followed by the next one without the usual pause.
 - **Short throttles.** When an app asks for a wait of only a few seconds, the account still rests for at least its normal pause. If it is throttled again in the same run, it rests at least twice as long as before, up to `rateLimitCooldownMs`.
-- **Numbers not tried yet go first**, then the ones tried longest ago. A number that was sent but got no answer counts as tried. Numbers that never get an answer can no longer use up every day's cap on a long list.
+- **Numbers not tried yet go first**, then the ones tried longest ago. A number that was sent but got no answer counts as tried. Numbers that never get an answer, failed before or were throttled can no longer use up every day's cap on a long list.
 - **Zalo.** Zalo's own "too many requests" and "too many searches" answers now rest the account for 24 hours instead of counting as ordinary errors. The default cap is 30 numbers a day. That is an estimate from one user's report of a search lock; Zalo publishes no limit.
 - **WhatsApp.** Only an explicit answer is stored. A number WhatsApp does not answer for stays `unknown`, and a completely empty reply rests the account.
 - **LINE.** Lookups use LINE's ordinary HTTPS address, because its encrypted gateway has been refusing unofficial clients since November 2026. **Not confirmed with a live account.** A failed login no longer costs the login you already had.
@@ -47,7 +47,7 @@ Install over 0.3.0 with the new `install.sh`; config, sessions and results are k
 - **A second window next to a running check.** Opening the menu, `accounts` or `report` while a check runs in another window can no longer damage the results database.
 - **The summary stays on screen.** The live dashboard no longer draws over the final summary when a late message arrives.
 - **Run history keeps each run's own counts.** It used to re-read the report file, which a later run may have replaced. Runs recorded by earlier versions have no counts; for those the screen says that it shows the current file.
-- **Phone column.** The first column whose title looked like a phone used to win. Now a plain or customer phone title comes first, then other phone titles, then an app's name; a title that names somebody else (referrer, store, staff, recipient, emergency contact) comes last. A column with almost no valid numbers is passed over, so an empty `Phone 2`, or a `Zalo` column that says yes or no, no longer wins.
+- **Phone column.** The first column whose title looked like a phone used to win. Now a plain or customer phone title comes first, then other phone titles, then an app's name; a title that names somebody else (referrer, store, staff, relative, recipient, emergency contact) comes last, even when the customer's column is nearly empty. Between equally good titles, a column with almost no valid numbers is passed over. Titles such as `PhoneNumber` or `SĐT1` are understood, and a `Zalo` column that says yes or no no longer wins.
 - **Report file.** A missing or read-only folder is refused before the check starts. If the file is replaced by something else during a check, the report goes beside it (`report-2.csv`) and the program says so. A full disk no longer leaves a cut-off report.
 - Reports written by 0.1.0, or saved again as UTF-8 by a spreadsheet, are recognised and updated without `--force`.
 - An account that cannot connect no longer makes its numbers look faulty, and results are saved before the connection is closed.

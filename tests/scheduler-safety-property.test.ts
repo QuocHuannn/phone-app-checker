@@ -238,3 +238,69 @@ describe('no account is ever asked too soon or too often', () => {
     for (const [kind, count] of Object.entries(seen)) expect(count, kind).toBeGreaterThan(20);
   }, 120_000);
 });
+
+/*
+ * Property, for one account that runs once a day and never waits: a run sends at least the number that was tried
+ * longest ago, so in as many runs as there are numbers every one is sent, whatever the others do to the platform and
+ * whatever earlier versions of the program left in the database.
+ */
+async function starved(seed: number): Promise<string[]> {
+  const prng = new Prng(seed * 104_729);
+  const store = new Store(':memory:');
+  const apps = structuredClone(DEFAULT_APPS);
+  Object.assign(apps.telegram, {
+    batchSize: prng.range(1, 3), dailyCap: prng.range(1, 6), minIntervalMs: MINUTE, jitterMs: 0, rateLimitCooldownMs: HOUR, errorCooldownMs: HOUR,
+  });
+  const config: Config = { defaultRegion: 'VN', dataDir: '/unused', maxAgeDays: 30, theme: 'auto', apps };
+  const numbers: PhoneNumber[] = Array.from({ length: prng.range(2, 12) }, (_, i) => ({ e164: `+8490400${String(i).padStart(4, '0')}`, country: 'VN' }));
+  const behaviour = new Map(numbers.map((n) => [n.e164, prng.pick(['answers', 'answers', 'unknown', 'throttled', 'rejected'])]));
+  for (const { e164 } of numbers) {
+    const at = START - prng.range(1, 90) * DAY;
+    if (prng.chance(0.4)) store.saveResults('telegram', new Map([[e164, prng.pick<CheckStatus>(['yes', 'not_found', 'unknown'])]]), at);
+    if (prng.chance(0.4)) for (let n = prng.range(1, 4); n > 0; n -= 1) store.recordFailedChecks('telegram', [e164], at + DAY / 2);
+    if (prng.chance(0.3)) store.recordSent('telegram', [e164], at + DAY / 2);
+  }
+  const stored = store.allResults('telegram');
+  const needed = numbers.filter(({ e164 }) => {
+    const old = stored.get(e164);
+    return old === undefined || !conclusive(old.status) || START - old.checkedAt >= MAX_AGE;
+  });
+  const sent = new Set<string>();
+  const clock = new VirtualClock(START);
+  // Answers that are fresh today can go stale on the way and join the queue, so all numbers count.
+  for (let day = 0; day < numbers.length; day += 1) {
+    await clock.drive(runChecks({
+      store, config, numbers, apps: ['telegram'], maxAgeMs: MAX_AGE, wait: false,
+      loadAdapter: async (app) => ({
+        app,
+        async login() {},
+        async open() {
+          return {
+            async check(batch) {
+              for (const n of batch) sent.add(n.e164);
+              const kinds = batch.map((n) => behaviour.get(n.e164));
+              if (kinds.includes('throttled')) throw new RateLimited('slow down', HOUR);
+              if (kinds.includes('rejected')) throw new Error('response not understood');
+              return new Map(batch.map((n) => [n.e164, behaviour.get(n.e164) === 'answers' ? 'yes' as const : 'unknown' as const]));
+            },
+            async close() {},
+          };
+        },
+      }),
+      listAccounts: () => ['a'],
+      accountDir: () => '/unused',
+      now: clock.now, sleep: clock.sleep, callTimer: clock.sleep, random: () => 0,
+    }));
+    clock.advance(DAY);
+  }
+  store.close();
+  return needed.filter((n) => !sent.has(n.e164)).map((n) => `seed ${seed}: ${n.e164} (${behaviour.get(n.e164)}) never sent in ${numbers.length} days`);
+}
+
+describe('no number is left out for ever', () => {
+  it('sends every number in as many daily runs as there are numbers, over 400 random lists', async () => {
+    const missing: string[] = [];
+    for (let seed = 1; seed <= 400; seed += 1) missing.push(...(await starved(seed)));
+    expect(missing.slice(0, 20), `${missing.length} never sent`).toEqual([]);
+  });
+});

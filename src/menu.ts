@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { readTelegramCredentials } from './adapters/telegram-credentials.ts';
 import { assertAccountName, listAccountNames, type Config } from './config.ts';
 import { parseTelegramApiHash, parseTelegramApiId } from './config-write.ts';
-import { describeOtherPhones, PhoneColumnError, readPhoneCsv, safeLabel, type ParsedInput } from './csv.ts';
+import { describeColumnNumbers, PhoneColumnError, readPhoneCsv, safeLabel, type ParsedInput } from './csv.ts';
 import { openRunHistory, readReportRows, stampOf, summaryOf, type RunEntry } from './history.ts';
 import {
   LANGS,
@@ -404,14 +404,14 @@ function showPreview(menu: Menu, path: string, parsed: ParsedInput, usable: numb
  * The question under a preview: Enter (or a yes word) keeps the file, a column number reads it again with that column, `b`
  * or a no word goes back to picking one. Without a usable number there is nothing to continue with, so Enter asks again.
  */
-async function confirmCsv(menu: Menu, usable: number, columns: number): Promise<'use' | 'back' | { column: string }> {
+async function confirmCsv(menu: Menu, question: 'previewPrompt' | 'previewPromptNone' | 'previewPromptPick', columns: number): Promise<'use' | 'back' | { column: string }> {
   for (;;) {
-    const answer = (await askVisible(t(menu, usable > 0 ? 'previewPrompt' : 'previewPromptNone'), menu.host.io)).trim();
+    const answer = (await askVisible(t(menu, question), menu.host.io)).trim();
     if (BACK_CHAR.test(answer)) return 'back';
     if (/^\d+$/.test(answer) && Number(answer) >= 1 && Number(answer) <= columns) return { column: String(Number(answer)) };
     const parsed = answer === '' ? true : parseYesNo(answer, menu.lang);
     if (parsed === false) return 'back';
-    if (parsed === true && usable > 0) return 'use';
+    if (parsed === true && question === 'previewPrompt') return 'use';
     if (parsed === undefined) menu.say(t(menu, 'confirmRetry'));
   }
 }
@@ -422,21 +422,26 @@ async function previewCsv(menu: Menu, cfg: Config, path: string): Promise<Chosen
   for (;;) {
     let parsed: ParsedInput | undefined;
     let titles: readonly string[];
+    let undecided = false;
     try {
       parsed = readPhoneCsv(path, { column, defaultRegion: cfg.defaultRegion });
       titles = parsed.titles;
     } catch (error) {
-      menu.say(t(menu, 'commandError', { error: shown(error instanceof Error ? error.message : String(error)) }));
-      // Only a missing phone column can be put right by naming one; any other problem needs another file.
+      undecided = error instanceof PhoneColumnError && error.choices.length > 0;
+      if (error instanceof PhoneColumnError && undecided) {
+        menu.say(`${menu.ui.icons.warn} ${t(menu, 'previewUndecided', { list: describeColumnNumbers(error.titles, error.choices) })}`);
+      } else menu.say(t(menu, 'commandError', { error: shown(error instanceof Error ? error.message : String(error)) }));
+      // Only the phone column can be put right by naming one; any other problem needs another file.
       if (!(error instanceof PhoneColumnError)) return undefined;
       titles = error.titles;
     }
     const usable = parsed === undefined ? 0 : parsed.entries.filter((entry) => entry.phone !== null).length;
     if (parsed !== undefined) showPreview(menu, path, parsed, usable);
     if (titles.length > 1) menu.say(columnsLine(menu, titles));
-    const others = parsed === undefined ? '' : describeOtherPhones(parsed);
+    if (parsed?.someoneElse === true) menu.say(`${menu.ui.icons.warn} ${t(menu, 'csvSomeoneElse', { name: safeLabel(parsed.column) })}`);
+    const others = parsed === undefined ? '' : describeColumnNumbers(titles, parsed.otherPhoneColumns);
     if (others !== '') menu.say(`${menu.ui.icons.warn} ${t(menu, 'previewOtherPhones', { list: others })}`);
-    const answer = await confirmCsv(menu, usable, titles.length);
+    const answer = await confirmCsv(menu, undecided ? 'previewPromptPick' : usable > 0 ? 'previewPrompt' : 'previewPromptNone', titles.length);
     if (answer === 'back') return undefined;
     if (answer === 'use') {
       if (parsed !== undefined) return { path, parsed, ...(column === undefined ? {} : { column }) };

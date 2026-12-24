@@ -520,11 +520,16 @@ export const id = {
   resetConfirm: 'Tetap pakai akun ini lagi sekarang?',
   resetNothing: ({ app, account }) => `Akun ${app} "${account}" tidak sedang istirahat atau nonaktif; tidak ada yang perlu dihapus.`,
   previewOtherPhones: ({ list }) =>
-    `Kolom lain juga berisi nomor telepon: ${list}. Pastikan ini kolom orang yang sudah setuju; ketik angka untuk beralih.`,
+    `File ini punya kolom telepon lain: ${list}. Pastikan ini kolom orang yang sudah setuju; ketik angka untuk beralih.`,
   cliOtherPhones: ({ list }) =>
-    `kolom lain juga berisi nomor telepon: ${list}; pastikan kolomnya benar, atau ganti dengan --column <angka>`,
+    `file ini punya kolom telepon lain: ${list}; pastikan kolomnya benar, atau ganti dengan --column <angka>`,
   reportDiffers: ({ path }) =>
     `File ${path} adalah laporan dengan nomor lain, atau dibuat dari file atau kolom telepon lain. Timpa`,
+  csvSomeoneElse: ({ name }) =>
+    `Kolom "${name}" tampaknya nomor orang lain, bukan pelanggan. Lanjutkan hanya jika orang-orang ini setuju untuk diperiksa.`,
+  previewUndecided: ({ list }) =>
+    `Tidak jelas kolom mana yang berisi nomor orang yang akan diperiksa: ${list}. Satu kolom berjudul nomor orang lain, kolom lainnya juga berisi nomor telepon.`,
+  previewPromptPick: 'Ketik angka kolom yang akan diperiksa, atau b = pilih file lain: ',
 
   // #region home
 

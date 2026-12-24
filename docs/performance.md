@@ -81,6 +81,31 @@ Re-measure after `npm run build` with `npm run bench:startup`.
 
 Invariants proven by tests on a virtual clock: one batch in flight per account, per-account pacing, the daily cap reserved when a batch is dispatched (never exceeded with batches in flight), Viber forced to one, and Ctrl-C. With K = 1 Ctrl-C waits for the batch in flight however long it takes (as in 0.1.0); with K > 1 batches get 30 s to return and commit, and any that do not are abandoned, their numbers stay `unknown` and are charged to the cap, so a rerun repeats at most K batches.
 
+## The estimated finish time
+
+The finish time on screen comes from `src/estimate.ts`. It steps through the batches still to come with the scheduler's own rules (batch size, daily cap, pause plus half the jitter, rests, local midnight, one batch at a time unless `maxParallelAccounts` allows more, numbers that failed before one by one) instead of extrapolating the speed of the last minutes.
+
+`tests/estimate.test.ts` compares it with the real scheduler on a virtual clock. Shipped pacing, median of 7 seeded runs; the batch and session times are made up (1.5 s and 2 s unless the row says otherwise):
+
+| Case | Estimated | Scheduler | Difference |
+| --- | --- | --- | --- |
+| Telegram, 20 numbers | 2.6 min | 2.8 min | -4.4 % |
+| Telegram, 116 numbers | 28.1 min | 27.8 min | +1.4 % |
+| Telegram, 1 000 numbers, 2 accounts | 39.4 h | 39.4 h | 0.0 % |
+| Telegram, 200 numbers, account resting for 6 h | 6.8 h | 6.8 h | +0.3 % |
+| WhatsApp, 1 000 numbers | 63.2 h | 63.2 h | 0.0 % |
+| WhatsApp, 60 numbers, 40 of them failed before | 101.5 min | 100.8 min | +0.7 % |
+| Zalo, 116 numbers from 09:00, cap 30 | 63.3 h | 63.3 h | 0.0 % |
+| Zalo, 116 numbers from 23:50, cap 30 | 72.3 h | 72.3 h | 0.0 % |
+| Zalo, 400 numbers, 3 accounts | 87.2 h | 87.2 h | 0.0 % |
+| Zalo, 60 numbers, 3 accounts, 20 s per answer | 21.7 min | 23.3 min | -6.9 % |
+| Telegram, 300 numbers, 2 accounts at once, 8 s per batch | 35.8 min | 37.4 min | -4.3 % |
+| Viber, 250 numbers, 4 min per batch | 79.3 min | 80.3 min | -1.1 % |
+
+The test fails when a case is off by more than 10 % or one jitter, whichever is larger. Rate limits, errors and bans cannot be foreseen, so the time is shown as the **earliest** finish and is worked out again whenever an app reports something new.
+
+Cost for 100 000 numbers asked one by one (Zalo, 3 334 days), including the second pass for "stop at each daily cap": 7 ms with one account and 9 ms with three (median of 9 calls in one process, Apple M2 Max, Node.js source run; the first call took 16 to 21 ms). The dashboard calls it at most once per redraw, and only for apps that reported since the last one.
+
 ## Not measured
 
 - Real latency, rate limits and ban thresholds of any platform. Run a small pilot and read `phone-app-checker accounts`.

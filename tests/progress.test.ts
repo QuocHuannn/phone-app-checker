@@ -1,12 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { translator, type Translator } from '../src/i18n/index.ts';
+import { LANGS, translator, type Translator } from '../src/i18n/index.ts';
+import { DEFAULT_APPS } from '../src/config.ts';
+import type { AppWork } from '../src/estimate.ts';
 import { ProgressRenderer, type AccountProgress, type ProgressEvent } from '../src/progress.ts';
-import type { CheckStatus } from '../src/types.ts';
-import { createUi, displayWidth, formatLocalTime, PLAIN_UI, stripAnsi } from '../src/ui.ts';
+import type { App, CheckStatus } from '../src/types.ts';
+import { createUi, displayWidth, PLAIN_UI, stripAnsi, type ResolvedTheme } from '../src/ui.ts';
 import { screenGrid, type ScreenGrid } from './helpers/screen-grid.ts';
 
 const ESC = '';
 const RICH_ENV = { TERM: 'xterm-256color' };
+
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
+const HOUR = 60 * MINUTE;
+const MORNING = new Date(2026, 11, 24, 10, 43, 0).getTime();
 
 afterEach(() => {
   vi.useRealTimers();
@@ -22,15 +29,16 @@ function setup(options: {
   logPath?: string;
   tr?: Translator;
   lineIntervalMs?: number;
+  theme?: ResolvedTheme;
 }) {
   vi.useFakeTimers();
-  let clock = 1_000_000;
+  let clock = MORNING;
   const writes: string[] = [];
   const lines: string[] = [];
   const columns = options.columns ?? 100;
   const rows = options.rows ?? 30;
   const stream = { isTTY: options.rich !== false, columns, rows };
-  const ui = options.rich === false ? PLAIN_UI : createUi(stream, RICH_ENV);
+  const ui = options.rich === false ? PLAIN_UI : createUi(stream, RICH_ENV, options.theme);
   const grid = screenGrid({ columns, rows });
   const renderer = new ProgressRenderer({
     mode: options.mode,
@@ -95,111 +103,143 @@ const acct = (
   return { account, state, ...rest, counts, done };
 };
 
+/** What the scheduler reports with an event of `count` numbers left and one account per given usage. */
+const work = (app: App, count: number, used: number[] = [0]): AppWork => ({
+  app,
+  pacing: DEFAULT_APPS[app],
+  together: count,
+  alone: 0,
+  accounts: used.map((usedToday, i) => ({
+    state: { app, name: `a${i}`, cooldownUntil: 0, disabledReason: null, day: '2026-12-24', usedToday, nextAllowedAt: 0, lastBatchMs: null, avgBatchMs: null, batchesDone: 0 },
+  })),
+});
+
+const counted = (yes: number, notFound: number, unknown = 0): Partial<AccountProgress> => ({ counts: { yes, not_found: notFound, unknown } });
+
+/** Three apps in the middle of a run: telegram on two accounts, one of them limited; whatsapp done; zalo pausing. */
+function typicalRun(renderer: ProgressRenderer, now: number): void {
+  renderer.update({
+    ...event('telegram', 116, 60, undefined, [
+      acct('tg1', 'waiting', { waitingUntil: now + 28 * SECOND, waitingFor: 'pacing', roomToday: 154, ...counted(18, 28) }),
+      acct('tg2', 'cooldown', { waitingUntil: now + 30 * HOUR, waitingFor: 'limit', roomToday: 190, ...counted(3, 7) }),
+    ]),
+    work: work('telegram', 60, [46]),
+  });
+  renderer.update({ ...event('whatsapp', 116, 0, undefined, [acct('wa1', 'done', { roomToday: 184, ...counted(98, 18) })]), work: work('whatsapp', 0) });
+  renderer.update({
+    ...event('zalo', 116, 101, undefined, [acct('z1', 'waiting', { waitingUntil: now + 41 * SECOND, waitingFor: 'pacing', roomToday: 15, ...counted(11, 4) })]),
+    work: work('zalo', 101, [15]),
+  });
+  renderer.update({
+    ...event('zalo', 116, 100, undefined, [acct('z1', 'waiting', { waitingUntil: now + 41 * SECOND, waitingFor: 'pacing', roomToday: 14, ...counted(12, 4) })]),
+    work: work('zalo', 100, [16]),
+  });
+}
+
 describe('ProgressRenderer on a rich terminal (dashboard)', () => {
-  it('draws a framed dashboard: elapsed/rate, per-account rows, totals bar, counts and the log path', () => {
-    const t = setup({ mode: 'bar', columns: 80, rows: 24, logPath: '/tmp/run.log' });
-    const resume = t.now() + 90 * 60_000;
-    t.renderer.update(
-      event('telegram', 40, 40, undefined, [
-        acct('a', 'working', { counts: { ...ALL_STATUSES, yes: 5 }, done: 5, lastBatchMs: 1200 }),
-        acct('b', 'cooldown', { waitingUntil: resume }),
-      ]),
-    );
-    t.renderer.update(event('whatsapp', 40, 40, undefined, [acct('w', 'done', { counts: { ...ALL_STATUSES, yes: 40 }, done: 40 })]));
-    t.draw(); // the second update was recorded; the timer draws it
-    const text = t.screen();
-    expect(text).toContain('Elapsed');
-    expect(text).toContain('/min');
-    expect(text).toContain('APP');
-    expect(text).toContain('ACCOUNT');
-    expect(text).toContain('working');
-    expect(text).toContain('resting');
-    expect(text).toContain(`resumes ${formatLocalTime(resume, t.now())}`);
-    expect(text).toContain('5/40');
-    expect(text).toMatch(/0%\s+0 of 80 checks/); // the percentage travels with the totals bar
-    expect(text).toContain('of 80 checks');
-    expect(text).toContain('40 numbers x 2 apps');
-    // The one-line state legend names every icon the rows use.
-    expect(text).toContain('● working  ○ waiting  ◷ cooldown  ✖ disabled  ✔ done');
-    expect(text).toContain('yes 45');
-    expect(text).toContain('Ctrl+C');
-    expect(text).toContain('Log: /tmp/run.log');
+  it('shows per app what is done, found and happening, an honest finish time, the room left today and the latest event', () => {
+    const t = setup({ mode: 'bar', columns: 80, rows: 24, title: 'Checking customers.csv' });
+    typicalRun(t.renderer, t.now());
+    t.draw();
+    // Zalo may ask 14 more numbers today, 30 on each of the next two days and the last 26 on the third: 27 December.
+    expect(t.grid.text().filter((row) => row !== '')).toEqual([
+      '╭─ Checking customers.csv ─────────────────────────────────────────────────────',
+      '│ ███████████████░░░░░░░░░░░░░  54%  188 of 348 checks · running for 0 s',
+      '│ Earliest finish 27 Dec 00:19 (in 3 days, slowest: zalo)',
+      '│',
+      '│ APP          DONE  YES  NOT FOUND  UNKNOWN  NOW',
+      '│ telegram   56/116   21         35        0  ○ next batch in 28 s',
+      '│   tg1          46   18         28        0  ○ next batch in 28 s',
+      '│   tg2          10    3          7        0  ⚠ app limit until 25 Dec 16:43',
+      '│ whatsapp  116/116   98         18        0  ✔ done',
+      '│ zalo       16/116   12          4        0  ○ next batch in 41 s',
+      '│',
+      '│ Left today: telegram 344 · whatsapp 184 · zalo 14',
+      '│ 10:43 zalo z1: 1 checked, 100 left',
+      '╰──────────────────────────────────────────────────────────────────────────────',
+      'Ctrl+C stops and saves the report (run again to continue)',
+    ]);
     t.renderer.finish();
   });
 
-  it('colour-codes every account state cell and legend entry in a rich frame', () => {
+  it('gives a pause, a limit set by the app, a rest after an error and the daily cap different words and icons', () => {
     const t = setup({ mode: 'bar', columns: 90, rows: 24 });
-    const resume = t.now() + 60_000;
+    const until = t.now() + 90 * MINUTE;
     t.renderer.update(
       event('telegram', 40, 40, undefined, [
-        acct('w1', 'working'),
-        acct('w2', 'waiting'),
-        acct('w3', 'waiting', { waitingUntil: resume }),
-        acct('c', 'cooldown', { waitingUntil: resume }),
-        acct('d', 'disabled'),
-        acct('ok', 'done'),
+        acct('busy', 'working'),
+        acct('turn', 'waiting'),
+        acct('pause', 'waiting', { waitingUntil: t.now() + 40 * SECOND, waitingFor: 'pacing' }),
+        acct('limit', 'cooldown', { waitingUntil: until, waitingFor: 'limit' }),
+        acct('error', 'cooldown', { waitingUntil: until, waitingFor: 'error' }),
+        acct('cap', 'cooldown', { waitingUntil: t.now() + 14 * HOUR, waitingFor: 'daily_cap' }),
+        acct('gone', 'disabled'),
       ]),
     );
     const raw = t.writes.join('');
-    // working green, waiting dim (idle or pacing), cooldown yellow, disabled red, done green+bold.
-    expect(raw).toContain(`${ESC}[32m● working${ESC}[39m`);
-    expect(raw).toContain(`${ESC}[2m○ waiting${ESC}[22m`);
-    expect(raw).toContain(`${ESC}[2m◷ resting`); // a pacing wait dims, not yellows
-    expect(raw).toContain(`${ESC}[33m◷ resting`); // a real cooldown yellows
-    expect(raw).toContain(`${ESC}[31m✖ disabled${ESC}[39m`);
-    expect(raw).toContain(`${ESC}[32m${ESC}[1m✔ done${ESC}[22m${ESC}[39m`);
-    // The legend paints each entry with the colour its rows get.
-    expect(raw).toContain(`${ESC}[33m◷ cooldown${ESC}[39m`);
-    const text = t.screen();
-    expect(text).toContain('○ waiting');
-    expect(text).toContain('◷ resting');
-    expect(text).toContain('● working  ○ waiting  ◷ cooldown  ✖ disabled  ✔ done');
+    expect(raw).toContain(`${ESC}[32m● checking${ESC}[39m`);
+    expect(raw).toContain(`${ESC}[2m○ waiting its turn${ESC}[22m`);
+    expect(raw).toContain(`${ESC}[2m○ next batch in 40 s${ESC}[22m`);
+    expect(raw).toContain(`${ESC}[33m⚠ app limit until 12:13${ESC}[39m`);
+    expect(raw).toContain(`${ESC}[33m⚠ resting until 12:13${ESC}[39m`);
+    expect(raw).toContain(`${ESC}[2m◷ daily limit, back tomorrow${ESC}[22m`);
+    expect(raw).toContain(`${ESC}[31m✖ not usable${ESC}[39m`);
     t.renderer.finish();
   });
 
-  it('keeps pacing dim and cooldown yellow when the frame collapses to one row per app', () => {
-    const t = setup({ mode: 'bar', columns: 90, rows: 15 }); // budget 13: four account rows (14 frame rows) collapse to apps level
-    const soon = t.now() + 30_000;
-    t.renderer.update(
-      event('telegram', 10, 10, undefined, [acct('p1', 'waiting', { waitingUntil: soon }), acct('p2', 'waiting', { waitingUntil: soon })]),
-    );
-    t.renderer.update(
-      event('zalo', 10, 10, undefined, [acct('c1', 'cooldown', { waitingUntil: soon }), acct('c2', 'cooldown', { waitingUntil: soon })]),
-    );
-    t.draw();
-    const frame = t.writes.at(-1) ?? ''; // the last draw, not the earlier full-level frame
-    const text = t.screen();
-    expect(text).not.toContain('p1'); // collapsed: app rows only
-    expect(text).toContain('resting');
-    // Exactly one resting row each: telegram paces (dim), zalo cools down (yellow).
-    expect(frame.match(/\u001b\[2m◷ resting/g)).toHaveLength(1);
-    expect(frame.match(/\u001b\[33m◷ resting/g)).toHaveLength(1);
-    t.renderer.finish();
+  it('frame and header follow the theme, and a warning on a light one colours only its icon', () => {
+    const limited = event('zalo', 10, 5, undefined, [acct('z', 'cooldown', { waitingUntil: MORNING + HOUR, waitingFor: 'limit' })]);
+    const light = setup({ mode: 'bar', theme: 'light' });
+    light.renderer.update(limited);
+    const raw = light.writes.join('');
+    expect(raw).toContain(`${ESC}[33m⚠${ESC}[39m app limit until 11:43`);
+    expect(raw).toContain(`${ESC}[34m│${ESC}[39m`);
+    expect(raw).toMatch(/\[34mAPP /);
+    expect(raw).not.toContain(`${ESC}[36m`);
+    light.renderer.finish();
   });
 
-  it.each([
-    ['en', translator()],
-    ['vi', translator('vi')],
-  ] as const)('aligns every translated table header with its values (%s)', (_lang, tr) => {
-    const t = setup({ mode: 'bar', columns: 80, rows: 24, tr });
-    t.renderer.update(
-      event('telegram', 4, 3, undefined, [acct('acct-one', 'working', { counts: { ...ALL_STATUSES, yes: 1 }, done: 1, lastBatchMs: 700 })]),
-    );
-    t.draw();
+  it.each(LANGS)('fits 80x24 and 60x18 with every app row, its progress and its whole state (%s)', (lang) => {
+    for (const [columns, rows] of [
+      [80, 24],
+      [60, 18],
+    ] as const) {
+      const tr = translator(lang);
+      const t = setup({ mode: 'bar', columns, rows, tr, title: tr('dashTitle', { file: 'customers.csv', numbers: 116 }), logPath: '/tmp/run.log' });
+      typicalRun(t.renderer, t.now());
+      t.draw();
+      // The bytes, not the grid: that puts a gap after every wide character.
+      const screen = stripAnsi(t.writes.at(-1) ?? '');
+      // The first row of a taller frame would have scrolled away.
+      expect(t.grid.text()[0], `${columns}x${rows}`).toMatch(/^╭─/);
+      for (const done of ['56/116', '116/116', '16/116']) expect(screen).toContain(done);
+      expect(screen).toContain(tr('dashPacing', { left: '28 s' }));
+      expect(screen).toContain(tr('dashPacing', { left: '41 s' }));
+      expect(screen).toContain(tr('dashDone'));
+      expect(screen).toContain('27 Dec 00:19');
+      expect(screen).toContain('whatsapp 184');
+      const hasColumns = screen.includes(tr('dashColNotFound'));
+      if (columns === 80) expect(hasColumns).toBe(true);
+      if (!hasColumns) expect(screen).toContain(tr('dashCounts', { yes: 131, notFound: 57, unknown: 0 }));
+      for (const line of t.writes.join('').split('\n')) expect(displayWidth(line), line).toBeLessThanOrEqual(columns - 1);
+      t.renderer.finish();
+    }
+  });
 
-    const labels = ['dashColApp', 'dashColAccount', 'dashColState', 'dashColDone', 'dashColStatus', 'dashColLast'] as const;
-    const header = t.grid.text().find((line) => labels.every((key) => line.includes(tr(key))));
-    const row = t.grid.text().find((line) => line.includes('acct-one'));
-    expect(header).toBeDefined();
-    expect(row).toBeDefined();
-    const starts = labels.map((key) => header!.indexOf(tr(key)));
-    expect(row!.indexOf('telegram')).toBe(starts[0]);
-    expect(row!.indexOf('acct-one')).toBe(starts[1]);
-    expect(row![starts[2]!]).not.toBe(' ');
-    expect(row!.indexOf('1/4')).toBe(starts[3]);
-    expect(row!.indexOf(tr('dashStatusCounts', { yes: 1, notFound: 0, unknown: 0 }))).toBe(starts[4]);
-    expect(row!.indexOf('0.7s')).toBe(starts[5]);
-    t.renderer.finish();
+  it('puts numbers under the end of their header, also when a translated header is wide (vi, ko)', () => {
+    for (const lang of ['vi', 'ko'] as const) {
+      const tr = translator(lang);
+      const t = setup({ mode: 'bar', columns: 100, rows: 24, tr });
+      t.renderer.update(event('telegram', 40, 9, undefined, [acct('a', 'working', counted(11, 17, 3))]));
+      const lines = stripAnsi(t.writes.join('')).split('\n');
+      const endOf = (line: string | undefined, text: string): number => displayWidth((line ?? '').slice(0, (line ?? '').indexOf(text) + text.length));
+      const header = lines.find((line) => line.includes(tr('dashColNotFound')));
+      const row = lines.find((line) => line.includes('telegram'));
+      expect(endOf(row, '31/40')).toBe(endOf(header, tr('dashColDone')));
+      expect(endOf(row, ' 17')).toBe(endOf(header, tr('dashColNotFound')));
+      expect(endOf(row, ' 3 ')).toBe(endOf(header, tr('dashColUnknown')) + 1);
+      t.renderer.finish();
+    }
   });
 
   it('redraws at most once a second: many batch reports between ticks make one frame', () => {
@@ -215,78 +255,112 @@ describe('ProgressRenderer on a rich terminal (dashboard)', () => {
     t.renderer.finish();
   });
 
-  it('animates the cooldown countdown on the timer', () => {
+  it('counts the pause down on the timer, and never shows a wait that is over', () => {
     const t = setup({ mode: 'bar' });
-    const resume = t.now() + 90 * 60_000;
-    t.renderer.update(event('zalo', 10, 5, undefined, [acct('z', 'cooldown', { waitingUntil: resume })]));
-    expect(t.screen()).toContain('in 1 h 30 min');
-    t.advance(60_000);
-    expect(t.screen()).toContain('in 1 h 29 min');
+    t.renderer.update(event('zalo', 10, 5, undefined, [acct('z', 'waiting', { waitingUntil: t.now() + 40 * SECOND, waitingFor: 'pacing' })]));
+    expect(t.screen()).toContain('next batch in 40 s');
+    t.advance(15 * SECOND);
+    expect(t.screen()).toContain('next batch in 25 s');
+    t.advance(30 * SECOND);
+    expect(t.screen()).toContain('waiting its turn');
     t.renderer.finish();
   });
 
-  it('collapses to one row per app on a short window and to totals on a tiny one', () => {
-    const accounts = ['a1', 'a2', 'a3'].map((name) => acct(name, 'working'));
-    const fill = (renderer: ProgressRenderer) => {
-      renderer.update(event('telegram', 60, 60, undefined, accounts));
-      renderer.update(event('zalo', 60, 60, undefined, [acct('z1', 'working')]));
-    };
-
-    const short = setup({ mode: 'bar', columns: 80, rows: 14 });
-    fill(short.renderer);
-    short.draw();
-    const appView = short.screen();
-    expect(appView).toContain('telegram');
-    expect(appView).toContain('zalo');
-    expect(appView).not.toContain('a1');
-    expect(appView).toContain('of 120 checks');
-    short.renderer.finish();
-
-    const tiny = setup({ mode: 'bar', columns: 80, rows: 10 });
-    fill(tiny.renderer);
-    tiny.draw();
-    const totalsView = tiny.screen();
-    expect(totalsView).toContain('of 120 checks');
-    expect(totalsView).toContain('yes 0');
-    expect(totalsView).not.toContain('ACCOUNT');
-    tiny.renderer.finish();
+  it('gives up account rows, then notes, then the table as the window gets shorter, and never outgrows it', () => {
+    const views = [24, 16, 13, 11, 8, 6].map((rows) => {
+      const t = setup({ mode: 'bar', columns: 80, rows });
+      typicalRun(t.renderer, t.now());
+      t.draw();
+      expect(t.grid.text()[0], `${rows} rows`).toMatch(/^╭/);
+      const screen = t.screen();
+      t.renderer.finish();
+      expect(t.screen().trim(), `${rows} rows, after finish`).toBe('');
+      return ['tg1', 'Left today', 'zalo       16/116', '188 of 348'].filter((part) => screen.includes(part));
+    });
+    expect(views).toEqual([
+      ['tg1', 'Left today', 'zalo       16/116', '188 of 348'],
+      ['Left today', 'zalo       16/116', '188 of 348'],
+      ['Left today', 'zalo       16/116', '188 of 348'],
+      ['zalo       16/116', '188 of 348'],
+      ['188 of 348'],
+      ['188 of 348'],
+    ]);
   });
 
-  it('drops the RESULTS and LAST columns below 60 columns and never draws past the window edge', () => {
-    for (const columns of [80, 59, 40, 24]) {
+  it('never draws past the edge of a narrow window, and keeps what is done in front of the state', () => {
+    for (const columns of [59, 40, 24]) {
       const t = setup({ mode: 'bar', columns, rows: 30 });
-      const accounts = [acct('a', 'working', { counts: { ...ALL_STATUSES, yes: 3 }, lastBatchMs: 900, done: 3 })];
-      t.renderer.update(event('telegram', 100, 90, { until: t.now() + 3_600_000, kind: 'cooldown' }, accounts));
+      typicalRun(t.renderer, t.now());
       t.draw();
-      const text = t.screen();
-      if (columns >= 60) {
-        expect(text).toContain('RESULTS');
-        expect(text).toContain('LAST');
-      } else {
-        expect(text).not.toContain('RESULTS');
-        expect(text).not.toContain('LAST');
-      }
-      for (const line of t.writes.join('').split('\n')) {
-        expect(displayWidth(stripAnsi(line)), `@${columns}`).toBeLessThanOrEqual(columns - 1);
-      }
+      expect(t.screen()).toMatch(/telegram\s+56\/116/);
+      for (const line of t.writes.join('').split('\n')) expect(displayWidth(line), `@${columns}`).toBeLessThanOrEqual(columns - 1);
       t.renderer.finish();
     }
   });
 
-  it('shows an ETA once the pace is measurable, and the rate over the last minute', () => {
+  it('a quick first batch does not promise a quick finish: 10,000 numbers on zalo take most of a year', () => {
     const t = setup({ mode: 'bar' });
-    t.renderer.update(event('zalo', 100, 100, undefined, [acct('z', 'working')]));
-    t.advance(1000);
-    t.renderer.update(event('zalo', 100, 90, undefined, [acct('z', 'working')]));
+    const zalo = (left: number, used: number): ProgressEvent => ({
+      ...event('zalo', 10_000, left, undefined, [acct('z', 'working', counted(used, 0))]),
+      work: work('zalo', left, [used]),
+    });
+    t.renderer.update(zalo(10_000, 0));
+    t.advance(3 * SECOND);
+    t.renderer.update(zalo(9_999, 1));
     t.draw();
-    expect(t.screen()).not.toContain('left · finish');
-    t.advance(9000);
-    t.renderer.update(event('zalo', 100, 50, undefined, [acct('z', 'working')]));
-    t.draw();
-    // 50 checks in ~10 s: about 10 s left for the other 50.
-    expect(t.screen()).toContain('about 10 s left');
-    expect(t.screen()).toMatch(/\d+\/min/);
+    // 0.3.0 divided what was done by the seconds it took and said about 8 hours.
+    expect(t.screen()).toContain('in 333 days');
     t.renderer.finish();
+  });
+
+  it('a batch that takes longer than expected moves the finish time instead of leaving it in the past', () => {
+    const t = setup({ mode: 'bar' });
+    const [account] = work('zalo', 0).accounts;
+    if (account === undefined) throw new Error('no account');
+    const last: AppWork = { ...work('zalo', 0), accounts: [{ ...account, running: { count: 1, startedAt: t.now() } }] };
+    t.renderer.update({ ...event('zalo', 1, 1, undefined, [acct('z', 'working')]), work: last });
+    expect(t.screen()).toContain('Earliest finish 10:43');
+    t.advance(5 * MINUTE);
+    expect(t.screen()).toContain('Earliest finish 10:48');
+    t.renderer.finish();
+  });
+
+  it('a run that stops at the daily limit says when it stops and how much is left for another day', () => {
+    const t = setup({ mode: 'bar' });
+    const accounts = [acct('z', 'working', { roomToday: 30 })];
+    t.renderer.update({ ...event('zalo', 116, 116, undefined, accounts), work: work('zalo', 116), waitsWhenBlocked: false });
+    expect(t.screen()).toMatch(/Stops about 11:0\d \(in 2\d min\); 86 checks left for another day/);
+    // Little enough for today: then the time is the finish.
+    t.renderer.update({ ...event('zalo', 116, 10, undefined, accounts), work: work('zalo', 10), waitsWhenBlocked: false });
+    t.draw();
+    expect(t.screen()).toContain('Earliest finish 10:49 (in 7 min, slowest: zalo)');
+    t.renderer.finish();
+  });
+
+  it('says that nobody can check the rest when the only account is lost, and notes when that happened', () => {
+    const t = setup({ mode: 'bar' });
+    t.renderer.update({ ...event('zalo', 10, 9, undefined, [acct('z1', 'working', counted(1, 0))]), work: work('zalo', 9) });
+    t.advance(MINUTE);
+    t.renderer.update({ ...event('zalo', 10, 9, undefined, [acct('z1', 'disabled', counted(1, 0))]), work: { ...work('zalo', 9), accounts: [] } });
+    t.draw();
+    expect(t.screen()).toContain('Finish time not known: no account can check the rest');
+    expect(t.screen()).toMatch(/zalo\s+1\/10 .*✖ not usable/);
+    expect(t.screen()).toContain('10:44 zalo z1: not usable');
+    t.renderer.finish();
+  });
+
+  it('stopping() replaces the finish time and the hint at once, and draws nothing before the first or after the last frame', () => {
+    const t = setup({ mode: 'bar' });
+    t.renderer.stopping();
+    expect(t.writes).toEqual([]);
+    typicalRun(t.renderer, t.now());
+    expect(t.screen()).toContain('Stopping: waiting for the current batch to finish');
+    expect(t.screen()).not.toContain('Earliest finish');
+    expect(t.screen()).not.toContain('Ctrl+C');
+    t.renderer.finish();
+    const count = t.writes.length;
+    t.renderer.stopping();
+    expect(t.writes).toHaveLength(count);
   });
 
   it('wrapLog erases the frame, writes the message, then draws the frame again', () => {
@@ -361,42 +435,65 @@ describe('ProgressRenderer on a rich terminal (dashboard)', () => {
   });
 });
 
-describe('ProgressRenderer as timestamped plain lines', () => {
-  it('writes HH:MM-stamped lines without escapes; state changes print at once, progress at most every 10 s', () => {
+describe('ProgressRenderer as lines', () => {
+  it('carries the facts of the dashboard, without colour or cursor movement', () => {
     const t = setup({ mode: 'plain', rich: false });
-    t.renderer.update(event('telegram', 40, 40));
+    typicalRun(t.renderer, t.now());
+    t.lines.length = 0;
+    t.advance(11 * SECOND);
+    t.renderer.update(event('whatsapp', 116, 0, undefined, [acct('wa1', 'done', { roomToday: 184, ...counted(98, 18) })]));
     expect(t.lines).toEqual([
-      'APP · ACCOUNT · STATE · DONE · RESULTS · LAST',
-      '* working  [ ] waiting  ~ cooldown  [x] disabled  [ok] done',
-      expect.stringMatching(/^\d\d:\d\d progress 0% 0\/40$/),
+      '10:43 progress 54% 188/348 | telegram 56/116, whatsapp 116/116, zalo 16/116 | running for 11 s | Earliest finish 27 Dec 00:19 (in 3 days, slowest: zalo)',
+      '  telegram 56/116 | yes 21 · not found 35 · unknown 0 | [ ] next batch in 17 s',
+      '    tg1 46 | yes 18 · not found 28 · unknown 0 | [ ] next batch in 17 s',
+      '    tg2 10 | yes 3 · not found 7 · unknown 0 | [!] app limit until 25 Dec 16:43',
+      '  whatsapp 116/116 | yes 98 · not found 18 · unknown 0 | [ok] done',
+      '  zalo 16/116 | yes 12 · not found 4 · unknown 0 | [ ] next batch in 30 s',
+      '  Left today: telegram 344 · whatsapp 184 · zalo 14',
     ]);
-    t.advance(3000);
-    t.renderer.update(event('telegram', 40, 30));
-    expect(t.lines).toHaveLength(3); // inside the 10 s window: throttled
-    t.renderer.update(event('telegram', 40, 30, { until: t.now() + 60_000, kind: 'cooldown' }));
-    expect(t.lines).toHaveLength(4); // a state change always prints
-    expect(t.lines[3]).toMatch(/^\d\d:\d\d progress 25% 10\/40 \| ETA \d+ s \| resting until \d\d:\d\d$/);
-    t.renderer.update(event('telegram', 40, 30));
-    expect(t.lines).toHaveLength(5); // back to work is a state change too
-    t.advance(10_000);
-    t.renderer.update(event('telegram', 40, 0));
-    expect(t.lines.at(-1)).toMatch(/progress 100% 40\/40/);
-    for (const line of t.lines) {
-      expect(line).not.toContain(ESC);
-      expect(line).not.toContain('\r');
-      expect(line).not.toContain('\n');
-    }
     expect(t.writes).toEqual([]);
     t.renderer.finish();
   });
 
-  it('finish() writes the last state when the run stops early, and nothing when nothing was reported', () => {
-    const early = setup({ mode: 'plain', rich: false });
+  it('reports every 10 s at most, and at once when an app starts or stops resting but not for an ordinary pause', () => {
+    const t = setup({ mode: 'plain', rich: false });
+    const heads = () => t.lines.filter((line) => line.includes('progress')).map((line) => /\d+\/\d+/.exec(line)?.[0]);
+    t.renderer.update(event('telegram', 40, 40));
+    t.advance(3 * SECOND);
+    t.renderer.update(event('telegram', 40, 30, { until: t.now() + MINUTE, kind: 'pacing' }));
+    t.renderer.update(event('telegram', 40, 29));
+    expect(heads()).toEqual(['0/40']);
+    t.renderer.update(event('telegram', 40, 28, { until: t.now() + HOUR, kind: 'cooldown' }));
+    t.renderer.update(event('telegram', 40, 27));
+    expect(heads()).toEqual(['0/40', '12/40', '13/40']);
+    t.renderer.update(event('telegram', 40, 26));
+    t.advance(10 * SECOND);
+    t.renderer.update(event('telegram', 40, 25));
+    t.renderer.update(event('telegram', 40, 0));
+    expect(heads()).toEqual(['0/40', '12/40', '13/40', '15/40', '40/40']);
+    t.renderer.finish();
+    expect(heads()).toHaveLength(5);
+  });
+
+  it('`lines` leaves out the time and ends a complete run with the bare totals', () => {
+    const t = setup({ mode: 'lines', rich: true });
+    t.renderer.update(event('telegram', 100, 100));
+    t.renderer.update(event('whatsapp', 100, 100));
+    t.renderer.update(event('whatsapp', 100, 0));
+    t.renderer.update(event('telegram', 100, 0));
+    const totals = t.lines.filter((line) => line.startsWith('progress '));
+    expect(totals).toEqual(['progress 0% 0/100 | running for 0 s', 'progress 100% 200/200 | telegram 100/100, whatsapp 100/100']);
+    for (const line of t.lines) expect(line).not.toMatch(/[\u001b\r\n]/);
+    t.renderer.finish();
+  });
+
+  it('finish() writes the last state of a run that stops early, and nothing when nothing was reported', () => {
+    const early = setup({ mode: 'lines', rich: false });
     early.renderer.update(event('zalo', 10, 10));
-    early.advance(1000);
+    early.advance(SECOND);
     early.renderer.update(event('zalo', 10, 8));
     early.renderer.finish();
-    expect(early.lines.at(-1)).toMatch(/progress 20% 2\/10$/);
+    expect(early.lines.filter((line) => line.startsWith('progress ')).at(-1)).toBe('progress 20% 2/10 | running for 1 s');
 
     const silent = setup({ mode: 'plain', rich: false });
     silent.renderer.finish();
@@ -404,78 +501,7 @@ describe('ProgressRenderer as timestamped plain lines', () => {
   });
 
   it('wrapLog is the log itself: nothing is added or reordered', () => {
-    const t = setup({ mode: 'plain', rich: false });
     const log = (message: string): void => void message;
-    expect(t.renderer.wrapLog(log)).toBe(log);
-  });
-});
-
-describe('ProgressRenderer as plain lines (not a terminal)', () => {
-  it('writes periodic plain lines and never an escape sequence or a carriage return', () => {
-    const t = setup({ mode: 'lines', rich: false });
-    t.renderer.update(event('telegram', 100, 100));
-    t.renderer.update(event('whatsapp', 100, 100));
-    // The first line is written at the first report (apps start in parallel, so the total grows as the others report in).
-    // The header and the state legend lead once, then the first report line.
-    expect(t.lines).toEqual([
-      'APP · ACCOUNT · STATE · DONE · RESULTS · LAST',
-      '* working  [ ] waiting  ~ cooldown  [x] disabled  [ok] done',
-      'progress 0% 0/100',
-    ]);
-    t.advance(3000);
-    t.renderer.update(event('telegram', 100, 70));
-    // Not enough time passed since the last line: nothing new.
-    expect(t.lines).toHaveLength(3);
-    t.advance(8000);
-    t.renderer.update(event('telegram', 100, 40));
-    expect(t.lines).toHaveLength(4);
-    expect(t.lines[3]).toMatch(/^progress 30% 60\/200 \| telegram 60\/100, whatsapp 0\/100 \| ETA \d+ s$/);
-    t.renderer.update(event('telegram', 100, 0));
-    t.renderer.update(event('whatsapp', 100, 0));
-    // Finishing always writes the last state once.
-    expect(t.lines.at(-1)).toBe('progress 100% 200/200 | telegram 100/100, whatsapp 100/100');
-    for (const line of t.lines) {
-      expect(line).not.toContain(ESC);
-      expect(line).not.toContain('\r');
-      expect(line).not.toContain('\n');
-    }
-    expect(t.writes).toEqual([]);
-    t.renderer.finish();
-  });
-
-  it('writes a closing line when the run stops early, and none when nothing was reported', () => {
-    const early = setup({ mode: 'lines', rich: false });
-    early.renderer.update(event('zalo', 10, 10));
-    early.advance(1000);
-    early.renderer.update(event('zalo', 10, 8));
-    early.renderer.finish();
-    expect(early.lines.at(-1)).toBe('progress 20% 2/10');
-
-    const silent = setup({ mode: 'lines', rich: false });
-    silent.renderer.finish();
-    expect(silent.lines).toEqual([]);
-  });
-
-  it('wrapLog is the log itself: nothing is added or reordered', () => {
-    const t = setup({ mode: 'lines', rich: false });
-    const log = (message: string): void => void message;
-    expect(t.renderer.wrapLog(log)).toBe(log);
-  });
-
-  it('reports a cooldown as plain text', () => {
-    const t = setup({ mode: 'lines', rich: false });
-    t.renderer.update(event('zalo', 10, 4, { until: t.now() + 60 * 60_000, kind: 'cooldown' }));
-    expect(t.lines[2]).toMatch(/^progress 60% 6\/10 \| resting until \d\d:\d\d$/);
-  });
-
-  it('keeps the header and legend uncoloured when stdout is a rich terminal', () => {
-    const t = setup({ mode: 'lines', rich: true });
-    t.renderer.update(event('zalo', 10, 4));
-    expect(t.lines[0]).toBe('APP · ACCOUNT · STATE · DONE · RESULTS · LAST');
-    expect(t.lines[1]).toBe('● working  ○ waiting  ◷ cooldown  ✖ disabled  ✔ done');
-    expect(t.lines[2]).toBe('progress 60% 6/10');
-    for (const line of t.lines) {
-      expect(line).not.toContain(ESC);
-    }
+    for (const mode of ['plain', 'lines'] as const) expect(setup({ mode, rich: false }).renderer.wrapLog(log)).toBe(log);
   });
 });

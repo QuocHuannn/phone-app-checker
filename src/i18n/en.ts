@@ -40,7 +40,7 @@ export const en = {
   commandError: ({ error }: { error: string }) => `Error: ${error}`,
   commandFailed: ({ code }: { code: number }) => `The command did not succeed (code ${code}). You are still in the menu.`,
   configUnreadable: ({ reason }: { reason: string }) => `Cannot read the configuration: ${reason}`,
-  configFixHint: ({ file }: { file: string }) => `Open ${file} to fix it, then run phone-app-checker doctor to check the details.`,
+  configFixHint: ({ file }: { file: string }) => `Open ${file} and correct it, then try again.`,
 
   // 1 - check a CSV.
   checkNoAccounts: 'No account is logged in yet, so nothing can be checked.',
@@ -94,7 +94,6 @@ export const en = {
   telegramApiHashLooksLikeId: 'That looks like the api_id (the short number). The api_hash is the long 32-character code shown below it.',
   telegramApiHashLength: ({ count }: { count: number }) =>
     `The api_hash you typed has ${count} characters; it needs exactly 32 (0-9 and a-f). Copy it again, with nothing before or after it.`,
-  telegramCredentialsSaved: 'Your api_id and api_hash are saved. You will not be asked for them again.',
   telegramSaveFailed: ({ reason }: { reason: string }) => `Could not save the api_id / api_hash: ${reason}`,
   telegramLinked: ({ who }: { who: string }) => `Telegram account linked: ${who}.`,
 
@@ -209,12 +208,13 @@ export const en = {
   matrixErrLimited: ({ reason }: { reason: string }) => `The Matrix identity server is limiting lookups on this account for now (${reason}).`,
   spinConnecting: 'Connecting to Telegram...',
   spinWaitingScan: 'Waiting for you to scan the code...',
+  spinWaitingLeave: 'Waiting for you to scan the code (Esc or b: stop and go back)',
 
   // Rich terminal screens: hints, empty states, final box.
   keyHintNavigate: '↑↓ move',
   keyHintSelect: 'Enter select',
   keyHintBack: 'Esc or b back',
-  keyHintQuit: 'q quit',
+  keyHintQuit: 'Esc or q quit',
   keyHintRowKey: 'or press the key in front of a row',
   keyHintTick: 'Space ticks',
   keyHintDone: 'Enter done',
@@ -357,6 +357,7 @@ export const en = {
   dashHintStop: 'Ctrl+C stops and saves the result (run again to continue)',
   dashHintPower: 'keep the computer on and plugged in',
   dashStopping: 'Stopping: waiting for the current batch to finish',
+  dashStoppingAgain: 'Ctrl+C again ends the program at once, without a result file. The answers so far are saved, and the check can go on later.',
   dashDetailsFile: ({ path }: { path: string }) => `Log: ${path}`,
   notifyAccountDisabled: ({ app }: { app: string }) => `An account of ${app} can no longer be used. The other accounts and apps go on; see the Accounts screen.`,
   notifyComplete: ({ done, total }: { done: number; total: number }) => `Check finished: ${done} of ${total} checks done.`,
@@ -505,10 +506,9 @@ export const en = {
   homeAttention: ({ count }: { count: number }) => `${count} ${count === 1 ? 'needs' : 'need'} attention`,
   homeLeftToday: ({ left, cap }: { left: number; cap: number }) => `${left} of ${cap} numbers left today`,
   homeUsedUp: ({ time }: { time: string }) => `today's limit is used up, goes on from ${time}`,
-  homeLimited: ({ time }: { time: string }) => `limited until ${time}`,
   homeBlocked: 'blocked or logged out, press 3 to fix it',
   homeLoggedOut: 'login is gone, press 3 to log in again',
-  homeSomeLimited: ({ count }: { count: number }) => `${count} limited`,
+  homeSomeLimited: ({ count }: { count: number }) => `${count} resting`,
   homeNotSetUp: ({ apps }: { apps: string }) => `no account yet: ${apps}`,
   homeNoAccount: 'No account is logged in yet, so no number can be checked.',
   homeNoAccountNext: 'Press 3 to log in an account, or H to read the guide first.',
@@ -516,10 +516,10 @@ export const en = {
   homeJobLeft: ({ count }: { count: number }) => `${count} ${count === 1 ? 'check' : 'checks'} left`,
   homeJobWrite: 'only the result file is missing',
   homeJobChanged: 'file changed',
+  homeJobGone: 'file not found',
   homeJobChangedMore: 'The file was changed after the last run. You see the plan again before anything is checked.',
   homeJobReading: 'Continue the unfinished check (reading its list...)',
-  homeJobMissing: ({ file, folder, left }: { file: string; folder: string; left: string }) =>
-    `The unfinished check of ${file} (${left}) cannot go on: the file is no longer in ${folder}. Put it back there to continue.`,
+  homeJobMissing: ({ folder }: { folder: string }) => `The file is no longer in ${folder}. Press C to say where it is now, or to skip this check.`,
   homeConfigProblem: 'The settings file cannot be read, so nothing can be checked for now.',
   homeConfigFix: ({ file }: { file: string }) => `To fix it: open ${file}, correct what is named above and save the file.`,
   homeConfigReset: ({ retry }: { retry: string }) =>
@@ -597,6 +597,7 @@ export const en = {
   // Choosing the list, its sheet and its columns.
   listTitle: 'Choose your phone list',
   listDrop: 'Drop an Excel (.xlsx) or CSV file on this window, or pick one you used before.',
+  listDropOnly: 'Drag the Excel file (.xlsx) or CSV onto this window.',
   listIntro: 'Drop an Excel (.xlsx) or CSV file on this window, or type where it is. Then press Enter.',
   listAsk: 'Phone list',
   listType: 'Type or paste where the file is',
@@ -618,6 +619,7 @@ export const en = {
   columnNotFound: 'No column looks like phone numbers. Choose the right one, or go back and take another file.',
   columnEmpty: ({ name }: { name: string }) => `${name} has no valid phone number. Choose another column, or go back and take another file.`,
   columnMoved: ({ title }: { title: string }) => `The column "${title}" is not where it was last time. Choose it again.`,
+  partUnsure: 'The list has changed since then, so please choose again to be sure.',
   columnConfirm: 'More than one column may hold phone numbers. Check that this is the right one.',
   columnOther: 'This looks like the number of somebody else (family, staff, a referrer), not of the customer.',
   columnIsConsent: 'Now used as the consent column.',
@@ -632,7 +634,7 @@ export const en = {
   agreeNone: 'No column',
   agreeNoneMeans: 'everybody in the list is looked up',
   unclearTitle: 'Which of these answers mean yes?',
-  unclearHow: 'Tick what means yes. Whatever you do not tick is not looked up. This is for this check only.',
+  unclearHow: 'Tick what means yes. People whose answer you do not tick are not looked up, and their answers are not shown.',
   unclearColAnswer: 'written in the file',
   unclearColRows: 'rows',
   unclearMore: ({ count }: { count: number }) => `${count} other answers do not fit here. Maybe this column is not about consent.`,
@@ -681,6 +683,12 @@ export const en = {
   planJobSince: ({ time }: { time: string }) => `Started ${time}. Finished numbers are not asked again.`,
   planJobCut: ({ time }: { time: string }) => `Started ${time}, then cut off. The answers so far are kept.`,
   planJobChanged: ({ before, rows }: { before: number; rows: number }) => `The list has changed: ${before} rows then, ${rows} now.`,
+  planListChanged: 'The list was saved again in the meantime. Please look at the plan once more.',
+  jobGiveUp: 'Skip this check, do not offer it again (answers so far are kept)',
+  remakeTitle: 'Make the result file again',
+  remakeAsksNobody: 'Only the saved answers are used. No app is asked.',
+  remakeAgreeNone: 'not used, the result shows the answers of everybody in the list',
+  remakeLeftOut: ({ title, count }: { title: string; count: number }) => `${title}, answers of ${count} ${count === 1 ? 'row' : 'rows'} left out`,
   planJobGone: ({ name }: { name: string }) => `${name} is not where it was. Choose the file again; answers you already have are used again.`,
   planStart: 'Start',
   planStartToday: 'Start, and stop at today\'s limit',
@@ -746,8 +754,8 @@ export const en = {
     `The extra CSV file ${path} could not be written (${reason}). The Excel result is complete.`,
   jobGone: 'This check is no longer in the history, so it cannot be continued. Start a new check with the same file: saved answers are used again.',
   jobContinued: ({ time }: { time: string }) => `Continuing the check that started at ${time}: its answers are kept until the whole list is done.`,
-  jobColumnMoved: ({ title }: { title: string }) =>
-    `The column "${title}" is no longer where it was when this check started. Start a new check and choose the column again; saved answers are used again.`,
+  jobListChanged: ({ option }: { option: string }) =>
+    `The list was changed since this check started, so it is not certain any more what ${option} was. Run the same command again with ${option} and the right name; saved answers are used again.`,
 
   /** End of the name of a result file: `customers-result.xlsx`. Letters, digits and hyphens only. */
   resultSuffix: 'result',
@@ -780,6 +788,10 @@ export const en = {
   xlsxNoteUnknown: '"Unclear" means that there is no answer yet: check the same list again to ask for it.',
   xlsxNoteOld: 'Old answers are from an earlier check and may have changed since.',
 
+  reportKept: ({ path, moved }: { path: string; moved: string }) =>
+    `${path} is the result of another list or column, or somebody changed it, so it was left alone. The result is in ${moved}`,
+  listEncoding:
+    'The letters in this file are stored in an old way, and names would come out wrong. Open it in Excel, save it as "Excel Workbook (.xlsx)" or "CSV UTF-8", and use that file.',
   // #endregion excel
 
   // #region consent
@@ -976,6 +988,18 @@ export const en = {
   acctDoneThen: 'Now back to what you were doing.',
   acctFailTitle: ({ app, account }: { app: string; account: string }) => `The ${app} account "${account}" is not logged in`,
   acctFailNothing: 'Nothing new was saved.',
+  acctLeaveHint: 'To stop this login and go back, press Esc or b.',
+  acctLeaveHintPlain: 'To stop this login and go back, press Ctrl+C.',
+  tgCodesTaken: 'Got both codes. They are saved as soon as Telegram accepts them.',
+  tgChangeCodes: 'Change the two Telegram codes (api_id and api_hash)',
+  tgChangeCodesWhy: 'For when the saved codes were typed wrong or no longer work. All your Telegram accounts share them. The old codes stay until Telegram accepts the new ones.',
+  tgCodesRefusedTitle: 'Telegram does not accept this api_id and api_hash',
+  tgCodesRefusedWhy: 'Most often one of them was mistyped or not copied whole. Open https://my.telegram.org/apps again and copy both codes once more.',
+  tgCodesNotKept: 'The codes you typed were not saved.',
+  tgCodesOldKept: 'The codes you typed were not saved. The ones saved before are unchanged.',
+  tgCodesOldRefused: 'These are the saved codes. They stay until Telegram accepts new ones.',
+  tgCodesPending: 'The two Telegram codes you typed are not saved yet. They are only remembered until you quit the program.',
+  tgCodesRetype: 'Type the two codes again',
   acctFailRetry: 'Try again',
   // #endregion accounts
 

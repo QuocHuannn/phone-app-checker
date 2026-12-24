@@ -27,7 +27,7 @@ export const ko = {
   commandError: ({ error }) => `오류: ${error}`,
   commandFailed: ({ code }) => `명령이 실패했습니다 (코드 ${code}). 메뉴에 그대로 있습니다.`,
   configUnreadable: ({ reason }) => `설정을 읽을 수 없습니다: ${reason}`,
-  configFixHint: ({ file }) => `${file} 파일을 열어 수정한 다음 phone-app-checker doctor를 실행해 자세한 내용을 확인하세요.`,
+  configFixHint: ({ file }) => `${file} 파일을 열어 수정한 다음 다시 시도하세요.`,
 
   checkNoAccounts: '로그인된 계정이 아직 없어서 확인할 수 없습니다.',
   checkStarting: ({ apps }) => `다음 앱으로 확인을 시작합니다: ${apps}. 오래 걸릴 수 있습니다. Ctrl+C를 한 번 누르면 중단하고 결과를 저장합니다.`,
@@ -73,7 +73,6 @@ export const ko = {
   telegramApiIdLooksLikeHash: 'api_hash(긴 코드)처럼 보입니다. api_id는 그 위에 표시된 짧은 숫자입니다.',
   telegramApiHashLooksLikeId: 'api_id(짧은 숫자)처럼 보입니다. api_hash는 그 아래에 표시된 긴 32자 코드입니다.',
   telegramApiHashLength: ({ count }) => `입력한 api_hash는 ${count}자입니다. 정확히 32자(0-9, a-f)여야 합니다. 앞뒤에 아무것도 없이 다시 복사하세요.`,
-  telegramCredentialsSaved: 'api_id와 api_hash를 저장했습니다. 다시 묻지 않습니다.',
   telegramSaveFailed: ({ reason }) => `api_id / api_hash를 저장하지 못했습니다: ${reason}`,
   telegramLinked: ({ who }) => `Telegram 계정 연결됨: ${who}.`,
 
@@ -164,10 +163,11 @@ export const ko = {
   matrixErrLimited: ({ reason }) => `Matrix ID 서버가 현재 이 계정의 조회를 제한하고 있습니다 (${reason}).`,
   spinConnecting: 'Telegram에 연결하는 중...',
   spinWaitingScan: '코드를 스캔할 때까지 기다리는 중...',
+  spinWaitingLeave: '코드를 스캔할 때까지 기다리는 중 (Esc 또는 b: 중지하고 돌아가기)',
   keyHintNavigate: '↑↓ 이동',
   keyHintSelect: 'Enter 선택',
   keyHintBack: 'Esc 또는 b 뒤로',
-  keyHintQuit: 'q 종료',
+  keyHintQuit: 'Esc 또는 q 종료',
   keyHintRowKey: '또는 줄 앞의 키 누르기',
   keyHintTick: '스페이스 체크',
   keyHintDone: 'Enter 완료',
@@ -299,6 +299,7 @@ export const ko = {
   dashHintStop: 'Ctrl+C: 중지하고 결과 저장 (다시 실행하면 이어서 진행)',
   dashHintPower: '컴퓨터를 켜 두고 전원을 연결하세요',
   dashStopping: '중지하는 중: 현재 배치가 끝나기를 기다립니다',
+  dashStoppingAgain: 'Ctrl+C를 한 번 더 누르면 결과 파일 없이 바로 종료됩니다. 받은 답변은 저장되어 있고 나중에 이어서 할 수 있습니다.',
   dashDetailsFile: ({ path }) => `로그: ${path}`,
   notifyAccountDisabled: ({ app }) => `${app} 계정 하나를 더 이상 사용할 수 없습니다. 다른 계정과 앱은 계속됩니다. 계정 화면을 확인하세요.`,
   notifyComplete: ({ done, total }) => `확인 완료: ${total}건 중 ${done}건.`,
@@ -444,10 +445,9 @@ export const ko = {
   homeAttention: ({ count }) => `조치 필요 ${count}개`,
   homeLeftToday: ({ left, cap }) => `오늘 ${cap}개 중 ${left}개 남음`,
   homeUsedUp: ({ time }) => `오늘 한도를 다 씀, ${time}부터 다시 가능`,
-  homeLimited: ({ time }) => `${time}까지 제한됨`,
   homeBlocked: '차단되었거나 로그아웃됨, 3을 눌러 해결',
   homeLoggedOut: '로그인이 사라짐, 3을 눌러 다시 로그인',
-  homeSomeLimited: ({ count }) => `제한 ${count}개`,
+  homeSomeLimited: ({ count }) => `${count}개 휴식 중`,
   homeNotSetUp: ({ apps }) => `계정 없음: ${apps}`,
   homeNoAccount: '아직 로그인된 계정이 없어 번호를 확인할 수 없습니다.',
   homeNoAccountNext: '3을 눌러 계정에 로그인하거나, H를 눌러 사용 안내를 먼저 읽으세요.',
@@ -455,10 +455,10 @@ export const ko = {
   homeJobLeft: ({ count }) => `${count}건 남음`,
   homeJobWrite: '결과 파일 쓰기만 남음',
   homeJobChanged: '파일이 변경됨',
+  homeJobGone: '파일 없음',
   homeJobChangedMore: '마지막 실행 후 파일이 변경되었습니다. 번호를 확인하기 전에 계획을 다시 보여 드립니다.',
   homeJobReading: '끝나지 않은 확인 이어서 하기 (목록 읽는 중...)',
-  homeJobMissing: ({ file, folder, left }) =>
-    `${file} 확인(${left})을 이어서 할 수 없습니다. 파일이 ${folder}에 없습니다. 이어서 하려면 파일을 원래 위치로 옮기세요.`,
+  homeJobMissing: ({ folder }) => `파일이 더 이상 ${folder}에 없습니다. C를 눌러 새 위치를 알려 주거나 이 확인을 건너뛰세요.`,
   homeConfigProblem: '설정 파일을 읽을 수 없어 지금은 아무것도 확인할 수 없습니다.',
   homeConfigFix: ({ file }) => `해결 방법: ${file} 파일을 열어 위에 표시된 부분을 고친 다음 저장하세요.`,
   homeConfigReset: ({ retry }) =>
@@ -535,6 +535,7 @@ export const ko = {
   // Choosing the list, its sheet and its columns.
   listTitle: '전화번호 목록 선택',
   listDrop: 'Excel(.xlsx) 또는 CSV 파일을 이 창에 끌어다 놓거나, 전에 쓴 파일을 고르세요.',
+  listDropOnly: 'Excel 파일(.xlsx)이나 CSV를 이 창으로 끌어다 놓으세요.',
   listIntro: 'Excel(.xlsx) 또는 CSV 파일을 이 창에 끌어다 놓거나 파일 위치를 입력한 뒤 Enter를 누르세요.',
   listAsk: '목록 파일',
   listType: '파일 위치 입력 또는 붙여넣기',
@@ -556,6 +557,7 @@ export const ko = {
   columnNotFound: '전화번호로 보이는 열이 없습니다. 맞는 열을 고르거나, 돌아가서 다른 파일을 고르세요.',
   columnEmpty: ({ name }) => `${name}에 유효한 전화번호가 없습니다. 다른 열을 고르거나, 돌아가서 다른 파일을 고르세요.`,
   columnMoved: ({ title }) => `"${title}" 열이 지난번 자리에 없습니다. 다시 고르세요.`,
+  partUnsure: '그 뒤로 목록이 바뀌었으니 확실히 하기 위해 다시 선택하세요.',
   columnConfirm: '전화번호 열이 여러 개일 수 있습니다. 이 열이 맞는지 확인하세요.',
   columnOther: '고객이 아니라 다른 사람(가족, 직원, 추천인)의 번호로 보입니다.',
   columnIsConsent: '지금 동의 열로 사용 중입니다.',
@@ -570,7 +572,7 @@ export const ko = {
   agreeNone: '열 사용 안 함',
   agreeNoneMeans: '목록의 모든 사람을 조회',
   unclearTitle: '어떤 답이 동의를 뜻하나요?',
-  unclearHow: '동의를 뜻하는 답에 표시하세요. 표시하지 않은 답은 조회하지 않습니다. 이번 확인에만 적용됩니다.',
+  unclearHow: '동의를 뜻하는 답에 체크하세요. 체크하지 않은 답을 쓴 사람은 확인하지 않고 결과에도 표시하지 않습니다.',
   unclearColAnswer: '파일에 적힌 답',
   unclearColRows: '행 수',
   unclearMore: ({ count }) => `다른 답 ${count}개는 여기에 표시되지 않습니다. 동의에 관한 열이 아닐 수도 있습니다.`,
@@ -617,6 +619,12 @@ export const ko = {
   planJobSince: ({ time }) => `${time}에 시작함. 끝난 번호는 다시 조회하지 않습니다.`,
   planJobCut: ({ time }) => `${time}에 시작한 뒤 중간에 끊김. 지금까지의 결과는 남아 있습니다.`,
   planJobChanged: ({ before, rows }) => `목록이 바뀌었습니다: 전에는 ${before}행, 지금은 ${rows}행.`,
+  planListChanged: '그사이 목록이 다시 저장되었습니다. 계획을 한 번 더 확인하세요.',
+  jobGiveUp: '이번 확인은 건너뛰고 다시 알리지 않기 (받은 답변은 그대로 보관)',
+  remakeTitle: '결과 파일 다시 만들기',
+  remakeAsksNobody: '저장된 답변만 사용하며 어떤 앱에도 묻지 않습니다.',
+  remakeAgreeNone: '사용 안 함, 결과에 목록의 모든 사람의 답변이 나옵니다',
+  remakeLeftOut: ({ title, count }) => `${title}, ${count}행의 답변 제외`,
   planJobGone: ({ name }) => `${name} 파일이 있던 자리에 없습니다. 파일을 다시 고르세요. 이미 있는 결과는 다시 사용합니다.`,
   planStart: '시작',
   planStartToday: '시작하고 오늘 한도에서 멈추기',
@@ -675,7 +683,8 @@ export const ko = {
   excelCompanionFailed: ({ path, reason }) => `추가 CSV 파일 ${path}을(를) 쓸 수 없습니다(${reason}). Excel 결과는 완전합니다.`,
   jobGone: '이 확인 작업은 기록에 더 이상 없어 이어서 할 수 없습니다. 같은 파일로 새로 시작하세요. 저장된 답변은 다시 사용됩니다.',
   jobContinued: ({ time }) => `${time}에 시작한 확인을 이어서 합니다. 목록 전체가 끝날 때까지 답변을 유지합니다.`,
-  jobColumnMoved: ({ title }) => `"${title}" 열이 이 확인을 시작했을 때의 위치에 없습니다. 새로 시작해 열을 다시 선택하세요. 저장된 답변은 다시 사용됩니다.`,
+  jobListChanged: ({ option }) =>
+    `이 확인을 시작한 뒤 목록이 바뀌어 이전의 ${option} 값을 확신할 수 없습니다. ${option}에 올바른 이름을 넣어 같은 명령을 다시 실행하세요. 저장된 답변은 다시 사용됩니다.`,
 
   xlsxNumber: '표준 번호',
   xlsxConsent: '동의',
@@ -705,6 +714,8 @@ export const ko = {
   xlsxNoteOld: '오래된 답변은 이전 확인에서 나온 것이며 그 뒤 바뀌었을 수 있습니다.',
 
   resultSuffix: '결과',
+  reportKept: ({ path, moved }) => `${path} 파일은 다른 목록이나 열의 결과이거나 누군가 수정한 것이어서 그대로 두었습니다. 결과 위치: ${moved}`,
+  listEncoding: '이 파일은 글자가 옛 방식으로 저장되어 있어 이름이 깨집니다. Excel에서 열어 "Excel 통합 문서(.xlsx)" 또는 "CSV UTF-8"로 저장한 뒤 그 파일을 사용하세요.',
   // #endregion excel
 
   // #region consent
@@ -891,6 +902,18 @@ export const ko = {
   acctFailTitle: ({ app, account }) => `${app} 계정 "${account}"에 로그인하지 못했습니다`,
   acctFailNothing: '새로 저장된 것은 없습니다.',
   acctFailRetry: '다시 시도',
+  acctLeaveHint: '로그인을 중지하고 돌아가려면 Esc 또는 b를 누르세요.',
+  acctLeaveHintPlain: '로그인을 중지하고 돌아가려면 Ctrl+C를 누르세요.',
+  tgCodesTaken: '두 코드를 받았습니다. Telegram이 받아들이면 저장됩니다.',
+  tgChangeCodes: 'Telegram 코드 두 개 바꾸기 (api_id와 api_hash)',
+  tgChangeCodesWhy: '저장된 코드를 잘못 입력했거나 더 이상 쓸 수 없을 때 사용하세요. 모든 Telegram 계정이 이 코드를 함께 씁니다. Telegram이 새 코드를 받아들일 때까지 이전 코드는 그대로 있습니다.',
+  tgCodesRefusedTitle: 'Telegram이 이 api_id와 api_hash를 받아들이지 않습니다',
+  tgCodesRefusedWhy: '대개 잘못 입력했거나 일부만 복사한 경우입니다. https://my.telegram.org/apps 를 다시 열어 두 코드를 다시 복사하세요.',
+  tgCodesNotKept: '입력한 코드는 저장되지 않았습니다.',
+  tgCodesOldKept: '입력한 코드는 저장되지 않았습니다. 전에 저장한 코드는 그대로입니다.',
+  tgCodesOldRefused: '이 코드는 저장되어 있던 것입니다. Telegram이 새 코드를 받아들일 때까지 그대로 있습니다.',
+  tgCodesPending: '입력한 Telegram 코드 두 개는 아직 저장되지 않았습니다. 프로그램을 끝낼 때까지만 기억합니다.',
+  tgCodesRetype: '두 코드 다시 입력',
   // #endregion accounts
 
   // #region settings

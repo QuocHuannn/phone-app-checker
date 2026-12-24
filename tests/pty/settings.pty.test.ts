@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { translator } from '../../src/i18n/index.ts';
 import { displayWidth } from '../../src/ui.ts';
 import { homeEnv } from '../helpers/home-env.ts';
-import { offlineProgram, openTerminal, systemPty, type Terminal } from '../helpers/pty.ts';
+import { HOME, offlineProgram, openTerminal, systemPty, type Terminal } from '../helpers/pty.ts';
 
 const vi = translator('vi');
 let dir: string;
@@ -38,7 +38,7 @@ describe.skipIf(!systemPty.available())('settings in a real terminal, Vietnamese
   it('80x24: turns an app off with Space and raises a limit after a yes', async () => {
     const { play, screen } = start(80, 24);
     await play([
-      { see: vi('menuSettings'), type: '7' },
+      { see: HOME, type: '7' },
       { see: vi('settingsAppsChoose'), press: 'enter' },
       { see: vi('settingsLimitRisk'), press: 'space' },
       { see: vi('settingsNowOff', { app: 'telegram' }), press: 'down' },
@@ -56,7 +56,7 @@ describe.skipIf(!systemPty.available())('settings in a real terminal, Vietnamese
     const before = readFileSync(file, 'utf8');
     const { play } = start(60, 18);
     await play([
-      { see: vi('menuSettings'), type: '7' },
+      { see: HOME, type: '7' },
       { see: vi('settingsAppsChoose'), press: 'enter' },
       { see: '❯ telegram', type: 'e' },
       { see: vi('settingsLimitField', { app: 'telegram', standard: 200 }), type: '900', press: 'enter' },

@@ -58,6 +58,11 @@ export class ZipReader {
     return this.entries.get(entryKey(name));
   }
 
+  /** Every file in the archive. */
+  all(): ZipEntry[] {
+    return [...this.entries.values()];
+  }
+
   /** The unpacked content, checked against the size and checksum in the directory. The caller has judged `entry.size` first. */
   read(entry: ZipEntry): Buffer {
     if ((entry.flags & FLAG_ENCRYPTED) !== 0) throw new ZipError(`${entry.name} is encrypted`);

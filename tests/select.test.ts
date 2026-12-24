@@ -182,15 +182,15 @@ describe('selectMenu: arrow keys, number keys, q / Esc', () => {
     await expect(pending).resolves.toMatchObject({ value: 'lang' });
   });
 
-  it('Esc read together with the key that closed the screen goes back in the next one; other keys are not for a screen nobody has seen', async () => {
+  it('Ctrl+C read together with the key that closed the screen still stops; other keys are not for a screen nobody has seen', async () => {
     const { tty, start } = open();
     const first = start();
-    await tty.send(`\r${ESC}`);
+    await tty.send('\r\u0003');
     await expect(first).resolves.toMatchObject({ value: 'check' });
-    await expect(start()).resolves.toEqual({ picked: false });
+    await expect(start()).rejects.toBeInstanceOf(PromptCancelled);
 
     const third = start();
-    await tty.send(`\r${ESC}[B0\r`);
+    await tty.send(`\r${ESC}${ESC}[B0\r`);
     await expect(third).resolves.toMatchObject({ value: 'check' });
     const last = start();
     await tty.send('2');

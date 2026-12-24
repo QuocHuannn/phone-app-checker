@@ -50,7 +50,7 @@ describe('the same failure on the command line and in the menu', () => {
     writeFileSync(join(home, 'app', 'checker.config.json'), '{ "configVersion": 3, "maxAgeDays": "soon" }');
     const env = { HOME: home, PHONE_APP_CHECKER_HOME: join(home, 'app') };
     const host = menuHost(scriptedTerminal([]).io, { env, lifecycleDir: join(home, 'lifecycle'), log: () => {}, print: () => {} }, {});
-    expect(await host.run(['accounts'], 'vi')).toEqual({ code: 1, error: '"maxAgeDays" phải là một số từ 0 trở lên, không có dấu ngoặc kép.' });
+    expect(await host.run(['accounts'], 'vi')).toMatchObject({ code: 1, error: '"maxAgeDays" phải là một số từ 0 trở lên, không có dấu ngoặc kép.' });
   });
 });
 

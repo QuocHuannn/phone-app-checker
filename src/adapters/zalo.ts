@@ -9,6 +9,7 @@ import { writePrivateFileAtomic } from '../private-file.ts';
 import { qrMatrixFromPng } from '../qr-png.ts';
 import { QrScreen } from '../qr.ts';
 import { UserError } from '../user-error.ts';
+import { assertNotStopped, untilStopped } from './login-stop.ts';
 import {
   AccountBanned,
   RateLimited,
@@ -72,15 +73,16 @@ type StoredCredentials = Pick<Credentials, 'imei' | 'userAgent'> & {
   language?: string;
 };
 
-/** `fetch` with a time limit that also covers reading the answer. */
-const limitedFetch: typeof fetch = (input, init) => {
+/** `fetch` with a time limit that also covers reading the answer; `stop` ends it as well. */
+const limitedFetch = (stop?: AbortSignal): typeof fetch => (input, init) => {
   const limit = AbortSignal.timeout(String(input).includes('/authen/qr/waiting-') ? LOGIN_WAIT_TIMEOUT_MS : REQUEST_TIMEOUT_MS);
-  return fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, limit]) : limit });
+  const others = [init?.signal, stop].filter((signal) => signal instanceof AbortSignal);
+  return fetch(input, { ...init, signal: others.length > 0 ? AbortSignal.any([...others, limit]) : limit });
 };
 
-function createClient(): Zalo {
+function createClient(stop?: AbortSignal): Zalo {
   // checkUpdate would call the npm registry on every login; logging would print ids/cookies.
-  return new Zalo({ checkUpdate: false, logging: false, polyfill: limitedFetch });
+  return new Zalo({ checkUpdate: false, logging: false, polyfill: limitedFetch(stop) });
 }
 
 function isStoredCredentials(value: unknown): value is StoredCredentials {
@@ -234,7 +236,7 @@ export const zaloAdapter: Adapter = {
     await mkdir(ctx.accountDir, { recursive: true, mode: 0o700 });
     const qrPath = join(ctx.accountDir, QR_FILE);
     const say = translator(ctx.lang);
-    const screen = new QrScreen({ lang: ctx.lang, write: ctx.log });
+    const screen = new QrScreen({ lang: ctx.lang, write: ctx.log, ...(ctx.signal === undefined ? {} : { waiting: say('spinWaitingLeave') }) });
     let shown = 0;
     const state: { captured?: StoredCredentials; declined: boolean; gaveUp: boolean; retries: number } = {
       declined: false,
@@ -259,6 +261,10 @@ export const zaloAdapter: Adapter = {
       }
       void event.actions
         .saveToFile(qrPath)
+        .then(async () => {
+          if (ctx.signal?.aborted === true) await rm(qrPath, { force: true });
+          assertNotStopped(ctx.signal);
+        })
         .then(() => chmod(qrPath, 0o600))
         .then(async () => {
           ctx.log(`${say('zaloQrTitle')}\n  ${say('zaloQrSteps')}\n  ${say('zaloQrFile', { path: qrPath })}`);
@@ -270,8 +276,13 @@ export const zaloAdapter: Adapter = {
         });
     };
 
+    /** Ends the login inside the library, which has a timer of its own for the code. */
+    let abortLibrary: (() => void) | undefined;
+    ctx.signal?.addEventListener('abort', () => abortLibrary?.(), { once: true });
     try {
-      await createClient().loginQR({ qrPath }, (event) => {
+      await untilStopped(ctx.signal, createClient(ctx.signal).loginQR({ qrPath }, (event) => {
+        if (ctx.signal?.aborted === true) return;
+        if ('actions' in event && event.actions !== null) abortLibrary = () => event.actions?.abort();
         switch (event.type) {
           case LoginQRCallbackEventType.QRCodeGenerated:
             // The QR is a short-lived login token: only ever shown to this terminal or written under accountDir.
@@ -305,8 +316,9 @@ export const zaloAdapter: Adapter = {
             };
             break;
         }
-      });
+      }));
     } catch (err) {
+      assertNotStopped(ctx.signal);
       if (state.declined) throw new Error(say('zaloQrDeclined'));
       if (state.gaveUp) throw new Error(say('zaloQrGaveUp'));
       throw loginError(err, say);
@@ -316,6 +328,7 @@ export const zaloAdapter: Adapter = {
     }
 
     if (!state.captured) throw new UserError('errLoginUnfinished', [{ app: 'zalo' }], { message: 'Zalo login finished without returning credentials.' });
+    assertNotStopped(ctx.signal);
     await saveCredentials(ctx, state.captured);
   },
 

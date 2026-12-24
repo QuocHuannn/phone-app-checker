@@ -33,6 +33,8 @@ export interface PlanView {
   job?: Job | undefined;
   /** What the last answer led to. */
   notice?: string | undefined;
+  /** The result is only written again: nobody is looked up. */
+  isRebuild?: boolean;
 }
 
 const tickedApps = ({ plan, ticked }: Pick<PlanView, 'plan' | 'ticked'>): AppPlan[] => plan.apps.filter(({ app }) => ticked.includes(app));
@@ -152,7 +154,7 @@ const widthOf = (ui: Ui): number => (ui.rich ? Math.min(ui.columns - 1, 100) - 2
 
 /** The file, its columns, the numbers and the result, each value under the other. */
 function facts(view: PlanView, ui: Ui, tr: Translator): Text[] {
-  const { plan, listName, resultName, force } = view;
+  const { plan, listName, resultName, force, isRebuild = false } = view;
   const { input, counts, target } = plan;
   const { consent, sheet } = input;
   const name = isWorkbookPath(target.path) ? tr('planWithCsv', { name: resultName }) : resultName;
@@ -160,9 +162,9 @@ function facts(view: PlanView, ui: Ui, tr: Translator): Text[] {
   const offer = consent === undefined ? consentLookingColumn(input) : undefined;
   const agreed =
     consent !== undefined
-      ? tr('planAgreeLeftOut', { title: columnLabel(tr, consent.title, consent.column), count: counts.noConsent })
-      : offer === undefined
-        ? tr('planAgreeNone')
+      ? tr(isRebuild ? 'remakeLeftOut' : 'planAgreeLeftOut', { title: columnLabel(tr, consent.title, consent.column), count: counts.noConsent })
+      : offer === undefined || isRebuild
+        ? tr(isRebuild ? 'remakeAgreeNone' : 'planAgreeNone')
         : `${ui.icons.warn} ${tr('planAgreeOffer', { title: columnLabel(tr, input.titles[offer - 1] ?? '', offer) })}`;
   const lines: [label: string, value: string, paint: Paint][] = [
     [tr('planLabelList'), sheet === undefined ? listName : tr('excelFileSheet', { file: listName, sheet: safeLabel(sheet.name) }), String],
@@ -219,6 +221,23 @@ export function planPanel(view: PlanView, ui: Ui, tr: Translator): Panel<PlanAct
     rows: planRows(view, ui, tr),
     notes: isCut ? [...notes, ...about.filter((line) => !isWarning(line))] : notes,
     actions: [...starts, ...(isTight ? [{ value: 'more' as const, label: tr('planPickMore') }] : changes)],
+  };
+}
+
+/** The one screen before a result is written again: whose answers go into it, read from which columns, and where it goes. */
+export function rebuildPanel(plain: PlanView, ui: Ui, tr: Translator): Panel<PlanAction> {
+  const view: PlanView = { ...plain, isRebuild: true };
+  const { plan, notice, placeProblem } = view;
+  const warn = (text: string): Text => ({ text: `${ui.icons.warn} ${text}`, paint: ui.yellow });
+  const off = plan.counts.check === 0 ? tr('planOffNobody') : placeProblem === undefined ? undefined : tr('planOffPlace');
+  return {
+    title: tr('remakeTitle'),
+    body: [
+      ...facts(view, ui, tr),
+      ...[...(notice === undefined ? [] : [notice]), ...doubts(view, tr), ...(placeProblem === undefined ? [] : [placeProblem]), ...(plan.target.isOpen ? [tr('planResultOpen')] : [])].map(warn),
+    ],
+    notes: [tr('remakeAsksNobody')],
+    actions: [{ value: 'start', label: tr('planStartWrite'), ...(off === undefined ? {} : { off }) }, ...changeActions(view, tr)],
   };
 }
 

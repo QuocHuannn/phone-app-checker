@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addressHash, matrixAdapter, normalizeServerUrl } from '../src/adapters/matrix.ts';
 import type { Lang } from '../src/i18n/index.ts';
+import { PromptCancelled } from '../src/prompt.ts';
 import { AccountBanned, RateLimited, type AdapterContext, type PhoneNumber } from '../src/types.ts';
 import { expectMode } from './helpers/modes.ts';
 
@@ -14,7 +15,8 @@ const prompts = vi.hoisted(() => ({
   asked: [] as string[],
 }));
 
-vi.mock('../src/prompt.ts', () => ({
+vi.mock('../src/prompt.ts', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   askVisible: async (question: string) => {
     prompts.asked.push(question);
     return prompts.visible.shift() ?? '';
@@ -658,5 +660,48 @@ describe('matrix login()', () => {
       await expect(matrixAdapter.login(ctx())).rejects.toThrow(/did not take the terms agreement.*nothing was saved/);
       expect(existsSync(credentialsFile())).toBe(false);
     });
+  });
+});
+
+describe('leaving a matrix login', () => {
+  /** Every request is answered, except that `stopAt` stops the login first, and hangs when `hangs`. */
+  function server(stop: AbortController, stopAt: string, hangs: boolean): void {
+    const answers: Record<string, unknown> = {
+      [LOGIN]: { access_token: HOMESERVER_TOKEN, user_id: USER_ID },
+      [OPENID]: { access_token: OPENID_TOKEN },
+      [REGISTER]: { token: IDENTITY_TOKEN },
+      [HASH_DETAILS]: { algorithms: ['sha256'], lookup_pepper: PEPPER },
+      [LOGOUT]: {},
+    };
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      const key = `${init?.method ?? 'GET'} ${input}`;
+      calls.push({ key, headers: new Headers(init?.headers), body: undefined });
+      if (key === stopAt) {
+        stop.abort();
+        stop.abort();
+        if (hangs) return new Promise(() => {});
+      }
+      return json(200, answers[key]);
+    });
+    prompts.visible.push('', 'alice');
+    prompts.hidden.push(PASSWORD);
+  }
+
+  it.each([
+    ['while a server is asked', OPENID, true],
+    ['just as the last answer comes', HASH_DETAILS, false],
+  ])('%s saves nothing and sends nothing more, not even a logout', async (_name, stopAt, hangs) => {
+    const stop = new AbortController();
+    server(stop, stopAt, hangs);
+    await expect(matrixAdapter.login({ ...ctx(), signal: stop.signal })).rejects.toBeInstanceOf(PromptCancelled);
+    expect(keysCalled().at(-1)).toBe(stopAt);
+    expect(existsSync(join(dir, 'credentials.json'))).toBe(false);
+  });
+
+  it('once it is saved, the login is complete', async () => {
+    const stop = new AbortController();
+    server(stop, LOGOUT, false);
+    await matrixAdapter.login({ ...ctx(), signal: stop.signal });
+    expect(existsSync(join(dir, 'credentials.json'))).toBe(true);
   });
 });

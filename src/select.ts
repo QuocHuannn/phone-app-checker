@@ -1,3 +1,4 @@
+import { whileAsking } from './idle-keys.ts';
 import { KEY_SEQUENCES, PromptCancelled, putBack, type PromptIo } from './prompt.ts';
 import { CURSOR, displayWidth, truncate, wrap, type Ui } from './ui.ts';
 
@@ -139,7 +140,13 @@ const PASTE_WAIT_MS = 40;
  * with `PromptCancelled`), stream errors, thrown errors, SIGINT / SIGTERM / SIGHUP and process exit. Call only when
  * `canSelect` is true.
  */
-export function runKeys<R>({ input, output }: PromptIo, ui: Ui, screen: KeyScreen<R>, proc: GuardProcess = process): Promise<R> {
+export function runKeys<R>(io: PromptIo, ui: Ui, screen: KeyScreen<R>, proc: GuardProcess = process): Promise<R> {
+  return whileAsking(io.input, () => readKeyScreen(io, ui, screen, proc));
+}
+
+function readKeyScreen<R>({ input, output }: PromptIo, ui: Ui, screen: KeyScreen<R>, proc: GuardProcess): Promise<R> {
+  // Closed between two screens: the end it would wait for has already come.
+  if (input.readableEnded) return Promise.reject(new PromptCancelled());
   const { promise, resolve, reject } = Promise.withResolvers<R>();
   const setRawMode = (input.setRawMode as (mode: boolean) => unknown).bind(input);
   let drawn: string[] = [];

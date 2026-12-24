@@ -24,13 +24,15 @@ import { describePlan } from './commands/plan.ts';
 import { formatDoctor, runDoctor } from './doctor.ts';
 import { countsOf, openRunHistory, stampOf, type RunEntry } from './history.ts';
 import { bootstrapHome, ensureHomeDirectory, packageVersion } from './home.ts';
-import { LANG_ENV, resolveLang, translate, translator, type Lang, type Translator } from './i18n/index.ts';
+import { LANG_ENV, resolveLang, translate, translator, type Lang, type MessageKey, type Translator } from './i18n/index.ts';
 import { LANG_FILE, readLanguageFile, writeLanguageFile } from './i18n/store.ts';
 import { describeColumnNumbers, describeConsent, numbersToCheck, safeLabel, type ParsedInput } from './csv.ts';
 import { readPhoneFile } from './input.ts';
-import { describeInput, isFinished, jobMaxAge, jobProgress, jobToContinue, movedColumn } from './job.ts';
+import { describeInput, isFinished, jobMaxAge, jobProgress, jobToContinue, movedPart, type ListPart } from './job.ts';
 import { acquireLifecycleShared, acquireRunLock, lifecycleDir, type RunLock } from './lock.ts';
 import { isInteractive, runMenu, type CommandResult, type MenuHost } from './menu.ts';
+import type { LoginRun } from './menu/context.ts';
+import { withoutCommands } from './menu/wording.ts';
 import { reportBox } from './menu/closing.ts';
 import { keepAwake } from './keep-awake.ts';
 import { notifyCheckEnded, watchDisabledAccounts, type CheckOutcome } from './notify.ts';
@@ -42,6 +44,7 @@ import { ProgressRenderer, type ProgressEvent } from './progress.ts';
 import { PromptCancelled, type PromptIo } from './prompt.ts';
 import { prepareConsole } from './raw-mode.ts';
 import { isOpenInSpreadsheet } from './replace-file.ts';
+import { placeResult } from './result-target.ts';
 import { checkWorkbookSize, writeResultWorkbook } from './result-workbook.ts';
 import { createUi, displayWidth, formatLocalTime, PLAIN_ENV, PLAIN_UI, resolveTheme, THEME_MODES, type DrawStream, type ResolvedTheme, type ThemeMode, type Ui, type UiStream } from './ui.ts';
 import { UserError, userMessage } from './user-error.ts';
@@ -126,6 +129,8 @@ export interface CliDeps {
   onAnswers?: (answers: SingleAnswer[]) => void;
   /** The commands run from the menu: it shows the result, so the command prints neither box nor banner, nor the tables of a trial or a single number. */
   embedded?: boolean;
+  /** For a login that was started from the menu. */
+  login?: LoginRun;
   /** Absent: a check runs without them. The program's entry points pass `RUN_SERVICES`. */
   services?: RunServices;
 }
@@ -286,7 +291,7 @@ function openRunLog(command: 'check' | 'trial', dataDir: string, csv: string, co
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const path = join(dataDir, `check-${stamp}.log`);
   const fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
-  writeSync(fd, `# phone-app-checker ${command} — ${new Date().toISOString()} — ${count} numbers — ${basename(csv)}\n`);
+  writeSync(fd, `# phone-app-checker ${command} — ${new Date().toISOString()} — ${count} numbers — ${terminalSafe(basename(csv), DISPLAY_PATH_MAX)}\n`);
   try {
     const logs = readdirSync(dataDir)
       .filter((name) => /^check-.+\.log$/.test(name))
@@ -468,8 +473,18 @@ export function createProgram(deps: CliDeps = {}): Command {
     csv: string;
   }
 
-  /** Write the report and return where it went: another program that has the file open gets to keep it. */
-  function writeResult(out: string, { input, rows, summary, apps, csv }: Result, target: ReportTarget, tr: Translator): string {
+  /** So that the file can be replaced next time, and named when a person is erased. */
+  function recordResult(dataDir: string, path: string, { csv, input }: Pick<Result, 'csv' | 'input'>): void {
+    openRunHistory(dataDir)?.wrote({ path, at: now(), csv, column: input.columnNumber, ...(input.sheet === undefined ? {} : { sheet: input.sheet.index }) });
+  }
+
+  /**
+   * Write the report and return where it went. A result of another list, or one that somebody changed, is left alone unless
+   * --force says otherwise, and so is a file that another program has open: the report then goes beside it.
+   */
+  function writeResult(asked: string, { input, rows, summary, apps, csv }: Result, target: ReportTarget, dataDir: string, tr: Translator): string {
+    const out = target.force === true ? asked : placeResult(asked, { path: csv, input, dataDir });
+    if (out !== asked) log(tr('reportKept', { path: shownPath(resolve(asked)), moved: shownPath(out) }));
     let cutCells = 0;
     const written = isWorkbookPath(out)
       ? writeReportFile(
@@ -482,6 +497,7 @@ export function createProgram(deps: CliDeps = {}): Command {
       : writeReport(out, rows, target);
     if (cutCells > 0) log(tr('excelCutCells', { count: cutCells }));
     if (written !== resolve(out)) log(tr('excelOpenMoved', { path: shownPath(resolve(out)), moved: shownPath(written) }));
+    recordResult(dataDir, written, { csv, input });
     return written;
   }
 
@@ -490,13 +506,13 @@ export function createProgram(deps: CliDeps = {}): Command {
    * when the check started, so a file that changed since is left alone and the report goes beside it. Any other failure
    * says that the answers themselves are safe.
    */
-  function writeCheckedReport(out: string, result: Result, target: ReportTarget, tr: Translator): string {
+  function writeCheckedReport(out: string, result: Result, target: ReportTarget, dataDir: string, tr: Translator): string {
     try {
       try {
-        return writeResult(out, result, target, tr);
+        return writeResult(out, result, target, dataDir, tr);
       } catch (error) {
         if (!(error instanceof ReportTargetError)) throw error;
-        const moved = writeResult(freeSibling(out), result, { ...target, force: false }, tr);
+        const moved = writeResult(freeSibling(out), result, { ...target, force: false }, dataDir, tr);
         log(tr('cliReportMoved', { path: shownPath(resolve(out)), moved: shownPath(resolve(moved)) }));
         return moved;
       }
@@ -506,15 +522,20 @@ export function createProgram(deps: CliDeps = {}): Command {
   }
 
   /** The same answers as a CSV beside the workbook, for other programs. The workbook is the result, so a failure here is only said. */
-  function writeCompanion(workbook: string, rows: ReportRow[], target: ReportTarget, tr: Translator): string | undefined {
+  function writeCompanion(workbook: string, { input, rows, csv }: Pick<Result, 'input' | 'rows' | 'csv'>, target: ReportTarget, dataDir: string, tr: Translator): string | undefined {
     const path = `${workbook.slice(0, -'.xlsx'.length)}.csv`;
     try {
+      let written: string;
       try {
-        return writeReport(path, rows, { ...target, force: false });
+        // Even with --force: that was about the workbook.
+        written = writeReport(placeResult(path, { path: csv, input, dataDir }), rows, { ...target, force: false });
       } catch (error) {
         if (!(error instanceof ReportTargetError)) throw error;
-        return writeReport(freeSibling(path), rows, { ...target, force: false });
+        written = writeReport(freeSibling(path), rows, { ...target, force: false });
       }
+      if (written !== path) log(tr('reportKept', { path: shownPath(path), moved: shownPath(written) }));
+      recordResult(dataDir, written, { csv, input });
+      return written;
     } catch (error) {
       log(tr('excelCompanionFailed', { path: shownPath(path), reason: terminalSafe(reasonOf(error), 300) }));
       return undefined;
@@ -572,7 +593,12 @@ export function createProgram(deps: CliDeps = {}): Command {
         const discardNewDir = () => {
           if (isNew) discardLogin(accountDir);
         };
-        const onInterrupt = () => {
+        const { stop, options: tried, onShown } = deps.login ?? {};
+        const onInterrupt = (signal: NodeJS.Signals) => {
+          if (signal === 'SIGINT' && stop !== undefined) {
+            stop.abort();
+            return;
+          }
           discardNewDir();
           const lang = loginLanguage(options.lang);
           log(translate(lang, 'loginInterrupted'));
@@ -588,10 +614,17 @@ export function createProgram(deps: CliDeps = {}): Command {
             account: options.account,
             accountDir,
             pacing: cfg.apps[app],
-            options: cfg.apps[app].options,
+            options: { ...cfg.apps[app].options, ...tried },
             // Login output carries no customer numbers but does carry QR codes, URLs and pairing
             // codes the operator must read verbatim, so it is deliberately not phone-redacted.
-            log,
+            log:
+              deps.embedded === true
+                ? (message) => {
+                    onShown?.();
+                    log(withoutCommands(message));
+                  }
+                : log,
+            ...(stop === undefined ? {} : { signal: stop.signal }),
             lang: loginLanguage(options.lang),
             loginChoice: { method: options.method, phone: options.phone },
           });
@@ -656,11 +689,15 @@ export function createProgram(deps: CliDeps = {}): Command {
       const input = await readInput(csv, options, cfg, tr);
       const numbers = numbersToCheck(input);
       if (numbers.length === 0) throw new Error(noNumbersMessage(input, tr));
-      const moved = resumed?.input === undefined ? undefined : movedColumn(resumed.input, input);
-      if (moved !== undefined) throw new UserError('jobColumnMoved', [{ title: (moved === 'phone' ? resumed?.input?.columnTitle : resumed?.input?.consentTitle) ?? '' }]);
+      if (resumed?.input !== undefined) {
+        const optionOf = { sheet: '--sheet', phone: '--column', consent: '--consent-column' } as const satisfies Record<ListPart, string>;
+        const chosen = { sheet: given.sheet, phone: given.column, consent: given.consentColumn };
+        const moved = movedPart({ csv, input: resumed.input }, input, (['sheet', 'phone', 'consent'] as const).filter((part) => chosen[part] !== undefined));
+        if (moved !== undefined) throw new UserError('jobListChanged', [{ option: optionOf[moved] }]);
+      }
       const maxAgeDays = options.maxAge ?? cfg.maxAgeDays;
       const maxAgeMs = maxAgeDays * DAY_MS;
-      const source = describeInput(csv, input);
+      const source = describeInput(csv, input, options.consentYes);
       /** Running the same command again continues the job, unless the user says how old answers may be. */
       const jobAt = (at: number, runs: readonly RunEntry[] = []): RunEntry | undefined =>
         resumed ?? (options.maxAge === undefined ? jobToContinue(runs, { csv, input: source, apps, maxAgeMs, now: at }) : undefined);
@@ -743,7 +780,7 @@ export function createProgram(deps: CliDeps = {}): Command {
                   line: log,
                   now,
                   tr,
-                  title: tr('dashTitle', { file: basename(csv), numbers: numbers.length }),
+                  title: tr('dashTitle', { file: shownPath(basename(csv)), numbers: numbers.length }),
                   ...(runLog === undefined ? {} : { logPath: runLog.path }),
                 })
               : display !== undefined && display.isTTY === true
@@ -809,8 +846,8 @@ export function createProgram(deps: CliDeps = {}): Command {
           input.withheld,
         );
         const summary = summarize(rows);
-        const report = resolve(writeCheckedReport(options.out, { input, rows, summary, apps: covered, csv }, target, tr));
-        const companion = options.withCsv === true && isWorkbookPath(report) ? writeCompanion(report, rows, target, tr) : undefined;
+        const report = resolve(writeCheckedReport(options.out, { input, rows, summary, apps: covered, csv }, target, cfg.dataDir, tr));
+        const companion = options.withCsv === true && isWorkbookPath(report) ? writeCompanion(report, { input, rows, csv }, target, cfg.dataDir, tr) : undefined;
         const kept = covered.filter((app) => !apps.includes(app));
         if (kept.length > 0) say(tr('cliKeptApps', { apps: kept.join(', ') }));
         printSummary(cfg, summary, {
@@ -895,8 +932,8 @@ export function createProgram(deps: CliDeps = {}): Command {
         if (isWorkbookPath(options.out)) checkWorkbookSize(input, covered);
         const rows = buildReport(store, input.entries, covered, { now: now(), maxAgeMs }, undefined, input.withheld);
         const summary = summarize(rows);
-        const report = writeResult(options.out, { input, rows, summary, apps: covered, csv }, target, tr);
-        const companion = options.withCsv === true && isWorkbookPath(report) ? writeCompanion(report, rows, target, tr) : undefined;
+        const report = writeResult(options.out, { input, rows, summary, apps: covered, csv }, target, cfg.dataDir, tr);
+        const companion = options.withCsv === true && isWorkbookPath(report) ? writeCompanion(report, { input, rows, csv }, target, cfg.dataDir, tr) : undefined;
         printSummary(cfg, summary, { apps: covered });
         deps.onOutcome?.(rebuildOutcome(summary, covered, companion === undefined ? [report] : [report, companion]));
         announceReport(cfg, {
@@ -1051,7 +1088,7 @@ export function createProgram(deps: CliDeps = {}): Command {
 }
 
 /** Run one command line; never throws. `error` (terminal-safe) carries the message of a failure: in `lang` for the menu, else that of the command line. */
-async function execute(argv: string[], deps: CliDeps, lang?: Lang): Promise<{ code: number; error?: string }> {
+async function execute(argv: string[], deps: CliDeps, lang?: Lang): Promise<Pick<CommandResult, 'code' | 'error' | 'errorKey'>> {
   try {
     await createProgram(deps).parseAsync(argv, { from: 'node' });
     return { code: process.exitCode === undefined ? 0 : Number(process.exitCode) };
@@ -1059,8 +1096,8 @@ async function execute(argv: string[], deps: CliDeps, lang?: Lang): Promise<{ co
     // Ctrl+C, Esc or `b` at a question of the command: the person asked for it, so it is not a failure.
     if (error instanceof PromptCancelled) return { code: 130 };
     // Messages can quote customer-controlled text (a CSV title or record): no escape sequences or bidi controls reach the terminal.
-    const text = lang !== undefined ? userMessage(error, lang) : error instanceof Error ? error.message : String(error);
-    return { code: 1, error: redactPhones(terminalSafe(text, 4000, true)) };
+    const text = lang !== undefined ? withoutCommands(userMessage(error, lang)) : error instanceof Error ? error.message : String(error);
+    return { code: 1, error: redactPhones(terminalSafe(text, 4000, true)), ...(error instanceof UserError ? { errorKey: error.key as MessageKey } : {}) };
   }
 }
 
@@ -1149,7 +1186,7 @@ export function menuHost(io: PromptIo, deps: CliDeps, flags: { langFlag?: string
     openUrl: (url) => openUrl(url),
     // Absent where nothing could be opened, so that no screen offers it.
     ...(canOpenFiles() ? { openFile: (path: string) => openFile(path), revealPath: (path: string) => revealPath(path) } : {}),
-    run: async (args, lang, piped) => {
+    run: async (args, lang, piped, login) => {
       menuLang = lang;
       // A previous action's exit code must not leak into this one, nor into the menu's own exit code.
       process.exitCode = undefined;
@@ -1164,6 +1201,7 @@ export function menuHost(io: PromptIo, deps: CliDeps, flags: { langFlag?: string
         ...(piped === undefined ? {} : { terminal: { input: Readable.from([`${piped}\n`]), output: io.output } }),
         quietFirstRun: true,
         embedded: true,
+        ...(login === undefined ? {} : { login }),
         onReport: (info) => {
           report = info;
           deps.onReport?.(info);

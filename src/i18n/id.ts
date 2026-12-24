@@ -27,7 +27,7 @@ export const id = {
   commandError: ({ error }) => `Kesalahan: ${error}`,
   commandFailed: ({ code }) => `Perintah gagal (kode ${code}). Anda tetap di menu.`,
   configUnreadable: ({ reason }) => `Konfigurasi tidak dapat dibaca: ${reason}`,
-  configFixHint: ({ file }) => `Buka ${file} untuk memperbaikinya, lalu jalankan phone-app-checker doctor untuk memeriksa detailnya.`,
+  configFixHint: ({ file }) => `Buka ${file} dan perbaiki, lalu coba lagi.`,
 
   checkNoAccounts: 'Belum ada akun yang masuk, jadi belum bisa memeriksa.',
   checkStarting: ({ apps }) => `Memulai pemeriksaan dengan: ${apps}. Bisa memakan waktu lama; tekan Ctrl+C satu kali untuk berhenti dan menyimpan hasil.`,
@@ -74,7 +74,6 @@ export const id = {
   telegramApiIdLooksLikeHash: 'Itu tampak seperti api_hash (kode panjang). api_id adalah angka pendek yang ditampilkan di atasnya.',
   telegramApiHashLooksLikeId: 'Itu tampak seperti api_id (angka pendek). api_hash adalah kode panjang 32 karakter yang ditampilkan di bawahnya.',
   telegramApiHashLength: ({ count }) => `api_hash yang Anda ketik memiliki ${count} karakter; harus tepat 32 (0-9 dan a-f). Salin ulang, tanpa ada yang tertinggal di depan atau belakangnya.`,
-  telegramCredentialsSaved: 'api_id dan api_hash sudah disimpan. Anda tidak akan ditanya lagi.',
   telegramSaveFailed: ({ reason }) => `Tidak bisa menyimpan api_id / api_hash: ${reason}`,
   telegramLinked: ({ who }) => `Akun Telegram ditautkan: ${who}.`,
 
@@ -166,10 +165,11 @@ export const id = {
   matrixErrLimited: ({ reason }) => `Server identitas Matrix sedang membatasi pencarian pada akun ini (${reason}).`,
   spinConnecting: 'Menghubungkan ke Telegram...',
   spinWaitingScan: 'Menunggu Anda memindai kode...',
+  spinWaitingLeave: 'Menunggu Anda memindai kode (Esc atau b: berhenti dan kembali)',
   keyHintNavigate: '↑↓ pindah',
   keyHintSelect: 'Enter pilih',
   keyHintBack: 'Esc atau b kembali',
-  keyHintQuit: 'q keluar',
+  keyHintQuit: 'Esc atau q keluar',
   keyHintRowKey: 'atau tekan tombol di awal baris',
   keyHintTick: 'spasi centang',
   keyHintDone: 'Enter selesai',
@@ -301,6 +301,7 @@ export const id = {
   dashHintStop: 'Ctrl+C berhenti dan menyimpan hasil (jalankan lagi untuk lanjut)',
   dashHintPower: 'biarkan komputer menyala dan tercolok',
   dashStopping: 'Berhenti: menunggu batch saat ini selesai',
+  dashStoppingAgain: 'Ctrl+C sekali lagi langsung menutup program tanpa file hasil. Jawaban yang sudah ada tersimpan dan pemeriksaan bisa dilanjutkan nanti.',
   dashDetailsFile: ({ path }) => `Catatan log: ${path}`,
   notifyAccountDisabled: ({ app }) => `Satu akun ${app} tidak bisa dipakai lagi. Akun dan aplikasi lain tetap berjalan; lihat layar Akun.`,
   notifyComplete: ({ done, total }) => `Pemeriksaan selesai: ${done} dari ${total}.`,
@@ -448,10 +449,9 @@ export const id = {
   homeAttention: ({ count }) => `${count} perlu ditangani`,
   homeLeftToday: ({ left, cap }) => `sisa ${left} dari ${cap} nomor hari ini`,
   homeUsedUp: ({ time }) => `batas hari ini habis, bisa lagi mulai ${time}`,
-  homeLimited: ({ time }) => `dibatasi sampai ${time}`,
   homeBlocked: 'diblokir atau keluar, tekan 3 untuk menanganinya',
   homeLoggedOut: 'login hilang, tekan 3 untuk masuk lagi',
-  homeSomeLimited: ({ count }) => `${count} dibatasi`,
+  homeSomeLimited: ({ count }) => `${count} beristirahat`,
   homeNotSetUp: ({ apps }) => `belum ada akun: ${apps}`,
   homeNoAccount: 'Belum ada akun yang masuk, jadi belum ada nomor yang bisa diperiksa.',
   homeNoAccountNext: 'Tekan 3 untuk masuk ke akun, atau H untuk membaca panduan dulu.',
@@ -459,10 +459,10 @@ export const id = {
   homeJobLeft: ({ count }) => `sisa ${count} pemeriksaan`,
   homeJobWrite: 'tinggal menulis file hasil',
   homeJobChanged: 'file berubah',
+  homeJobGone: 'file tidak ditemukan',
   homeJobChangedMore: 'File ini diubah setelah pemeriksaan terakhir. Anda melihat rencananya lagi sebelum ada nomor yang diperiksa.',
   homeJobReading: 'Lanjutkan pemeriksaan yang belum selesai (membaca daftar...)',
-  homeJobMissing: ({ file, folder, left }) =>
-    `Pemeriksaan ${file} (${left}) belum bisa dilanjutkan: file tidak ada lagi di ${folder}. Kembalikan file ke sana untuk melanjutkan.`,
+  homeJobMissing: ({ folder }) => `File tidak ada lagi di ${folder}. Tekan C untuk menunjukkan tempatnya sekarang, atau untuk melewati pemeriksaan ini.`,
   homeConfigProblem: 'File pengaturan tidak dapat dibaca, jadi untuk saat ini belum ada yang bisa diperiksa.',
   homeConfigFix: ({ file }) => `Cara memperbaiki: buka ${file}, betulkan bagian yang disebut di atas, lalu simpan.`,
   homeConfigReset: ({ retry }) =>
@@ -539,6 +539,7 @@ export const id = {
   // Choosing the list, its sheet and its columns.
   listTitle: 'Pilih daftar nomor telepon',
   listDrop: 'Tarik file Excel (.xlsx) atau CSV ke jendela ini, atau pilih file yang pernah dipakai.',
+  listDropOnly: 'Seret file Excel (.xlsx) atau CSV ke jendela ini.',
   listIntro: 'Tarik file Excel (.xlsx) atau CSV ke jendela ini, atau ketik lokasi filenya. Lalu tekan Enter.',
   listAsk: 'File daftar',
   listType: 'Ketik atau tempel lokasi file',
@@ -560,6 +561,7 @@ export const id = {
   columnNotFound: 'Tidak ada kolom yang tampak seperti nomor telepon. Pilih kolom yang benar, atau kembali dan ambil file lain.',
   columnEmpty: ({ name }) => `${name} tidak berisi nomor telepon yang valid. Pilih kolom lain, atau kembali dan ambil file lain.`,
   columnMoved: ({ title }) => `Kolom "${title}" tidak lagi di tempatnya seperti terakhir kali. Pilih lagi.`,
+  partUnsure: 'Daftar sudah berubah sejak saat itu, jadi pilih lagi agar pasti.',
   columnConfirm: 'Mungkin ada lebih dari satu kolom nomor telepon. Pastikan kolom ini sudah benar.',
   columnOther: 'Ini tampak seperti nomor orang lain (keluarga, karyawan, pemberi referensi), bukan nomor pelanggan.',
   columnIsConsent: 'Sedang dipakai sebagai kolom persetujuan.',
@@ -574,7 +576,7 @@ export const id = {
   agreeNone: 'Tanpa kolom',
   agreeNoneMeans: 'semua orang di daftar diperiksa',
   unclearTitle: 'Jawaban mana yang berarti setuju?',
-  unclearHow: 'Tandai yang berarti setuju. Yang tidak ditandai tidak diperiksa. Hanya berlaku untuk pemeriksaan ini.',
+  unclearHow: 'Centang jawaban yang berarti setuju. Orang yang jawabannya tidak dicentang tidak diperiksa dan hasilnya tidak ditampilkan.',
   unclearColAnswer: 'tertulis di file',
   unclearColRows: 'baris',
   unclearMore: ({ count }) => `${count} jawaban lain tidak ditampilkan. Mungkin kolom ini bukan tentang persetujuan.`,
@@ -621,6 +623,12 @@ export const id = {
   planJobSince: ({ time }) => `Dimulai ${time}. Nomor yang selesai tidak ditanya lagi.`,
   planJobCut: ({ time }) => `Dimulai ${time}, lalu terputus. Jawaban yang ada tetap tersimpan.`,
   planJobChanged: ({ before, rows }) => `Daftar sudah berubah: dulu ${before} baris, sekarang ${rows}.`,
+  planListChanged: 'Daftar baru saja disimpan lagi. Periksa rencananya sekali lagi.',
+  jobGiveUp: 'Lewati pemeriksaan ini, jangan tawarkan lagi (jawaban yang ada tetap disimpan)',
+  remakeTitle: 'Buat ulang file hasil',
+  remakeAsksNobody: 'Hanya jawaban tersimpan yang dipakai. Tidak ada aplikasi yang ditanya.',
+  remakeAgreeNone: 'tidak dipakai, hasilnya memuat jawaban semua orang dalam daftar',
+  remakeLeftOut: ({ title, count }) => `${title}, jawaban ${count} baris tidak disertakan`,
   planJobGone: ({ name }) => `${name} tidak ada di tempatnya. Pilih lagi filenya; jawaban yang sudah ada tetap dipakai.`,
   planStart: 'Mulai',
   planStartToday: 'Mulai, dan berhenti pada batas hari ini',
@@ -681,8 +689,8 @@ export const id = {
   excelCompanionFailed: ({ path, reason }) => `File CSV tambahan ${path} tidak dapat ditulis (${reason}). Hasil Excel sudah lengkap.`,
   jobGone: 'Pemeriksaan ini sudah tidak ada di riwayat, jadi tidak dapat dilanjutkan. Mulai pemeriksaan baru dengan file yang sama: jawaban tersimpan dipakai lagi.',
   jobContinued: ({ time }) => `Melanjutkan pemeriksaan yang dimulai pada ${time}: jawabannya disimpan sampai seluruh daftar selesai.`,
-  jobColumnMoved: ({ title }) =>
-    `Kolom "${title}" tidak lagi berada di tempat yang sama seperti saat pemeriksaan ini dimulai. Mulai pemeriksaan baru dan pilih kolomnya lagi; jawaban tersimpan dipakai lagi.`,
+  jobListChanged: ({ option }) =>
+    `Daftar berubah sejak pemeriksaan ini dimulai, jadi tidak pasti lagi apa ${option} sebelumnya. Jalankan perintah yang sama lagi dengan ${option} dan nama yang benar; jawaban tersimpan dipakai lagi.`,
 
   xlsxNumber: 'Nomor standar',
   xlsxConsent: 'Persetujuan',
@@ -712,6 +720,9 @@ export const id = {
   xlsxNoteOld: 'Jawaban lama berasal dari pemeriksaan sebelumnya dan mungkin sudah berubah.',
 
   resultSuffix: 'hasil',
+  reportKept: ({ path, moved }) => `${path} adalah hasil dari daftar atau kolom lain, atau sudah diubah seseorang, jadi dibiarkan. Hasilnya ada di ${moved}`,
+  listEncoding:
+    'Huruf dalam file ini disimpan dengan cara lama, sehingga nama akan menjadi salah. Buka di Excel, simpan sebagai "Excel Workbook (.xlsx)" atau "CSV UTF-8", lalu gunakan file itu.',
   // #endregion excel
 
   // #region consent
@@ -900,6 +911,18 @@ export const id = {
   acctFailTitle: ({ app, account }) => `Akun ${app} "${account}" belum masuk`,
   acctFailNothing: 'Tidak ada hal baru yang disimpan.',
   acctFailRetry: 'Coba lagi',
+  acctLeaveHint: 'Untuk menghentikan proses masuk dan kembali, tekan Esc atau b.',
+  acctLeaveHintPlain: 'Untuk menghentikan proses masuk dan kembali, tekan Ctrl+C.',
+  tgCodesTaken: 'Kedua kode sudah diterima. Kode disimpan begitu Telegram menerimanya.',
+  tgChangeCodes: 'Ganti dua kode Telegram (api_id dan api_hash)',
+  tgChangeCodesWhy: 'Untuk kode tersimpan yang salah ketik atau tidak berfungsi lagi. Semua akun Telegram Anda memakai kode yang sama. Kode lama tetap ada sampai Telegram menerima yang baru.',
+  tgCodesRefusedTitle: 'Telegram tidak menerima api_id dan api_hash ini',
+  tgCodesRefusedWhy: 'Biasanya karena salah ketik atau tidak tersalin lengkap. Buka lagi https://my.telegram.org/apps dan salin ulang kedua kode.',
+  tgCodesNotKept: 'Kode yang Anda ketik tidak disimpan.',
+  tgCodesOldKept: 'Kode yang Anda ketik tidak disimpan. Kode yang tersimpan sebelumnya tidak berubah.',
+  tgCodesOldRefused: 'Ini adalah kode yang tersimpan. Kode ini tetap ada sampai Telegram menerima yang baru.',
+  tgCodesPending: 'Dua kode Telegram yang Anda ketik belum disimpan. Program hanya mengingatnya sampai Anda keluar.',
+  tgCodesRetype: 'Ketik ulang kedua kode',
   // #endregion accounts
 
   // #region settings

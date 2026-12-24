@@ -12,7 +12,7 @@ import { checkScreen } from '../src/menu/check.ts';
 import { consentColumnPanel, consentLookingColumn, phoneColumnPanel, unclearPanel } from '../src/menu/columns.ts';
 import type { MenuContext } from '../src/menu/context.ts';
 import { hostData, type CheckPlan, type HostData, type Job } from '../src/menu/data.ts';
-import { appsPanel, outlook, planPanel, type PlanView } from '../src/menu/plan.ts';
+import { appsPanel, outlook, planPanel, rebuildPanel, type PlanView } from '../src/menu/plan.ts';
 import { back, go, replace, type ScreenParams } from '../src/menu/nav.ts';
 import { panelLines } from '../src/menu/widgets.ts';
 import type { AppPlan } from '../src/plan.ts';
@@ -68,7 +68,8 @@ function preview(plan: Partial<CheckPlan> = {}, view: Partial<PlanView> = {}): P
       workbookProblem: undefined,
       input: input(),
       target: { path: '/work/khach-hang-ket-qua.xlsx', state: 'new', isOpen: false, free: '/work/khach-hang-ket-qua-2.xlsx' },
-      movedColumn: undefined,
+      moved: undefined,
+      source: undefined,
       ...plan,
     },
     ticked: ['telegram', 'whatsapp', 'zalo'],
@@ -223,6 +224,20 @@ describe('the plan as a screen', () => {
 
 describe('the apps to tick', () => {
   const said = (ticked: readonly App[]): string => outlook({ ...preview(), ticked }, PLAIN_UI, vi).map((line) => (typeof line === 'string' ? line : line.text)).join('\n');
+
+  it('a result that is made again: the columns, who is left out, and that nobody is asked, before anything is written', () => {
+    const consent = { column: 3, title: 'Đồng ý', rows: { yes: 100, no: 20, empty: 4, unclear: 4 }, conflicts: 0, unclear: [{ text: 'hỏi lại', rows: 4 }], unclearKinds: 1 };
+    const agreed = preview({ input: input({ consent }), counts: { rows: 128, check: 100, duplicate: 0, invalid: 0, noConsent: 28 } });
+    for (const ui of [windowOf(80, 24), windowOf(60, 18), PLAIN_UI]) {
+      const text = panelLines(rebuildPanel(agreed, ui, translator('vi')), ui, translator('vi')).map(stripAnsi).join(' ').replace(/ *│? +/g, ' ');
+      for (const fact of ['"SĐT"', '"Đồng ý", không đưa câu trả lời của 28 dòng vào', 'Ghi file kết quả từ các câu trả lời đã có']) expect(text).toContain(fact);
+      // In the low window that is below the columns, a page down.
+      expect(text).toContain(ui.rows < 24 ? 'PgDn' : 'không hỏi app nào');
+      expect(text).not.toContain('CẦN TRA');
+    }
+    const nobody = preview({ counts: { rows: 3, check: 0, duplicate: 0, invalid: 0, noConsent: 3 } });
+    expect(rebuildPanel(nobody, PLAIN_UI, translator('vi')).actions?.[0]).toMatchObject({ value: 'start', off: expect.any(String) });
+  });
 
   it('the sentence follows the ticks: what is late, or when it ends and which app is slowest', () => {
     expect(said(['telegram', 'zalo'])).toBe('[!] Hôm nay zalo chỉ tra 30 số, còn 86 số để các ngày sau.');
@@ -445,12 +460,15 @@ describe('the check screen', () => {
     configure(2);
     const { lastJob } = await visit([csv, '1', 'b']);
     const moved = join(dir, 'moved.csv');
+    rmSync(csv);
     writeFileSync(moved, 'phone\n0901234567\n0934567890\n');
     time = AT + 24 * HOUR;
-    const { flat } = await visit([moved, '1', 'b'], { job: { ...(lastJob as Job), file: 'missing' } });
+    const { flat } = await visit([moved, '1', '1', 'b'], { job: { ...(lastJob as Job), file: 'missing' } });
     expect(flat).toContain('list.csv is not where it was. Choose the file again; answers you already have are used again.');
     expect(option('resume')).toBeUndefined();
     expect(runs.at(-1)?.at(-1)).toBe(moved);
+    // It took the place of the old one, which is not offered any more.
+    expect(openRunHistory(dataDir)?.list().filter(({ state }) => state !== 'finished').map((run) => run.csv)).not.toContain(csv);
   });
 
   it.each([
@@ -459,8 +477,7 @@ describe('the check screen', () => {
   ])('a job whose columns moved, %s: asks for both again and never takes another column for the consent', async (_name, lines, column, why) => {
     configure(1);
     write('name,phone,consent\nAn,0901234567,yes\nBinh,0912345678,no\nChi,0987654321,yes\n');
-    // More than a day of work: waiting is a choice of its own, and the consent column the fifth.
-    const { lastJob } = await visit([csv, '5', '4', '1', 'b']);
+    const { lastJob } = await visit([csv, '4', '1', 'b']);
     expect(lastJob?.input).toMatchObject({ column: '2', consentColumn: '3' });
     write(`${lines.join('\n')}\n`, AT);
     asked = [];
@@ -475,8 +492,7 @@ describe('the check screen', () => {
 
   it('a consent column: the unclear answers are gone through at once, and only who agreed is asked', async () => {
     write('name,phone,consent\nAn,0901234567,yes\nBinh,0912345678,no\nChi,0987654321,"sure, why not"\nDung,0934567890,call back\n');
-    const { flat } = await visit([csv, '4', '4', '2', '1', 'b']);
-    expect(flat).toContain('! column "consent" is not used, everybody is looked up'.replace('!', '[!]'));
+    const { flat } = await visit([csv, '4', '2', '1', 'b']);
     expect(flat).toContain('Which of these answers mean yes?');
     expect(flat).toContain('4 rows: 2 different numbers, 0 repeated, 0 wrong, 2 without consent');
     expect(flat).toContain('1 row is unclear, so not looked up: "sure, why not".');
@@ -486,7 +502,7 @@ describe('the check screen', () => {
 
   it('nobody agreed: nothing can be started until another column is chosen', async () => {
     write('name,phone,consent\nAn,0901234567,no\n');
-    const { flat } = await visit([csv, '4', '4', '1', '4', '1', '1', 'b']);
+    const { flat } = await visit([csv, '4', '1', '4', '1', '1', 'b']);
     expect(flat).toContain('1. Start (nobody has a clear yes)');
     expect(option('consent-column')).toBeUndefined();
     expect(asked).toHaveLength(1);
@@ -497,7 +513,7 @@ describe('the check screen', () => {
     const rows = [['Tên', 'SĐT', 'Đồng ý'], ['An', '0901234567', 'có'], ['Bình', '0912345678', 'không']];
     writeTestWorkbook(book, [{ name: 'Một', rows }, { name: 'Hai', rows: [...rows, ['Chi', '0987654321', 'có']] }]);
     // Sheet 1; its consent column; sheet 2; the consent column again; start.
-    const { flat } = await visit([book, '1', '4', '4', '5', '2', '4', '1', 'b']);
+    const { flat } = await visit([book, '1', '4', '5', '2', '4', '1', 'b']);
     expect(flat).toContain('More than one sheet of this file has phone numbers.');
     expect(flat).toContain('The sheet or the columns are different now');
     expect([option('sheet'), option('consent-column')]).toEqual(['Hai', '3']);
@@ -547,10 +563,22 @@ describe('the check screen', () => {
   it('without an account that can be used it leads to a login that comes back to this list', async () => {
     record('zalo', 'z', { disabledReason: 'banned' });
     const { nav } = await visit([csv, '2']);
-    expect(nav).toEqual(replace(go('login', { then: { to: 'check', params: { list: csv } } })));
+    expect(nav).toEqual(replace(go('login', { then: { to: 'check', params: { list: expect.objectContaining({ input: { path: csv }, accepted: [] }) } } })));
     rmSync(join(dataDir, 'sessions'), { recursive: true });
-    const params = { list: csv };
+    const params = { list: { input: { path: csv }, source: undefined } };
     expect((await visit(['1'], params)).nav).toEqual(replace(go('login', { then: { to: 'check', params } })));
+  });
+
+  it('a job whose list is gone can be given up, and is then not offered again', async () => {
+    configure(2);
+    const { lastJob } = await visit([csv, '1', 'b']);
+    rmSync(csv);
+    const given = await visit(['x'], { job: { ...(lastJob as Job), file: 'missing' } });
+    expect(given.flat).toContain('list.csv is not where it was.');
+    expect(given.nav).toEqual(back);
+    expect(given.lastJob).toBeUndefined();
+    // The run itself stays among the saved results.
+    expect(openRunHistory(dataDir)?.list()).toHaveLength(1);
   });
 
   it('a file that cannot be read says why, in front of the same question', async () => {

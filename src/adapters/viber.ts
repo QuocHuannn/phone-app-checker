@@ -17,6 +17,7 @@ import {
   type Session,
 } from '../types.ts';
 import { UserError } from '../user-error.ts';
+import { untilStopped } from './login-stop.ts';
 
 /**
  * Viber check via the contact-sync mechanism of the real Viber app on Android:
@@ -650,7 +651,7 @@ export const viberAdapter: Adapter = {
    * the app is activated per `authQuery`.
    */
   async login(ctx) {
-    const conn = await connect(ctx);
+    const conn = await untilStopped(ctx.signal, connect(ctx));
     if (!conn.snapshot.authenticated) {
       throw new UserError('errViberInactive', [], {
         message: `Viber on ${conn.adb.serial} is not activated (authQuery returned no rows). Open Viber on the device, complete phone-number activation manually (SMS/call code), then run login again.`,

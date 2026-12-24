@@ -27,7 +27,7 @@ export const vi = {
   commandError: ({ error }) => `Lỗi: ${error}`,
   commandFailed: ({ code }) => `Lệnh không thành công (mã ${code}). Bạn đang ở lại menu.`,
   configUnreadable: ({ reason }) => `Không đọc được cấu hình: ${reason}`,
-  configFixHint: ({ file }) => `Mở file ${file} để sửa, rồi chạy phone-app-checker doctor để xem chi tiết.`,
+  configFixHint: ({ file }) => `Hãy mở file ${file} để sửa, rồi thử lại.`,
 
   checkNoAccounts: 'Chưa có tài khoản nào đăng nhập, nên chưa thể kiểm tra.',
   checkStarting: ({ apps }) => `Bắt đầu kiểm tra bằng: ${apps}. Có thể mất lâu; nhấn Ctrl+C một lần để dừng và lưu kết quả.`,
@@ -74,7 +74,6 @@ export const vi = {
   telegramApiIdLooksLikeHash: 'Đó có vẻ là api_hash (mã dài). api_id là số ngắn hiển thị phía trên nó.',
   telegramApiHashLooksLikeId: 'Đó có vẻ là api_id (số ngắn). api_hash là mã dài 32 ký tự hiển thị phía dưới nó.',
   telegramApiHashLength: ({ count }) => `api_hash bạn gõ có ${count} ký tự; cần đúng 32 ký tự (0-9 và a-f). Hãy chép lại, không thừa ký tự nào trước hoặc sau.`,
-  telegramCredentialsSaved: 'Đã lưu api_id và api_hash. Lần sau bạn không phải nhập lại.',
   telegramSaveFailed: ({ reason }) => `Không lưu được api_id / api_hash: ${reason}`,
   telegramLinked: ({ who }) => `Đã liên kết tài khoản Telegram: ${who}.`,
 
@@ -168,10 +167,11 @@ export const vi = {
   matrixErrLimited: ({ reason }) => `Máy chủ định danh Matrix đang tạm giới hạn việc tra cứu của tài khoản này (${reason}).`,
   spinConnecting: 'Đang kết nối tới Telegram...',
   spinWaitingScan: 'Đang chờ bạn quét mã...',
+  spinWaitingLeave: 'Đang chờ bạn quét mã (Esc hoặc b: dừng và quay lại)',
   keyHintNavigate: '↑↓ di chuyển',
   keyHintSelect: 'Enter chọn',
   keyHintBack: 'Esc hoặc b quay lại',
-  keyHintQuit: 'q thoát',
+  keyHintQuit: 'Esc hoặc q thoát',
   keyHintRowKey: 'hoặc bấm phím đầu dòng',
   keyHintTick: 'phím cách đánh dấu',
   keyHintDone: 'Enter xong',
@@ -303,6 +303,7 @@ export const vi = {
   dashHintStop: 'Ctrl+C dừng và lưu kết quả (chạy lại sẽ làm tiếp)',
   dashHintPower: 'giữ máy mở, cắm điện',
   dashStopping: 'Đang dừng, chờ đợt hiện tại xong',
+  dashStoppingAgain: 'Bấm Ctrl+C lần nữa sẽ thoát ngay, không ghi file kết quả. Các câu trả lời đã có vẫn được lưu, lần sau làm tiếp được.',
   dashDetailsFile: ({ path }) => `Nhật ký: ${path}`,
   notifyAccountDisabled: ({ app }) => `Một tài khoản ${app} không dùng được nữa. Các tài khoản và app khác vẫn chạy tiếp; xem mục Tài khoản.`,
   notifyComplete: ({ done, total }) => `Đã kiểm tra xong: ${done}/${total} lượt.`,
@@ -449,10 +450,9 @@ export const vi = {
   homeAttention: ({ count }) => `${count} cần xử lý`,
   homeLeftToday: ({ left, cap }) => `hôm nay còn ${left}/${cap} số`,
   homeUsedUp: ({ time }) => `hết hạn mức hôm nay, tra tiếp được từ ${time}`,
-  homeLimited: ({ time }) => `bị giới hạn đến ${time}`,
   homeBlocked: 'bị khóa hoặc đăng xuất, bấm 3 để xử lý',
   homeLoggedOut: 'mất đăng nhập, bấm 3 để đăng nhập lại',
-  homeSomeLimited: ({ count }) => `${count} bị giới hạn`,
+  homeSomeLimited: ({ count }) => `${count} đang nghỉ`,
   homeNotSetUp: ({ apps }) => `chưa có tài khoản: ${apps}`,
   homeNoAccount: 'Chưa có tài khoản nào đăng nhập nên chưa kiểm tra được số nào.',
   homeNoAccountNext: 'Bấm 3 để đăng nhập tài khoản, hoặc H để đọc hướng dẫn trước.',
@@ -460,10 +460,10 @@ export const vi = {
   homeJobLeft: ({ count }) => `còn ${count} lượt`,
   homeJobWrite: 'chỉ còn ghi file kết quả',
   homeJobChanged: 'file đã thay đổi',
+  homeJobGone: 'không thấy file',
   homeJobChangedMore: 'File đã được sửa sau lần chạy trước. Bạn sẽ xem lại kế hoạch trước khi chương trình tra số.',
   homeJobReading: 'Làm tiếp lần kiểm tra còn dở (đang đọc danh sách...)',
-  homeJobMissing: ({ file, folder, left }) =>
-    `Chưa làm tiếp được ${file} (${left}): file không còn ở ${folder}. Hãy đưa file về chỗ cũ để làm tiếp.`,
+  homeJobMissing: ({ folder }) => `File không còn ở ${folder}. Bấm C để chỉ chỗ mới của file, hoặc để bỏ qua lần kiểm tra này.`,
   homeConfigProblem: 'Không đọc được file cài đặt, chưa kiểm tra được số nào.',
   homeConfigFix: ({ file }) => `Cách sửa: mở ${file}, sửa chỗ nêu trên rồi lưu file.`,
   homeConfigReset: ({ retry }) =>
@@ -540,6 +540,7 @@ export const vi = {
   // Choosing the list, its sheet and its columns.
   listTitle: 'Chọn danh sách số điện thoại',
   listDrop: 'Kéo file Excel (.xlsx) hoặc CSV thả vào cửa sổ này, hoặc chọn một file đã dùng gần đây.',
+  listDropOnly: 'Kéo file Excel (.xlsx) hoặc CSV thả vào cửa sổ này.',
   listIntro: 'Kéo file Excel (.xlsx) hoặc CSV thả vào cửa sổ này, hoặc gõ đường dẫn của file. Sau đó nhấn Enter.',
   listAsk: 'File danh sách',
   listType: 'Gõ hoặc dán đường dẫn của file',
@@ -561,6 +562,7 @@ export const vi = {
   columnNotFound: 'Không nhận ra cột nào là số điện thoại. Hãy chọn đúng cột, hoặc quay lại để lấy file khác.',
   columnEmpty: ({ name }) => `${name} không có số điện thoại hợp lệ nào. Hãy chọn cột khác, hoặc quay lại để lấy file khác.`,
   columnMoved: ({ title }) => `Cột "${title}" không còn ở chỗ cũ như lần trước. Hãy chọn lại.`,
+  partUnsure: 'Danh sách đã thay đổi so với lần trước, nên hãy chọn lại cho chắc.',
   columnConfirm: 'Có thể có nhiều cột chứa số điện thoại. Hãy xem đây đã đúng cột chưa.',
   columnOther: 'Có vẻ là số của người khác (người thân, nhân viên, người giới thiệu), không phải của khách.',
   columnIsConsent: 'Đang là cột đồng ý.',
@@ -575,7 +577,7 @@ export const vi = {
   agreeNone: 'Không dùng cột nào',
   agreeNoneMeans: 'tra mọi số trong danh sách',
   unclearTitle: 'Những câu trả lời nào nghĩa là đồng ý?',
-  unclearHow: 'Đánh dấu những câu nghĩa là đồng ý. Câu không đánh dấu thì không tra. Chỉ áp dụng cho lần kiểm tra này.',
+  unclearHow: 'Đánh dấu những câu nghĩa là đồng ý. Ai có câu không được đánh dấu thì không bị tra và không hiện trong kết quả.',
   unclearColAnswer: 'ghi trong file',
   unclearColRows: 'số dòng',
   unclearMore: ({ count }) => `Còn ${count} câu khác không hiện hết ở đây. Có thể cột này không phải cột đồng ý.`,
@@ -622,6 +624,12 @@ export const vi = {
   planJobSince: ({ time }) => `Bắt đầu từ ${time}. Số đã tra xong không tra lại.`,
   planJobCut: ({ time }) => `Bắt đầu từ ${time} rồi bị ngắt. Kết quả đã có vẫn còn.`,
   planJobChanged: ({ before, rows }) => `Danh sách đã sửa: lần trước ${before} dòng, nay ${rows} dòng.`,
+  planListChanged: 'Danh sách vừa được lưu lại trong lúc này. Hãy xem lại kế hoạch một lần nữa.',
+  jobGiveUp: 'Bỏ qua lần này, không nhắc lại nữa (câu trả lời đã có vẫn được giữ)',
+  remakeTitle: 'Tạo lại file kết quả',
+  remakeAsksNobody: 'Chỉ dùng các câu trả lời đã lưu, không hỏi app nào.',
+  remakeAgreeNone: 'chưa chọn, kết quả có câu trả lời của mọi người trong danh sách',
+  remakeLeftOut: ({ title, count }) => `${title}, không đưa câu trả lời của ${count} dòng vào`,
   planJobGone: ({ name }) => `Không còn thấy ${name} ở chỗ cũ. Hãy chọn lại file; kết quả đã có vẫn được dùng lại.`,
   planStart: 'Bắt đầu',
   planStartToday: 'Bắt đầu, dừng khi hết hạn mức hôm nay',
@@ -682,8 +690,8 @@ export const vi = {
   excelCompanionFailed: ({ path, reason }) => `Không ghi được file CSV đi kèm ${path} (${reason}). File kết quả Excel vẫn đầy đủ.`,
   jobGone: 'Lần kiểm tra này không còn trong lịch sử nên không làm tiếp được. Hãy bắt đầu lần mới với cùng file: kết quả đã lưu vẫn được dùng lại.',
   jobContinued: ({ time }) => `Làm tiếp lần kiểm tra bắt đầu lúc ${time}: kết quả đã có được giữ đến khi xong cả danh sách.`,
-  jobColumnMoved: ({ title }) =>
-    `Cột "${title}" không còn ở vị trí như lúc bắt đầu lần kiểm tra này. Hãy bắt đầu lần mới và chọn lại cột; kết quả đã lưu vẫn được dùng lại.`,
+  jobListChanged: ({ option }) =>
+    `Danh sách đã thay đổi từ lúc bắt đầu lần kiểm tra này, nên không còn chắc ${option} trước đây là gì. Hãy chạy lại đúng lệnh này, thêm ${option} với tên đúng; kết quả đã lưu vẫn được dùng lại.`,
 
   xlsxNumber: 'Số chuẩn',
   xlsxConsent: 'Đồng ý',
@@ -713,6 +721,9 @@ export const vi = {
   xlsxNoteOld: 'Kết quả cũ là từ lần kiểm tra trước, đến nay có thể đã khác.',
 
   resultSuffix: 'ket-qua',
+  reportKept: ({ path, moved }) => `${path} là kết quả của danh sách hoặc cột khác, hoặc đã có người sửa, nên được giữ nguyên. Kết quả nằm ở ${moved}`,
+  listEncoding:
+    'File này lưu chữ theo kiểu cũ nên tên có dấu sẽ bị sai. Hãy mở bằng Excel, lưu lại thành "Excel Workbook (.xlsx)" hoặc "CSV UTF-8" rồi dùng file đó.',
   // #endregion excel
 
   // #region consent
@@ -900,6 +911,18 @@ export const vi = {
   acctDoneThen: 'Giờ quay lại việc bạn đang làm.',
   acctFailTitle: ({ app, account }) => `Chưa đăng nhập được tài khoản "${account}" của ${app}`,
   acctFailNothing: 'Chưa có gì mới được lưu.',
+  acctLeaveHint: 'Muốn dừng đăng nhập và quay lại, bấm Esc hoặc b.',
+  acctLeaveHintPlain: 'Muốn dừng đăng nhập và quay lại, bấm Ctrl+C.',
+  tgCodesTaken: 'Đã nhận hai mã. Khi Telegram chấp nhận, chúng sẽ được lưu lại.',
+  tgChangeCodes: 'Đổi hai mã Telegram (api_id và api_hash)',
+  tgChangeCodesWhy: 'Dùng khi hai mã đang lưu bị nhập sai hoặc không còn dùng được. Mọi tài khoản Telegram dùng chung hai mã này. Mã cũ được giữ đến khi Telegram chấp nhận mã mới.',
+  tgCodesRefusedTitle: 'Telegram không chấp nhận api_id và api_hash này',
+  tgCodesRefusedWhy: 'Thường là do gõ nhầm hoặc chép thiếu. Hãy mở lại https://my.telegram.org/apps và chép lại cả hai mã.',
+  tgCodesNotKept: 'Hai mã vừa nhập không được lưu.',
+  tgCodesOldKept: 'Hai mã vừa nhập không được lưu. Hai mã lưu từ trước vẫn còn nguyên.',
+  tgCodesOldRefused: 'Đây là hai mã đang lưu. Chúng được giữ đến khi Telegram chấp nhận hai mã mới.',
+  tgCodesPending: 'Hai mã Telegram vừa nhập chưa được lưu. Chương trình chỉ nhớ chúng đến khi bạn thoát.',
+  tgCodesRetype: 'Nhập lại hai mã',
   acctFailRetry: 'Thử lại',
   // #endregion accounts
 

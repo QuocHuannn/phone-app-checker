@@ -55,6 +55,12 @@ export interface AdapterContext {
   lang?: Lang;
   /** What the person chose for this login (menu choices or command-line flags). Only `login` reads it. */
   loginChoice?: LoginChoice;
+  /**
+   * Aborted when the person leaves a login that is waiting, never while a question is open: those have their own way
+   * back. Only `login` reads it: it then closes its connection, saves nothing any more, sends no logout and rejects with
+   * `PromptCancelled`. A login whose credentials are being saved already is finished instead.
+   */
+  signal?: AbortSignal;
 }
 
 export interface Session {

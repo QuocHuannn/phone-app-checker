@@ -5,6 +5,7 @@ import { inspect } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as LinejsBase from '@evex/linejs/base';
 import { lineAdapter } from '../src/adapters/line.ts';
+import { PromptCancelled } from '../src/prompt.ts';
 import { AccountBanned, RateLimited, type AdapterContext, type PhoneNumber } from '../src/types.ts';
 import { expectMode } from './helpers/modes.ts';
 
@@ -23,7 +24,7 @@ const fake = vi.hoisted(() => ({
   loginError: undefined as unknown,
   /** Fails the request linejs makes right after the token was issued (or the first one of a saved login). */
   followUpError: undefined as unknown,
-  init: undefined as undefined | { device: string; storage: FakeStorage; legy?: unknown },
+  init: undefined as undefined | { device: string; storage: FakeStorage; legy?: unknown; fetch?: (request: Request) => Promise<Response> },
   /** Token the client carries when it makes the first request of a saved login. */
   loginToken: undefined as string | undefined,
   duringQr: undefined as undefined | ((emit: (event: string, value: string) => void, storage: FakeStorage) => void | Promise<void>),
@@ -431,5 +432,45 @@ describe('line login()', () => {
     } finally {
       console.log = original;
     }
+  });
+});
+
+describe('leaving a line login', () => {
+  const file = (name: string): string => join(dir, name);
+
+  it('while the code waits to be scanned keeps everything as it was, also when LINE issues a token afterwards', async () => {
+    const stop = new AbortController();
+    saveAuth();
+    writeFileSync(file('line-storage.json'), '{"refreshToken":"old"}');
+    const shown = Promise.withResolvers<void>();
+    fake.duringQr = async (emit, storage) => {
+      emit('qrcall', 'https://line.me/R/au/q/abc');
+      await storage.set('refreshToken', 'half');
+      shown.resolve();
+      await new Promise(() => {});
+    };
+    const left = expect(lineAdapter.login({ ...ctx(), signal: stop.signal })).rejects.toBeInstanceOf(PromptCancelled);
+    await shown.promise;
+    stop.abort();
+    stop.abort();
+    await left;
+    fake.emit?.('update:authtoken', 'token-late');
+    expect(savedAuth()).toEqual({ authToken: 'token-1', device: 'DESKTOPWIN' });
+    expect(readFileSync(file('line-storage.json'), 'utf8')).toBe('{"refreshToken":"old"}');
+    expect(fake.closed).toBeGreaterThan(0);
+    await expect(fake.init?.fetch?.(new Request('https://legy.line-apps.com/'))).rejects.toThrow();
+  });
+
+  it('just after LINE has issued the token, the login is complete', async () => {
+    const stop = new AbortController();
+    const said: string[] = [];
+    fake.duringQr = (emit) => {
+      emit('update:authtoken', 'token-7');
+      stop.abort();
+    };
+    fake.issued = undefined;
+    await lineAdapter.login({ ...ctx(), signal: stop.signal, log: (message) => said.push(message) });
+    expect(savedAuth()).toMatchObject({ authToken: 'token-7' });
+    expect(said).toEqual([]);
   });
 });

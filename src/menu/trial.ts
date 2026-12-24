@@ -1,6 +1,8 @@
 import { accessSync, constants, existsSync, statSync } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
 import type { Config } from '../config.ts';
+import type { ConsentFacts } from '../consent.ts';
+import type { RunInput } from '../history.ts';
 import { translator, type Translator } from '../i18n/index.ts';
 import type { LeftReason } from '../outcome.ts';
 import { freeSibling } from '../report.ts';
@@ -8,11 +10,13 @@ import { TRIAL_MIN_ANSWERS, TRIAL_MIN_EACH, type TrialRun, type TrialScore, type
 import { APPS, type App } from '../types.ts';
 import { formatLocalTime, type Paint, type Ui } from '../ui.ts';
 import { UserError } from '../user-error.ts';
+import { columnLabel } from './columns.ts';
 import { configOrReport, errorText, recentsFor, shown, type MenuContext } from './context.ts';
-import type { InputChoice, TrialFile } from './data.ts';
-import { normalizeDroppedPath, pickList } from './input.ts';
+import type { InputChoice, KnownList, TrialFile } from './data.ts';
+import { normalizeDroppedPath } from './input.ts';
+import { isChanged, pickList, type ChosenList } from './list-plan.ts';
 import { appChoice, appChoices, roomCell, shouldRetry, whyNotAsked, type AppChoice } from './lookup.ts';
-import { back, go, replace, type Nav } from './nav.ts';
+import { back, go, replace, type Nav, type ScreenParams } from './nav.ts';
 import { askText } from './prompts.ts';
 import { runTrial } from './run.ts';
 import { pickMany, showPanel, type Panel, type PanelAction, type PanelRow, type Text } from './widgets.ts';
@@ -70,7 +74,7 @@ const whyOff = (app: TrialApp, tr: Translator): string | undefined => (app.known
 
 /** What the trial will ask, app by app; Enter starts it with the ticked ones. */
 export function trialPlanPanel(
-  { path, people, invalidRows, apps, ticked }: { path: string; people: number; invalidRows: readonly number[]; apps: readonly TrialApp[]; ticked: readonly App[] },
+  { path, people, invalidRows, consent, withheld = 0, apps, ticked }: { path: string; people: number; invalidRows: readonly number[]; consent?: Pick<ConsentFacts, 'title' | 'column'> | undefined; withheld?: number; apps: readonly TrialApp[]; ticked: readonly App[] },
   ui: Ui,
   tr: Translator,
   now: number,
@@ -78,7 +82,11 @@ export function trialPlanPanel(
   const short = apps.filter(({ app, state, room, known }) => ticked.includes(app) && state === 'ready' && room < known);
   return {
     title: tr('trialPlanTitle', { file: shown(basename(path)) }),
-    body: [tr('trialPeople', { count: people }), ...(invalidRows.length > 0 ? [tr('trialInvalidRows', { rows: rowList(invalidRows, ui) })] : [])],
+    body: [
+      tr('trialPeople', { count: people }),
+      ...(consent === undefined ? [] : [`${tr('planLabelAgree')}: ${tr('planAgreeLeftOut', { title: columnLabel(tr, consent.title, consent.column), count: withheld })}`]),
+      ...(invalidRows.length > 0 ? [tr('trialInvalidRows', { rows: rowList(invalidRows, ui) })] : []),
+    ],
     columns: [{ title: tr('dashColApp') }, { title: tr('trialColKnown'), align: 'right' }, { title: tr('oneColRoom') }],
     rows: apps.map((app): PanelRow<App> => {
       const off = whyOff(app, tr);
@@ -217,17 +225,24 @@ async function makeTemplate(menu: MenuContext, cfg: Config): Promise<Nav | undef
     const panel = trialTemplatePanel(path, { canOpen: host.openFile !== undefined, ...(notice === undefined ? {} : { notice }) }, tr);
     const result = await showPanel(menu, panel, notice === undefined ? {} : { focus: 'filled' });
     if (result === undefined) return undefined;
-    if (result.value === 'filled') return tryFile(menu, cfg, { path });
+    if (result.value === 'filled') return tryTemplate(menu, cfg, path);
     notice = tr((await host.openFile?.(path)) === true ? 'trialOpened' : 'trialOpenFailed');
   }
 }
 
-/** Let the user pick a filled file. */
-async function pickFile(menu: MenuContext, cfg: Config): Promise<Nav | undefined> {
-  const chosen = await pickList(menu, cfg, { purpose: translator(menu.lang)('trialNeedsAnswers') });
-  if (chosen === undefined) return undefined;
-  const { path, sheet, column, consentColumn, consentYes } = chosen;
-  return tryFile(menu, cfg, { path, sheet, column, consentColumn, consentYes });
+/** Let the user pick a filled file, or go on with the one that is `known`, asking only what is not certain about it. */
+async function pickFile(menu: MenuContext, cfg: Config, known?: KnownList): Promise<Nav | undefined> {
+  const chosen = await pickList(menu, cfg, { known, purpose: translator(menu.lang)('trialNeedsAnswers') });
+  return chosen === undefined ? undefined : tryFile(menu, cfg, chosen);
+}
+
+/** The empty file, once the user says that it is filled in. */
+async function tryTemplate(menu: MenuContext, cfg: Config, path: string): Promise<Nav | undefined> {
+  const known: KnownList = { input: { path }, source: undefined };
+  // Without an answer in it there is nothing to ask about its columns yet.
+  const next = await untilReadable(menu, known.input);
+  if (next === undefined) return undefined;
+  return pickFile(menu, cfg, next === 'other' ? undefined : known);
 }
 
 /** Read the file as a trial, or say why it cannot be one, to a person who fills it in a spreadsheet. */
@@ -244,7 +259,7 @@ async function readFile(menu: MenuContext, choice: InputChoice): Promise<TrialFi
 }
 
 /** Without an app that could be asked: say why for each, and lead to the login. */
-async function showNoneToAsk(menu: MenuContext, cfg: Config, panel: Panel<App>, apps: readonly TrialApp[]): Promise<Nav | undefined> {
+async function showNoneToAsk(menu: MenuContext, cfg: Config, panel: Panel<App>, apps: readonly TrialApp[], list: KnownList): Promise<Nav | undefined> {
   const tr = translator(menu.lang);
   const needsLogin = apps.some(({ known }) => known > 0);
   const result = await showPanel<'login' | 'other'>(menu, {
@@ -257,34 +272,45 @@ async function showNoneToAsk(menu: MenuContext, cfg: Config, panel: Panel<App>, 
     actions: [...(needsLogin ? [{ value: 'login' as const, label: tr('oneLogIn') }] : []), { value: 'other', label: tr('trialOther') }],
   });
   if (result === undefined) return undefined;
-  return result.value === 'other' ? pickFile(menu, cfg) : replace(go('login', { then: go('trial') }));
+  return result.value === 'other' ? pickFile(menu, cfg) : replace(go('login', { then: go('trial', { list }) }));
+}
+
+/** The trial in a file, while the user corrects it in a spreadsheet; `other`: another file, `undefined`: back. */
+async function untilReadable(menu: MenuContext, choice: InputChoice, source?: RunInput): Promise<TrialFile | 'other' | 'changed' | undefined> {
+  for (;;) {
+    const trial = await readFile(menu, choice);
+    if (!('reason' in trial)) return trial;
+    const next = await showPanel(menu, trialProblemPanel(choice.path, trial.reason, trial.invalidRows, menu.ui, translator(menu.lang)));
+    if (next === undefined) return undefined;
+    if (next.value === 'other') return 'other';
+    if (source !== undefined && isChanged(choice.path, source)) return 'changed';
+  }
 }
 
 /** From a file to its result. `undefined`: back to the start of the trial. */
-async function tryFile(menu: MenuContext, cfg: Config, choice: InputChoice): Promise<Nav | undefined> {
+async function tryFile(menu: MenuContext, cfg: Config, list: ChosenList): Promise<Nav | undefined> {
   const { ui, data } = menu;
   const tr = translator(menu.lang);
-  let trial = await readFile(menu, choice);
-  while ('reason' in trial) {
-    const next = await showPanel(menu, trialProblemPanel(choice.path, trial.reason, trial.invalidRows, ui, tr));
-    if (next === undefined) return undefined;
-    if (next.value === 'other') return pickFile(menu, cfg);
-    trial = await readFile(menu, choice);
-  }
+  const { input: choice, source, parsed } = list;
+  const trial = await untilReadable(menu, choice, source);
+  if (trial === undefined) return undefined;
+  if (trial === 'other' || trial === 'changed') return pickFile(menu, cfg, trial === 'changed' ? list : undefined);
   const { people, invalidRows } = trial;
   // It is needed again to go on another day.
   recentsFor(menu, cfg)?.add(choice.path);
 
   const accounts = data.accountViews();
   const apps = trial.apps.map(({ app, known, enabled }): TrialApp => ({ ...appChoice(app, enabled, accounts), known }));
-  const panelOf = (ticked: readonly App[]): Panel<App> => trialPlanPanel({ path: choice.path, people: people.length, invalidRows, apps, ticked }, ui, tr, menu.now());
+  const panelOf = (ticked: readonly App[]): Panel<App> => trialPlanPanel({ path: choice.path, people: people.length, invalidRows, consent: parsed.consent, withheld: parsed.kinds.no_consent, apps, ticked }, ui, tr, menu.now());
   const usable = apps.filter((app) => whyOff(app, tr) === undefined);
-  if (usable.length === 0) return showNoneToAsk(menu, cfg, panelOf([]), apps);
+  if (usable.length === 0) return showNoneToAsk(menu, cfg, panelOf([]), apps, list);
   const picked = await pickMany(menu, panelOf, { ticked: usable.filter(({ enabled }) => enabled).map(({ app }) => app), required: tr('appsPickNone') });
   if (picked === undefined) return undefined;
 
   let askAgain = false;
   for (;;) {
+    // The columns may stand elsewhere by now.
+    if (isChanged(choice.path, source)) return pickFile(menu, cfg, list);
     const result = await runTrial(menu, { input: choice, apps: picked, askAgain, wait: false });
     if (result.trial === undefined) {
       if (await shouldRetry(menu, result)) continue;
@@ -299,9 +325,13 @@ async function tryFile(menu: MenuContext, cfg: Config, choice: InputChoice): Pro
 }
 
 /** "5 Trial run": an empty file to fill or a filled one, what it will ask, and how the answers compare with the known ones. */
-export async function trialScreen(menu: MenuContext): Promise<Nav> {
+export async function trialScreen(menu: MenuContext, params: ScreenParams['trial']): Promise<Nav> {
   const cfg = configOrReport(menu);
   if (cfg === undefined) return back;
+  if (params !== undefined) {
+    const nav = await pickFile(menu, cfg, params.list);
+    if (nav !== undefined) return nav;
+  }
   for (;;) {
     const start = await showPanel(menu, trialStartPanel(appChoices(menu.data), translator(menu.lang)));
     if (start === undefined) return back;

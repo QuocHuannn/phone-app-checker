@@ -18,8 +18,9 @@ if (step === 'write') {
   const written = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', fileURLToPath(import.meta.url), folder, 'write'], { stdio: 'inherit' });
   if (written.status !== 0) process.exit(1);
   // Counted right after a garbage collection, so the numbers are what is really held and the same in every run.
+  // One collection is not enough: it can finish a marking that began while a buffer was still in use, and count that buffer as held.
   const used = () => {
-    globalThis.gc?.();
+    for (let n = 0; n < 5; n += 1) globalThis.gc?.();
     return process.memoryUsage();
   };
   // The heap limit does not cover buffers and long texts. Most of them are alive when the library turns the sheet into text.

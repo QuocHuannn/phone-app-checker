@@ -169,6 +169,17 @@ describe('the record of a run', () => {
     writeFileSync(list, 'Hotline 0283 822 1234,n\n0912345678,x\n');
     await check('--column', '1');
     expect(readFileSync(join(data, 'runs.json'), 'utf8')).not.toMatch(/Hotline|0283|822 1234/);
+    // Not as a hash either: all the numbers there are could be tried against one.
+    expect(runs()[0]?.input).not.toHaveProperty('titleMark');
+    // Any other title that is not kept as text has a hash, with a salt of its own each time.
+    writeFileSync(list, `${'Số điện thoại của khách hàng thân thiết năm nay'},n\n0912345678,x\n`);
+    await check('--column', '1');
+    const first = runs()[0]?.input?.titleMark;
+    now += DAY;
+    await check('--column', '1', '--max-age', '0');
+    expect(first).toMatch(/^[\w-]{16}:[\w-]{22}$/);
+    expect(runs()[0]?.input?.titleMark).not.toBe(first);
+    expect(readFileSync(join(data, 'runs.json'), 'utf8')).not.toContain('thân thiết');
   });
 
   it('left running by a process that is gone is an interrupted run', async () => {
@@ -245,8 +256,56 @@ describe('going on with a job', () => {
     writeFileSync(list, `phone,old phone\n${Array.from({ length: 40 }, (_, n) => `${phone(n)},${phone(500 + n)}`).join('\n')}`);
     asked = [];
     now += DAY;
-    await expect(resume()).rejects.toMatchObject({ key: 'jobColumnMoved' });
+    await expect(resume()).rejects.toMatchObject({ key: 'jobListChanged', args: [{ option: '--column' }] });
     expect(asked).toEqual([]);
+    // Saying which one it is settles it.
+    expect(await resume('--column', 'phone')).toBe(10);
+  });
+
+  const people = [['Lan', 'yes'], ['Minh', 'no'], ['Hoa', 'yes']];
+  const withConsent = (title: string, front: readonly string[] = []): void =>
+    writeFileSync(list, [['name', 'phone', ...front, title], ...people.map(([name = '', answer = ''], n) => [name, phone(n), ...front.map(() => 'yes'), answer])].map((row) => row.join(',')).join('\n'));
+
+  it.each([
+    ['a plain one', 'Consent', []],
+    ['one with a date in it', 'Dong y tu 01/12/2026', []],
+    ['a long one', 'Khach dong y cho kiem tra ung dung nhan tin', []],
+    ['none', '', []],
+  ])('never takes another column for the consent, whatever its title is: %s', async (_name, title, front) => {
+    configure({ dailyCap: 1 });
+    withConsent(title, front);
+    await check('--column', '2', '--consent-column', '3');
+    withConsent(title, ['VIP']);
+    now += DAY;
+    asked = [];
+    await expect(resume()).rejects.toMatchObject({ key: 'jobListChanged', args: [{ option: '--consent-column' }] });
+    expect(asked).toEqual([]);
+    expect(await resume('--consent-column', '4')).toBe(1);
+    expect(asked).toEqual([`+84${phone(2).slice(1)}`]);
+  });
+
+  it('goes on without a question when a long title proves that the changed list is the same', async () => {
+    configure({ dailyCap: 1 });
+    withConsent('Khach dong y cho kiem tra ung dung nhan tin');
+    await check('--consent-column', '3');
+    const before = readFileSync(list, 'utf8');
+    writeFileSync(list, `${before}\nChi,${phone(9)},yes`);
+    now += DAY;
+    expect(await resume()).toBe(1);
+  });
+
+  it('stops when the sheets of a workbook changed places', async () => {
+    list = join(dir, 'list.xlsx');
+    const sheet = (name: string, from: number) => ({ name, rows: [['SĐT'], ...Array.from({ length: 3 }, (_, n) => [phone(from + n)])] });
+    const december = sheet('Tháng 12-2026', 0);
+    const refused = sheet('Không đồng ý', 100);
+    configure({ dailyCap: 1 });
+    writeTestWorkbook(list, [december, refused]);
+    await check('--sheet', '1');
+    writeTestWorkbook(list, [refused, december]);
+    now += DAY;
+    await expect(resume()).rejects.toMatchObject({ key: 'jobListChanged', args: [{ option: '--sheet' }] });
+    expect(await resume('--sheet', 'Tháng 12-2026')).toBe(1);
   });
 
   it('goes on with a changed list whose columns are the same', async () => {

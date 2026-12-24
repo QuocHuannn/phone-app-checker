@@ -24,7 +24,10 @@ export interface ReportStamp {
   mtimeMs: number;
 }
 
-/** How to read the phone list of a run again. Positions and titles only; a title is absent when it could be customer data. */
+/**
+ * How to read the phone list of a run again. Positions and titles only; a title that could be customer data is absent, and so
+ * is its mark (see `markOf` in job.ts) when it could be a phone number.
+ */
 export interface RunInput {
   format: 'csv' | 'xlsx';
   size: number;
@@ -33,11 +36,16 @@ export interface RunInput {
   width: number;
   /** Name of the sheet, or its 1-based position when the name could be customer data. */
   sheet?: string;
+  sheetMark?: string;
   /** 1-based, like `consentColumn`. */
   column: number;
   columnTitle?: string;
+  titleMark?: string;
   consentColumn?: number;
   consentTitle?: string;
+  consentMark?: string;
+  /** Marks of the unclear answers the user counted as a yes; present, maybe empty, when there were any. */
+  consentYesMarks?: string[];
 }
 
 /** How far a job is on one app: `needed` numbers to ask about, `tried` of them asked at least once (or answered before). */
@@ -83,11 +91,29 @@ export interface RunEntry {
   progress?: Partial<Record<App, AppProgress>>;
 }
 
+/**
+ * A result file this program wrote: by a check, beside one, or by a rebuild. It proves that a file may be replaced (same
+ * list, nobody changed it since), and lets an erasure name every file that can hold a number. It is never a reason to
+ * delete one.
+ */
+export interface OutputEntry extends ReportStamp {
+  /** Absolute. */
+  path: string;
+  at: number;
+  /** Absolute path of the phone list it was made from, with the 1-based positions of the phone column and the sheet. */
+  csv: string;
+  column: number;
+  sheet?: number;
+}
+
 interface RunFile {
   runs: RunEntry[];
+  outputs: OutputEntry[];
 }
 
 const RUN_LIMIT = 20;
+/** More than the runs: a result stays where it is long after its run left the list. */
+const OUTPUT_LIMIT = 500;
 const FILE_NAME = 'runs.json';
 
 const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
@@ -119,7 +145,7 @@ const isText = (value: unknown): value is string => typeof value === 'string';
 function parseInput(value: unknown): RunInput | undefined {
   const raw = value as Partial<RunInput> | null | undefined;
   if (raw === null || typeof raw !== 'object' || (raw.format !== 'csv' && raw.format !== 'xlsx')) return undefined;
-  const { format, size, mtimeMs, width, column, sheet, columnTitle, consentColumn, consentTitle } = raw;
+  const { format, size, mtimeMs, width, column, sheet, sheetMark, columnTitle, titleMark, consentColumn, consentTitle, consentMark, consentYesMarks } = raw;
   if (!isCount(size) || !isCount(mtimeMs) || !isCount(width) || !isCount(column)) return undefined;
   return {
     format,
@@ -128,9 +154,13 @@ function parseInput(value: unknown): RunInput | undefined {
     width,
     column,
     ...(isText(sheet) ? { sheet } : {}),
+    ...(isText(sheetMark) ? { sheetMark } : {}),
     ...(isText(columnTitle) ? { columnTitle } : {}),
+    ...(isText(titleMark) ? { titleMark } : {}),
     ...(isCount(consentColumn) ? { consentColumn } : {}),
     ...(isText(consentTitle) ? { consentTitle } : {}),
+    ...(isText(consentMark) ? { consentMark } : {}),
+    ...(Array.isArray(consentYesMarks) ? { consentYesMarks: consentYesMarks.filter(isText) } : {}),
   };
 }
 
@@ -211,11 +241,21 @@ export function stampOf(report: string): ReportStamp | undefined {
   return stat === undefined ? undefined : { size: stat.size, mtimeMs: stat.mtimeMs };
 }
 
+function parseOutput(value: unknown): OutputEntry | undefined {
+  const raw = value as Partial<OutputEntry> | null | undefined;
+  const stamp = parseStamp(raw);
+  if (raw === null || raw === undefined || stamp === undefined) return undefined;
+  const { path, at, csv, column, sheet } = raw;
+  if (!isText(path) || !isCount(at) || !isText(csv) || !isCount(column)) return undefined;
+  return { path, at, csv, column, ...(isCount(sheet) ? { sheet } : {}), ...stamp };
+}
+
 function parseRuns(text: string): RunFile | undefined {
   try {
     const raw = JSON.parse(text) as Partial<RunFile>;
     const runs = (raw.runs ?? []).map(parseRun).filter((run): run is RunEntry => run !== undefined).slice(0, RUN_LIMIT);
-    return { runs };
+    const outputs = (Array.isArray(raw.outputs) ? raw.outputs : []).map(parseOutput).filter((output): output is OutputEntry => output !== undefined);
+    return { runs, outputs };
   } catch {
     return undefined;
   }
@@ -253,7 +293,7 @@ export class RunHistory {
     } catch {
       // Missing or unreadable file: nothing remembered yet.
     }
-    return text === '' ? { runs: [] } : (parseRuns(text) ?? { runs: [] });
+    return (text === '' ? undefined : parseRuns(text)) ?? { runs: [], outputs: [] };
   }
 
   /**
@@ -273,6 +313,20 @@ export class RunHistory {
     return this.read().runs;
   }
 
+  /** The result files this program wrote, newest first. */
+  outputs(): OutputEntry[] {
+    return this.read().outputs;
+  }
+
+  /** Remember a result file as it is right after it was written. */
+  wrote({ path, ...source }: Omit<OutputEntry, keyof ReportStamp>): void {
+    const stamp = stampOf(path);
+    if (stamp === undefined) return;
+    const { runs, outputs } = this.read();
+    const entry = { path: resolve(path), ...source, csv: resolve(source.csv), ...stamp };
+    this.write({ runs, outputs: [entry, ...outputs.filter((other) => other.path !== entry.path)].slice(0, OUTPUT_LIMIT) });
+  }
+
   /**
    * Remember a run (newest first, capped at twenty); a no-op when the file cannot be written. A run with the `id` of an
    * earlier one takes its place: it says how the job stands now.
@@ -284,9 +338,33 @@ export class RunHistory {
       report: resolve(run.report),
       log: run.log === '' ? '' : resolve(run.log),
     };
-    const others = this.read().runs.filter((other) => other.id === undefined || other.id !== entry.id);
-    this.write({ runs: [entry, ...others].slice(0, RUN_LIMIT) });
+    const { runs, outputs } = this.read();
+    const others = runs.filter((other) => other.id === undefined || other.id !== entry.id);
+    this.write({ runs: [entry, ...others].slice(0, RUN_LIMIT), outputs });
   }
+}
+
+/** The times in a report, as `toISOString` writes them. */
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+/**
+ * Whether a report CSV still is as some release of this tool writes it: no byte order mark or line ends of a spreadsheet
+ * program, no other column, and no cell that says something else. For results that no record vouches for.
+ */
+export function isUnchangedReport(path: string): boolean {
+  const text = readFileSync(path, 'utf8');
+  if (text.startsWith('\uFEFF') || /^[^\n]*\r\n/.test(text)) return false;
+  const [header = [], ...records] = parse(text, { skip_empty_lines: false, relax_column_count: true }) as string[][];
+  if (!isReportHeader(header.join(','))) return false;
+  const allowed = (name: string, cell: string): boolean => {
+    if (name === 'input') return true;
+    if (name === 'e164') return cell === '' || /^\+\d+$/.test(cell);
+    if (name === 'country') return /^(?:[A-Z]{2})?$/.test(cell);
+    if (name.endsWith('_at')) return cell === '' || ISO_TIME.test(cell);
+    if (name.endsWith('_stale')) return ['', 'yes', 'no'].includes(cell);
+    return (STATUSES as readonly string[]).includes(cell);
+  };
+  return records.every((record) => record.length === header.length && record.every((cell, column) => allowed(header[column] ?? '', cell)));
 }
 
 /**

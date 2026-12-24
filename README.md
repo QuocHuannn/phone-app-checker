@@ -84,7 +84,7 @@ These are the real screens before and after a check, with made-up numbers and ma
 
 Also:
 
-- **Lists:** Excel (`.xlsx`) and CSV in any usual encoding; finds the sheet and the phone column, asks when it cannot tell, and warns about columns with somebody else's numbers; optional consent column.
+- **Lists:** Excel (`.xlsx`) and CSV saved as UTF-8 or Unicode text (UTF-16); a CSV in an older encoding is refused with a hint how to save it again, so that names never come out wrong; finds the sheet and the phone column, asks when it cannot tell, and warns about columns with somebody else's numbers; optional consent column.
 - **Before a check:** a plan with what each app has to be asked, how long it takes and what does not fit into today.
 - **Results:** a workbook with all your rows and columns, one column per app and one sheet per app with the people found, and a CSV for other programs. Cells that a spreadsheet would run as a formula are made harmless.
 - **Accounts:** several per app; what each can still do today; a rest after a throttle, which is kept.

@@ -27,7 +27,7 @@ export const ms = {
   commandError: ({ error }) => `Ralat: ${error}`,
   commandFailed: ({ code }) => `Arahan gagal (kod ${code}). Anda kekal dalam menu.`,
   configUnreadable: ({ reason }) => `Konfigurasi tidak dapat dibaca: ${reason}`,
-  configFixHint: ({ file }) => `Buka fail ${file} untuk membetulkannya, kemudian jalankan phone-app-checker doctor untuk memeriksa butiran.`,
+  configFixHint: ({ file }) => `Buka fail ${file} dan betulkannya, kemudian cuba lagi.`,
 
   checkNoAccounts: 'Belum ada akaun yang log masuk, jadi belum boleh menyemak.',
   checkStarting: ({ apps }) => `Memulakan semakan dengan: ${apps}. Ia mungkin mengambil masa yang lama; tekan Ctrl+C sekali untuk berhenti dan menyimpan keputusan.`,
@@ -74,7 +74,6 @@ export const ms = {
   telegramApiIdLooksLikeHash: 'Itu nampaknya api_hash (kod panjang). api_id ialah nombor pendek yang dipaparkan di atasnya.',
   telegramApiHashLooksLikeId: 'Itu nampaknya api_id (nombor pendek). api_hash ialah kod panjang 32 aksara yang dipaparkan di bawahnya.',
   telegramApiHashLength: ({ count }) => `api_hash yang anda taip mempunyai ${count} aksara; ia perlu tepat 32 (0-9 dan a-f). Salin semula, tanpa sebarang aksara sebelum atau selepasnya.`,
-  telegramCredentialsSaved: 'api_id dan api_hash telah disimpan. Anda tidak akan ditanya lagi.',
   telegramSaveFailed: ({ reason }) => `Tidak dapat menyimpan api_id / api_hash: ${reason}`,
   telegramLinked: ({ who }) => `Akaun Telegram dipautkan: ${who}.`,
 
@@ -166,10 +165,11 @@ export const ms = {
   matrixErrLimited: ({ reason }) => `Pelayan identiti Matrix sedang mengehadkan carian pada akaun ini (${reason}).`,
   spinConnecting: 'Menyambung ke Telegram...',
   spinWaitingScan: 'Menunggu anda mengimbas kod...',
+  spinWaitingLeave: 'Menunggu anda mengimbas kod (Esc atau b: berhenti dan kembali)',
   keyHintNavigate: '↑↓ alih',
   keyHintSelect: 'Enter pilih',
   keyHintBack: 'Esc atau b kembali',
-  keyHintQuit: 'q keluar',
+  keyHintQuit: 'Esc atau q keluar',
   keyHintRowKey: 'atau tekan kekunci di depan baris',
   keyHintTick: 'bar ruang tandakan',
   keyHintDone: 'Enter siap',
@@ -301,6 +301,7 @@ export const ms = {
   dashHintStop: 'Ctrl+C berhenti dan menyimpan keputusan (jalankan lagi untuk sambung)',
   dashHintPower: 'biarkan komputer hidup dan dicas',
   dashStopping: 'Berhenti: menunggu kumpulan semasa siap',
+  dashStoppingAgain: 'Ctrl+C sekali lagi terus menutup program tanpa fail keputusan. Jawapan sedia ada disimpan dan semakan boleh disambung kemudian.',
   dashDetailsFile: ({ path }: { path: string }) => `Log terperinci: ${path}`,
   notifyAccountDisabled: ({ app }: { app: string }) => `Satu akaun ${app} tidak boleh digunakan lagi. Akaun dan aplikasi lain diteruskan; lihat skrin Akaun.`,
   notifyComplete: ({ done, total }: { done: number; total: number }) => `Semakan siap: ${done} daripada ${total}.`,
@@ -448,10 +449,9 @@ export const ms = {
   homeAttention: ({ count }) => `${count} perlu ditangani`,
   homeLeftToday: ({ left, cap }) => `baki ${left} daripada ${cap} nombor hari ini`,
   homeUsedUp: ({ time }) => `had hari ini telah habis, boleh lagi mulai ${time}`,
-  homeLimited: ({ time }) => `dihadkan hingga ${time}`,
   homeBlocked: 'disekat atau dilog keluar, tekan 3 untuk menanganinya',
   homeLoggedOut: 'log masuk hilang, tekan 3 untuk log masuk semula',
-  homeSomeLimited: ({ count }) => `${count} dihadkan`,
+  homeSomeLimited: ({ count }) => `${count} sedang berehat`,
   homeNotSetUp: ({ apps }) => `belum ada akaun: ${apps}`,
   homeNoAccount: 'Belum ada akaun yang log masuk, jadi belum ada nombor yang boleh disemak.',
   homeNoAccountNext: 'Tekan 3 untuk log masuk akaun, atau H untuk membaca panduan dahulu.',
@@ -459,10 +459,10 @@ export const ms = {
   homeJobLeft: ({ count }) => `baki ${count} semakan`,
   homeJobWrite: 'tinggal menulis fail keputusan',
   homeJobChanged: 'fail berubah',
+  homeJobGone: 'fail tidak ditemui',
   homeJobChangedMore: 'Fail ini diubah selepas semakan terakhir. Anda melihat rancangannya semula sebelum sebarang nombor disemak.',
   homeJobReading: 'Sambung semakan yang belum selesai (membaca senarai...)',
-  homeJobMissing: ({ file, folder, left }) =>
-    `Semakan ${file} (${left}) belum boleh disambung: fail tiada lagi dalam ${folder}. Letakkan fail semula di situ untuk menyambung.`,
+  homeJobMissing: ({ folder }) => `Fail tiada lagi di ${folder}. Tekan C untuk menunjukkan tempatnya sekarang, atau untuk melangkau semakan ini.`,
   homeConfigProblem: 'Fail tetapan tidak dapat dibaca, jadi buat masa ini tiada apa yang boleh disemak.',
   homeConfigFix: ({ file }) => `Cara membetulkannya: buka ${file}, betulkan bahagian yang disebut di atas, kemudian simpan.`,
   homeConfigReset: ({ retry }) =>
@@ -539,6 +539,7 @@ export const ms = {
   // Choosing the list, its sheet and its columns.
   listTitle: 'Pilih senarai nombor telefon',
   listDrop: 'Seret fail Excel (.xlsx) atau CSV ke tetingkap ini, atau pilih fail yang pernah digunakan.',
+  listDropOnly: 'Seret fail Excel (.xlsx) atau CSV ke tetingkap ini.',
   listIntro: 'Seret fail Excel (.xlsx) atau CSV ke tetingkap ini, atau taip lokasi fail. Kemudian tekan Enter.',
   listAsk: 'Fail senarai',
   listType: 'Taip atau tampal lokasi fail',
@@ -560,6 +561,7 @@ export const ms = {
   columnNotFound: 'Tiada lajur yang kelihatan seperti nombor telefon. Pilih lajur yang betul, atau kembali dan ambil fail lain.',
   columnEmpty: ({ name }) => `${name} tiada nombor telefon yang sah. Pilih lajur lain, atau kembali dan ambil fail lain.`,
   columnMoved: ({ title }) => `Lajur "${title}" tidak lagi di tempat asalnya. Pilih semula.`,
+  partUnsure: 'Senarai telah berubah sejak itu, jadi sila pilih semula untuk kepastian.',
   columnConfirm: 'Mungkin ada lebih daripada satu lajur nombor telefon. Pastikan lajur ini betul.',
   columnOther: 'Ini kelihatan seperti nombor orang lain (keluarga, pekerja, perujuk), bukan nombor pelanggan.',
   columnIsConsent: 'Sedang digunakan sebagai lajur persetujuan.',
@@ -574,7 +576,7 @@ export const ms = {
   agreeNone: 'Tiada lajur',
   agreeNoneMeans: 'semua orang dalam senarai disemak',
   unclearTitle: 'Jawapan mana yang bermaksud setuju?',
-  unclearHow: 'Tandakan yang bermaksud setuju. Yang tidak ditandakan tidak disemak. Hanya untuk semakan ini.',
+  unclearHow: 'Tandakan jawapan yang bermaksud setuju. Orang yang jawapannya tidak ditandakan tidak disemak dan keputusannya tidak dipaparkan.',
   unclearColAnswer: 'tertulis dalam fail',
   unclearColRows: 'baris',
   unclearMore: ({ count }) => `${count} jawapan lain tidak dipaparkan. Mungkin lajur ini bukan tentang persetujuan.`,
@@ -621,6 +623,12 @@ export const ms = {
   planJobSince: ({ time }) => `Bermula ${time}. Nombor yang selesai tidak ditanya lagi.`,
   planJobCut: ({ time }) => `Bermula ${time}, kemudian terputus. Jawapan yang ada masih disimpan.`,
   planJobChanged: ({ before, rows }) => `Senarai telah berubah: dahulu ${before} baris, kini ${rows}.`,
+  planListChanged: 'Senarai baru sahaja disimpan semula. Sila lihat rancangan sekali lagi.',
+  jobGiveUp: 'Langkau semakan ini, jangan tawarkan lagi (jawapan sedia ada disimpan)',
+  remakeTitle: 'Buat semula fail keputusan',
+  remakeAsksNobody: 'Hanya jawapan yang disimpan digunakan. Tiada aplikasi ditanya.',
+  remakeAgreeNone: 'tidak digunakan, keputusan memaparkan jawapan semua orang dalam senarai',
+  remakeLeftOut: ({ title, count }) => `${title}, jawapan ${count} baris tidak disertakan`,
   planJobGone: ({ name }) => `${name} tiada di tempat asalnya. Pilih semula fail itu; jawapan yang sudah ada tetap digunakan.`,
   planStart: 'Mula',
   planStartToday: 'Mula, dan berhenti pada had hari ini',
@@ -681,8 +689,8 @@ export const ms = {
   excelCompanionFailed: ({ path, reason }) => `Fail CSV tambahan ${path} tidak dapat ditulis (${reason}). Keputusan Excel sudah lengkap.`,
   jobGone: 'Semakan ini tiada lagi dalam sejarah, jadi tidak boleh disambung. Mulakan semakan baharu dengan fail yang sama: jawapan yang disimpan digunakan semula.',
   jobContinued: ({ time }) => `Menyambung semakan yang bermula pada ${time}: jawapannya disimpan sehingga seluruh senarai selesai.`,
-  jobColumnMoved: ({ title }) =>
-    `Lajur "${title}" tidak lagi berada di tempat yang sama seperti semasa semakan ini bermula. Mulakan semakan baharu dan pilih lajurnya semula; jawapan yang disimpan digunakan semula.`,
+  jobListChanged: ({ option }) =>
+    `Senarai telah berubah sejak semakan ini bermula, jadi tidak pasti lagi apakah ${option} sebelum ini. Jalankan arahan yang sama sekali lagi dengan ${option} dan nama yang betul; jawapan yang disimpan digunakan semula.`,
 
   xlsxNumber: 'Nombor piawai',
   xlsxConsent: 'Persetujuan',
@@ -712,6 +720,9 @@ export const ms = {
   xlsxNoteOld: 'Jawapan lama datang daripada semakan terdahulu dan mungkin sudah berubah.',
 
   resultSuffix: 'keputusan',
+  reportKept: ({ path, moved }) => `${path} ialah keputusan daripada senarai atau lajur lain, atau telah diubah oleh seseorang, jadi ia dibiarkan. Keputusan berada di ${moved}`,
+  listEncoding:
+    'Huruf dalam fail ini disimpan dengan cara lama, jadi nama akan menjadi salah. Buka dalam Excel, simpan sebagai "Excel Workbook (.xlsx)" atau "CSV UTF-8", kemudian gunakan fail itu.',
   // #endregion excel
 
   // #region consent
@@ -902,6 +913,18 @@ export const ms = {
   acctFailTitle: ({ app, account }) => `Akaun ${app} "${account}" belum log masuk`,
   acctFailNothing: 'Tiada apa-apa baharu yang disimpan.',
   acctFailRetry: 'Cuba lagi',
+  acctLeaveHint: 'Untuk menghentikan log masuk dan kembali, tekan Esc atau b.',
+  acctLeaveHintPlain: 'Untuk menghentikan log masuk dan kembali, tekan Ctrl+C.',
+  tgCodesTaken: 'Kedua-dua kod telah diterima. Kod disimpan sebaik sahaja Telegram menerimanya.',
+  tgChangeCodes: 'Tukar dua kod Telegram (api_id dan api_hash)',
+  tgChangeCodesWhy: 'Untuk kod tersimpan yang tersalah taip atau tidak berfungsi lagi. Semua akaun Telegram anda berkongsi kod ini. Kod lama kekal sehingga Telegram menerima yang baharu.',
+  tgCodesRefusedTitle: 'Telegram tidak menerima api_id dan api_hash ini',
+  tgCodesRefusedWhy: 'Biasanya kerana tersalah taip atau tidak disalin sepenuhnya. Buka semula https://my.telegram.org/apps dan salin kedua-dua kod sekali lagi.',
+  tgCodesNotKept: 'Kod yang anda taip tidak disimpan.',
+  tgCodesOldKept: 'Kod yang anda taip tidak disimpan. Kod yang disimpan sebelum ini tidak berubah.',
+  tgCodesOldRefused: 'Ini ialah kod yang disimpan. Kod ini kekal sehingga Telegram menerima yang baharu.',
+  tgCodesPending: 'Dua kod Telegram yang anda taip belum disimpan. Program hanya mengingatinya sehingga anda keluar.',
+  tgCodesRetype: 'Taip semula kedua-dua kod',
   // #endregion accounts
 
   // #region settings

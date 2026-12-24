@@ -2,12 +2,13 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { removeAccount, type RemovedAccount } from '../accounts.ts';
 import { compareDailyCap, listAccountNames, type Config } from '../config.ts';
+import { formatConsentYes, type ConsentFacts } from '../consent.ts';
 import { saveAppSettings, type AppSettings } from '../config-write.ts';
 import { numbersToCheck, type ParsedInput } from '../csv.ts';
 import { openRunHistory, type RunEntry, type RunInput } from '../history.ts';
 import { translator, type Lang } from '../i18n/index.ts';
 import { listSheets, readColumns, readPhoneFile, type ColumnChoices, type ReadOptions, type SheetChoice } from '../input.ts';
-import { describeInput, inputState, jobProgress, jobToContinue, movedColumn, unfinishedRun } from '../job.ts';
+import { acceptedBefore, describeInput, inputState, jobProgress, jobToContinue, movedPart, unfinishedRun, type ListPart } from '../job.ts';
 import { acquireRunLock } from '../lock.ts';
 import { NumberTrace } from '../number-trace.ts';
 import { normalizePhone } from '../phone.ts';
@@ -52,6 +53,18 @@ export interface InputChoice extends Omit<ReadOptions, 'defaultRegion' | 'table'
   path: string;
 }
 
+/** An answer of the consent column that is neither a clear yes nor a clear no, and on how many rows it stands. */
+export type UnclearAnswer = ConsentFacts['unclear'][number];
+
+/** A list and what the user has said about it. It goes along wherever the list goes, so that nothing has to be said twice or gets lost. */
+export interface KnownList {
+  input: InputChoice;
+  /** What the list looked like when all that was said; absent: nothing was, the file was only named. */
+  source: RunInput | undefined;
+  /** The unclear answers in `input.consentYes`. */
+  accepted?: readonly UnclearAnswer[];
+}
+
 export interface PlanRequest extends InputChoice {
   /** Apps to plan for. Ask for all the user can choose from: leaving some out again needs no new plan (`combineEstimates`). */
   apps: readonly App[];
@@ -59,22 +72,26 @@ export interface PlanRequest extends InputChoice {
   out?: string;
   /** The job to continue, from `lastJob`; leave it out as soon as the user picks another file, sheet or column. */
   job?: Job;
+  /** What the list looked like when the sheet and the columns were chosen. */
+  source?: RunInput;
 }
 
 /** A plan together with the list it was made from (titles, sheet, consent facts, unusable cells, countries) and where its result goes. */
 export interface CheckPlan extends Plan {
   input: ParsedInput;
   target: TargetFacts;
-  /** The column of the job that is not where it was: let the user choose it again. The check would refuse to go on. */
-  movedColumn: 'phone' | 'consent' | undefined;
+  /** What may not be where it was in `source`: let the user choose it again. */
+  moved: ListPart | undefined;
+  /** What the list looks like now. */
+  source: RunInput | undefined;
 }
 
 /** A check that is not finished, with what it takes to go on. */
 export interface Job {
   id: string;
-  /** How the list was read. Answers the user had accepted as a yes (`consentYes`) are not remembered. */
+  /** How the list was read, without the unclear answers that counted as a yes: `source` only recognises them (`acceptedBefore`). */
   input: InputChoice;
-  /** The same for `movedColumn`; also has the titles of the columns. */
+  /** What the list looked like then. */
   source: RunInput;
   /** Whether the list is still there, and whether it was changed since. */
   file: 'same' | 'changed' | 'missing';
@@ -147,6 +164,10 @@ export interface HostData {
   target: (path: string, choice: InputChoice, input: ParsedInput) => Promise<TargetFacts>;
   /** The newest job that is not finished; `undefined` when there is none. Rejects when the config cannot be read. */
   lastJob: () => Promise<Job | undefined>;
+  /** The list at `path` as its last check read it; `undefined` when none is remembered. */
+  lastList: (path: string) => KnownList | undefined;
+  /** Give a job up: it is not offered again. Its answers and its line among the saved results stay. */
+  dropJob: (id: string) => void;
   /** The sheets of a workbook with how many numbers each holds; none for a CSV. */
   sheets: (path: string) => Promise<SheetChoice[]>;
   /** The columns of a list with masked samples, for the phone and the consent column. Rejects with `SheetError` when the sheet has to be chosen first. */
@@ -247,7 +268,10 @@ function viewAccounts(cfg: Config, store: Store, now: number): AccountView[] {
 /** What the job of `run` still has to do per app, looked up in the database: an interrupted run did not write it down. */
 async function progressOf(run: RunEntry, choice: InputChoice, startedAt: number, cfg: Config, source: DataSource): Promise<RunEntry['progress']> {
   try {
-    const numbers = numbersToCheck(await readInput(choice, cfg));
+    let input = await readInput(choice, cfg);
+    const accepted = acceptedBefore(run.input, input.consent?.unclear ?? []);
+    if (accepted.length > 0) input = await readInput({ ...choice, consentYes: formatConsentYes(accepted.map(({ text }) => text)) }, cfg);
+    const numbers = numbersToCheck(input);
     const now = (source.now ?? Date.now)();
     return source.readStore?.(cfg, (store) => jobProgress(store, run.apps, numbers, { startedAt, maxAgeMs: cfg.maxAgeDays * DAY_MS, now })) ?? run.progress;
   } catch {
@@ -281,13 +305,14 @@ export function hostData(source: DataSource, lang: () => Lang): HostData {
       }
       return views ?? withEmptyStore(read);
     },
-    plan: async ({ apps, out, job, ...choice }) => {
+    plan: async ({ apps, out, job, source: was, ...choice }) => {
       const cfg = source.loadConfig();
       const input = await readInput(choice, cfg);
       const at = now();
+      const looks = describeInput(choice.path, input, choice.consentYes);
       const continued = job ?? jobToContinue(openRunHistory(cfg.dataDir)?.list() ?? [], {
         csv: choice.path,
-        input: describeInput(choice.path, input),
+        input: looks,
         apps,
         maxAgeMs: cfg.maxAgeDays * DAY_MS,
         now: at,
@@ -298,7 +323,8 @@ export function hostData(source: DataSource, lang: () => Lang): HostData {
         ...plan,
         input,
         target: await target(out ?? proposeResult(choice.path, lang(), source.cwd), choice, input, cfg),
-        movedColumn: job === undefined ? undefined : movedColumn(job.source, input),
+        moved: was === undefined ? undefined : movedPart({ csv: choice.path, input: was }, input),
+        source: looks,
       };
     },
     target: (path, choice, input) => target(path, choice, input, source.loadConfig()),
@@ -322,6 +348,15 @@ export function hostData(source: DataSource, lang: () => Lang): HostData {
         return sum + needed - yes - notFound;
       }, 0);
       return { id, input: choice, source: described, file, rows: run.rows, apps, report: run.report, startedAt, at: run.at, interrupted, left };
+    },
+    lastList: (path) => {
+      const run = openRunHistory(source.loadConfig().dataDir)?.list().find(({ csv }) => csv === path);
+      return run?.input === undefined ? undefined : { input: choiceOf(path, run.input), source: run.input };
+    },
+    dropJob: (id) => {
+      const history = openRunHistory(source.loadConfig().dataDir);
+      const run = history?.list().find((entry) => entry.id === id);
+      if (run !== undefined) history?.add({ ...run, state: 'finished' });
     },
     sheets: async (path) => listSheets(path, source.loadConfig().defaultRegion),
     columns: async ({ path, sheet }) => readColumns(path, { sheet, defaultRegion: source.loadConfig().defaultRegion }),

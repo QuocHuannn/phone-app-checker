@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { tl } from '@mtcute/node';
 import type * as Mtcute from '@mtcute/node';
 import { telegramAdapter } from '../src/adapters/telegram.ts';
+import { PromptCancelled } from '../src/prompt.ts';
 import { AccountBanned, LookupFailed, RateLimited, type AdapterContext, type PhoneNumber } from '../src/types.ts';
 
 // Test double for the mtcute client only; the adapter and mtcute's tl/RpcError are real. The lookup itself is
@@ -32,7 +33,8 @@ const fake = vi.hoisted(() => ({
   startUser: undefined as undefined | { displayName?: string; phoneNumber?: string | null },
 }));
 
-vi.mock('../src/prompt.ts', () => ({
+vi.mock('../src/prompt.ts', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   askVisible: async (question: string) => {
     if (fake.typingMs > 0) await new Promise((resolve) => setTimeout(resolve, fake.typingMs));
     return `visible:${question}`;
@@ -422,5 +424,51 @@ describe('telegram sessions from earlier versions', () => {
       after.close();
     }
     expect(logs.join('\n')).toContain('removed 1 cached peer profile');
+  });
+});
+
+describe('leaving a telegram login', () => {
+  const start = (stop: AbortController, method: 'qr' | 'code' = 'qr'): Promise<unknown> =>
+    telegramAdapter.login({ ...ctx(), signal: stop.signal, loginChoice: { method } }).then(() => 'logged in', (error: unknown) => error);
+
+  it('while the QR code waits closes the client without a logout, also when it is stopped twice', async () => {
+    const stop = new AbortController();
+    fake.qrUrls = ['tg://login?token=AAAA'];
+    fake.qrWaitForAbort = true;
+    const left = start(stop);
+    await vi.waitFor(() => expect(logs.length).toBeGreaterThan(0));
+    stop.abort();
+    stop.abort();
+    expect(await left).toBeInstanceOf(PromptCancelled);
+    expect(fake.instances[0]).toMatchObject({ destroyed: true, calls: [] });
+  });
+
+  it('while Telegram is connecting, or checks the login code, does not wait for it', async () => {
+    for (const at of ['start', 'code'] as const) {
+      const stop = new AbortController();
+      fake.silentAt = at;
+      const left = start(stop, 'code');
+      await new Promise((resolve) => setImmediate(resolve));
+      stop.abort();
+      expect(await left).toBeInstanceOf(PromptCancelled);
+      expect(fake.instances.at(-1)?.destroyed).toBe(true);
+    }
+  });
+
+  it('just after a scan does not ask for the password any more', async () => {
+    const stop = new AbortController();
+    fake.qrUrls = ['tg://login?token=AAAA'];
+    fake.qrPassword = true;
+    fake.startAnswers.length = 0;
+    const log = (): void => stop.abort();
+    const left = await telegramAdapter.login({ ...ctx(), signal: stop.signal, loginChoice: { method: 'qr' }, log }).catch((error: unknown) => error);
+    expect(left).toBeInstanceOf(PromptCancelled);
+    expect(fake.startAnswers).toEqual([]);
+  });
+
+  it.each(['API_ID_INVALID', 'API_ID_PUBLISHED_FLOOD'])('tells the caller that Telegram refused the two codes (%s)', async (text) => {
+    fake.startError = new tl.RpcError(400, text);
+    const error = await telegramAdapter.login({ ...ctx(), lang: 'vi' }).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ key: 'telegramErrApiId', message: expect.stringContaining('Telegram từ chối') as string });
   });
 });

@@ -70,6 +70,8 @@ Install over 0.3.0 with the new `install.sh`; config, sessions and results are k
 
 - **Updating a report keeps saved answers.** Apps that were not part of this run, or whose account is gone, keep their saved answers instead of turning into `skipped`.
 - **Your files are safe.** The menu updates an earlier result of the same list without asking. It asks before it replaces anything else, and a workbook that Excel has saved since, because it may hold your notes. A missing folder can be created on the spot.
+- **A CSV result is replaced only when it is of the same list and column and you have not edited it.** Otherwise the new one goes beside it (`report-2.csv`) and a line says so. `--force` replaces it.
+- **A CSV that is not saved as UTF-8 or UTF-16 is refused with advice** instead of giving damaged names. Save the list as Excel or as *CSV UTF-8*.
 - **Saved results** lists the last 20 checks, each with its own numbers, and makes a result again without asking any app. A result with missing answers says how many.
 - The summary of the commands follows the chosen language. The English output and the values in the CSV are unchanged.
 
@@ -77,7 +79,8 @@ Install over 0.3.0 with the new `install.sh`; config, sessions and results are k
 
 - `Esc` or `b` goes back everywhere, and each screen shows its keys. A file can be dropped on the list of recent files, and remembering recent files can be turned on again.
 - Durations and dates follow the menu language. Colours can be read on light windows and on windows whose background is unknown.
-- Logging in offers a ready-made name, says what each app needs, warns against using a main account, and ends with what the account can do today.
+- Logging in offers a ready-made name, says what each app needs, warns against using a main account, and ends with what the account can do today. You can leave a waiting login with `Esc` or `b`.
+- The two Telegram codes are saved only once a login worked with them, are asked again when Telegram refuses them, and can be changed in the menu.
 - **Ctrl+C is a stop, not a failure**, and the check can go on at once. An account that is still connecting when you stop sends nothing more. Cancelling a login question exits with code 130 and no error.
 - Apps turned off in the settings are not ticked for a check.
 - Long digit runs that are hidden in titles and names are shown as `*****` instead of `<digits hidden>`, also by the commands.
@@ -110,6 +113,7 @@ Install over 0.3.0 with the new `install.sh`; config, sessions and results are k
 
 ### Security
 
+- Workbooks and lists come from other people: sizes are limited, formulas and links are never written, and names of files and columns cannot send commands to your terminal.
 - Published advisories in dependencies are cleared (`undici`, `ws`, `semver`, `domutils`, and `vite` for development); `npm audit` reports 0 vulnerabilities.
 - The bundled Node.js includes the security releases published since 24.21.0.
 - LINE error messages can no longer contain access tokens.

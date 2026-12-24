@@ -191,7 +191,7 @@ describe('the screen', () => {
       themeMode: 'auto',
       themeOverride: false,
     };
-    return { nav: await trialScreen(menu), runs, screen: terminal.screen(), remaining: terminal.remaining() };
+    return { nav: await trialScreen(menu, undefined), runs, screen: terminal.screen(), remaining: terminal.remaining() };
   }
 
   const filled = (content: string, name = 'known.csv'): string => {
@@ -253,7 +253,7 @@ describe('the screen', () => {
   it('without an account for its apps it leads to the login and back here', async () => {
     const { nav, screen, runs } = await visit(['2', filled(KNOWN), '1'], { accounts: [] });
     expect(screen).toContain('No app can be asked yet');
-    expect(nav).toEqual(replace(go('login', { then: go('trial') })));
+    expect(nav).toEqual(replace(go('login', { then: go('trial', { list: expect.objectContaining({ input: { path: join(dir, 'known.csv') } }) }) })));
     expect(runs).toEqual([]);
   });
 

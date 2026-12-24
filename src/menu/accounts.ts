@@ -7,6 +7,7 @@ import { configOrReport, errorText, runCommand, shown, t, type MenuContext } fro
 import type { AccountView } from './data.ts';
 import { back, go, replace, type Nav } from './nav.ts';
 import { showPanel, type Panel, type PanelRow, type Text } from './widgets.ts';
+import { withoutCommands } from './wording.ts';
 
 /** Why an app no longer lets an account work, as far as it changes what the person has to do. */
 type Trouble = 'signedOut' | 'blocked' | 'limited' | 'taken' | 'outdated' | 'noCredit' | 'newTerms' | 'unknown';
@@ -46,7 +47,7 @@ function patternOf(lang: Lang, key: MessageKey): RegExp {
 
 /**
  * What a recorded reason means. It was written in the language of that run, with commands to type, so it is recognised
- * and said again for the menu. A text nobody knows (an older version, a new error) is passed on as it is.
+ * and said again for the menu. A text nobody knows (an older version, a new error) is passed on, without the commands in it.
  */
 export function explainReason(app: App, reason: string): { trouble: Trouble; said?: string } {
   for (const { key, trouble, code } of RECORDED) {
@@ -58,7 +59,7 @@ export function explainReason(app: App, reason: string): { trouble: Trouble; sai
     }
   }
   // Viber gives an account up only when the app on the Android device is no longer logged in.
-  return { trouble: app === 'viber' ? 'signedOut' : 'unknown', said: reason };
+  return { trouble: app === 'viber' ? 'signedOut' : 'unknown', said: withoutCommands(reason) };
 }
 
 /** For each trouble: the state in a word or two, what happened, and what to do now. */
@@ -138,7 +139,7 @@ export function removalPanel({ app, name, usedToday, dailyCap }: AccountView, tr
 }
 
 /** Where each app lists the computers that are logged in. Matrix is missing: its login ends as soon as it has been set up. */
-const UNLINK_PATHS: Partial<Record<App, 'acctUnlinkTelegram' | 'acctUnlinkWhatsapp' | 'acctUnlinkZalo' | 'acctUnlinkLine'>> = {
+export const UNLINK_PATHS: Partial<Record<App, 'acctUnlinkTelegram' | 'acctUnlinkWhatsapp' | 'acctUnlinkZalo' | 'acctUnlinkLine'>> = {
   telegram: 'acctUnlinkTelegram',
   whatsapp: 'acctUnlinkWhatsapp',
   zalo: 'acctUnlinkZalo',

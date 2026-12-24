@@ -18,6 +18,8 @@ const SHOWN_MAX = 512;
 export interface CommandResult {
   code: number;
   error?: string;
+  /** Which message `error` is, where a screen has to do more about it than show it. */
+  errorKey?: MessageKey;
   /** Set when the command wrote a report: where, how many lookups still lack a fresh answer, and why. */
   report?: { path: string; inconclusive: number; notes?: string[] };
   /** Set when a check or a rebuild finished: the same facts as numbers and codes, for a screen that words them itself. */
@@ -25,6 +27,19 @@ export interface CommandResult {
   /** Set when a trial finished, and when a single number was checked. */
   trial?: TrialRun;
   answers?: SingleAnswer[];
+}
+
+/** What the menu gives to a login beside its command line. */
+export interface LoginRun {
+  /**
+   * Aborted when the person leaves the login while it waits; Ctrl+C that arrives as a signal aborts it too. Absent when
+   * nobody is at a terminal: Ctrl+C then ends the program.
+   */
+  stop?: AbortController;
+  /** Settings of the app that are tried with this login and are not saved yet; they go before those of the config file. */
+  options?: Record<string, unknown>;
+  /** Called whenever the login shows something: from then on the app may have linked this computer. */
+  onShown?: () => void;
 }
 
 /** Everything the menu needs from the CLI; tests pass fakes, `cli.ts` passes the real thing. */
@@ -37,7 +52,7 @@ export interface MenuHost extends DataSource {
   /** Save the Telegram api_id / api_hash in the config file (atomic, mode 600, other settings kept); throws on failure. */
   saveTelegramCredentials: (apiId: number, apiHash: string) => void;
   /** Run `phone-app-checker <args...>` in the language `lang`, with `piped` as its only line of standard input; never throws. */
-  run: (args: string[], lang: Lang, piped?: string) => Promise<CommandResult>;
+  run: (args: string[], lang: Lang, piped?: string, login?: LoginRun) => Promise<CommandResult>;
   /** Language given with `--lang` (beats the environment and the saved choice). */
   langFlag?: string;
   /** Theme given with `--theme` (beats the config's `theme` for this session and the commands the menu runs). */
@@ -74,6 +89,8 @@ export interface MenuContext {
   themeMode: ThemeMode;
   /** Set when the theme came from `--theme` or a Settings toggle: the commands the menu runs get `--theme` too, saved or not. */
   themeOverride: boolean;
+  /** The api_id and api_hash that were typed and that Telegram has not accepted yet: only then are they saved. */
+  telegramCodes?: { apiId: number; apiHash: string };
   /** Recent-file store, opened lazily per data directory (one open per config). */
   recents?: { dir: string; files: RecentFiles | null };
 }
@@ -101,9 +118,9 @@ export function recentsFor(menu: MenuContext, cfg: Config): RecentFiles | null {
 }
 
 /** Run a command for a menu action; when the theme was forced (--theme or a Settings toggle) the command sees it too. */
-export function runCommand(menu: MenuContext, args: string[], piped?: string): Promise<CommandResult> {
+export function runCommand(menu: MenuContext, args: string[], piped?: string, login?: LoginRun): Promise<CommandResult> {
   // `--theme` is a program option: it goes before the subcommand — after the `--` terminator it would be an extra positional.
-  return menu.host.run(menu.themeOverride ? ['--theme', menu.themeMode, ...args] : args, menu.lang, ...(piped === undefined ? [] : [piped]));
+  return menu.host.run(menu.themeOverride ? ['--theme', menu.themeMode, ...args] : args, menu.lang, piped, login);
 }
 
 /** Say what went wrong, if anything. Code 130 is Ctrl+C: the user asked for it, so it is not a failure. */

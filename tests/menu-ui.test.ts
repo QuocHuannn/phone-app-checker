@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { setTimeout } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '../src/config.ts';
 import { saveTelegramCredentials } from '../src/config-write.ts';
@@ -131,8 +132,13 @@ async function chooseCsv(tty: FakeTty, csv: string): Promise<number> {
   return until(tty, PLAN, at);
 }
 
-/** Start the check of the plan on screen: Enter alone does. */
-const startPlan = (tty: FakeTty, at: number): Promise<number> => answer(tty, 'Esc or b back', '\r', at);
+/** Start the check of the plan on screen: Enter alone does, but not before anybody can have read it. */
+async function startPlan(tty: FakeTty, from: number): Promise<number> {
+  const at = await until(tty, 'Esc or b back', from);
+  await setTimeout(520);
+  await tty.send('\r');
+  return at;
+}
 
 describe('rich main menu (arrow keys on a real terminal)', () => {
   it('shows name, version and accounts, the rows with their keys, and the hint footer', async () => {
@@ -495,6 +501,8 @@ describe('the file step: recent files, preview, app checklist', () => {
     const { host, runs } = build(tty.io, { accounts: { telegram: ['a'], whatsapp: ['w'], zalo: ['z'] } });
     const done = runMenu(host);
     let at = await chooseCsv(tty, csv);
+    await until(tty, 'Esc or b back', at);
+    await setTimeout(520);
     await tty.send(`${DOWN}\r`);
     at = await until(tty, 'Which apps?', at);
     const list = view(tty).slice(at);
@@ -548,6 +556,8 @@ describe('the file step: recent files, preview, app checklist', () => {
     const { host, runs } = build(tty.io, { accounts: { telegram: ['a'], whatsapp: ['w'] } });
     const done = runMenu(host);
     let at = await chooseCsv(tty, csv);
+    await until(tty, 'Esc or b back', at);
+    await setTimeout(520);
     await tty.send(`${DOWN}\r`);
     at = await until(tty, 'Which apps?', at);
     await tty.send(` ${DOWN} \r`); // untick both, then Enter
@@ -567,6 +577,8 @@ describe('the file step: recent files, preview, app checklist', () => {
     const { host, runs } = build(tty.io, { accounts: { telegram: ['a'], whatsapp: ['w'] } });
     const done = runMenu(host);
     let at = await chooseCsv(tty, csv);
+    await until(tty, 'Esc or b back', at);
+    await setTimeout(520);
     await tty.send(`${DOWN}\r`);
     at = await answer(tty, 'Which apps?', ' ', at);
     await tty.send('b');

@@ -7,6 +7,7 @@ import { writePrivateFileAtomic } from '../private-file.ts';
 import { askHidden, askVisible } from '../prompt.ts';
 import { QrScreen } from '../qr.ts';
 import { UserError } from '../user-error.ts';
+import { assertNotStopped, untilStopped } from './login-stop.ts';
 import {
   AccountBanned,
   RateLimited,
@@ -285,9 +286,16 @@ function loginError(error: unknown, mode: LoginMode, say: Translator): Error {
  * because LINE ends it when it issues a new one.
  */
 function createClient(ctx: AdapterContext, device: LineDevice, onToken: (authToken: string) => void): BaseClient {
+  const { signal } = ctx;
   // LINE's encrypted gateway has answered empty 404s since 2026-11-18; linejs' maintainers advise the
   // ordinary endpoint until it recovers (evex-dev/linejs#280). That is still HTTPS.
-  const client = new BaseClient({ device, storage: createStorage(ctx.accountDir), legy: { encrypted: false } });
+  const client = new BaseClient({
+    device,
+    storage: createStorage(ctx.accountDir),
+    legy: { encrypted: false },
+    // linejs has no way to end a login that waits for a scan, so its requests are ended.
+    ...(signal === undefined ? {} : { fetch: async (request: Request) => fetch(request, { signal: AbortSignal.any([request.signal, signal]) }) }),
+  });
   client.on('update:authtoken', onToken);
   return client;
 }
@@ -338,7 +346,7 @@ export const lineAdapter: Adapter = {
     const mode = readLoginMode(ctx);
     const device = readDevice(ctx);
     const say = translator(ctx.lang);
-    const screen = new QrScreen({ lang: ctx.lang, write: ctx.log });
+    const screen = new QrScreen({ lang: ctx.lang, write: ctx.log, ...(ctx.signal === undefined ? {} : { waiting: say('spinWaitingLeave') }) });
     let qrCount = 0;
 
     const credentials =
@@ -348,11 +356,12 @@ export const lineAdapter: Adapter = {
 
     let saved = false;
     const client = createClient(ctx, device, (authToken) => {
-      if (!authToken) return;
+      if (!authToken || (!saved && ctx.signal?.aborted === true)) return;
       saveAuth(ctx.accountDir, { authToken, device });
       saved = true;
     });
     client.on('qrcall', (url) => {
+      if (ctx.signal?.aborted === true) return;
       qrCount += 1;
       if (qrCount === 1) ctx.log(say('lineQrTitle'));
       // The link is part of the block the screen redraws, so rotating or removing the code removes it too.
@@ -376,17 +385,17 @@ export const lineAdapter: Adapter = {
     };
     try {
       // Neither call asks for the profile afterwards, as linejs' own helpers do: nothing here needs it.
-      if (credentials === undefined) await client.loginProcess.withQrCode({});
-      else await client.loginProcess.withPassword(credentials);
+      await untilStopped(ctx.signal, credentials === undefined ? client.loginProcess.withQrCode({}) : client.loginProcess.withPassword(credentials));
       if (!saved) throw new Error('LINE issued no access token'); // `loginError` below puts it into words.
     } catch (error) {
       if (!saved) {
         writePrivateFileAtomic(storageFile, storageBefore);
+        assertNotStopped(ctx.signal);
         throw loginError(error, mode, say);
       }
       // LINE has issued the token and it is on disk. Failing now would make a first login throw it away
       // and send the person back to the QR code, which ends this very session.
-      ctx.log(say('lineSavedUnchecked', { reason: reasonOf(error) }));
+      if (ctx.signal?.aborted !== true) ctx.log(say('lineSavedUnchecked', { reason: reasonOf(error) }));
     } finally {
       screen.clear();
       console.log = consoleLog;

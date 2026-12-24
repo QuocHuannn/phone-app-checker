@@ -79,7 +79,8 @@ function tags(xml: string, name: string): Record<string, string>[] {
 
 function attributesOf(text: string): Record<string, string> {
   const attributes: Record<string, string> = Object.create(null) as Record<string, string>;
-  for (const match of text.matchAll(/(?:[\w.-]+:)?([\w.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) attributes[match[1] as string] = decodeXml(match[2] ?? match[3] ?? '');
+  // The whole name in one piece: looking for an optional prefix in it takes hours when a name is millions of letters long.
+  for (const [, name = '', quoted, single] of text.matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) attributes[name.slice(name.lastIndexOf(':') + 1)] = decodeXml(quoted ?? single ?? '');
   return attributes;
 }
 
@@ -135,7 +136,9 @@ function scanSheet(content: Buffer): SheetScan {
   let row = 0;
   let rowKnown = false;
   let column = 0;
-  for (const { start, xml } of pieces(content)) {
+  for (const { start, end } of pieces(content)) {
+    // One byte per character: all tags are ASCII, and the other text is not looked at.
+    const xml = content.toString('latin1', start, end);
     TAG_START.lastIndex = 0;
     for (let tag = TAG_START.exec(xml); tag !== null; tag = TAG_START.exec(xml)) {
       let style = 0;
@@ -193,11 +196,8 @@ function scanSheet(content: Buffer): SheetScan {
 const PIECE = 4 * MEGABYTE;
 const LESS_THAN = 0x3c;
 
-/**
- * The sheet cut in front of a tag every few megabytes, so that it is not in memory a second time as text. One byte per
- * character: all tags are ASCII, and the other text is not looked at.
- */
-function* pieces(content: Buffer): Generator<{ start: number; xml: string }> {
+/** Where to cut XML in front of a tag every few megabytes, so that it is not in memory a second time as text. */
+function* pieces(content: Buffer): Generator<{ start: number; end: number }> {
   for (let start = 0; start < content.length; ) {
     let end = start + PIECE;
     if (end < content.length) {
@@ -205,7 +205,7 @@ function* pieces(content: Buffer): Generator<{ start: number; xml: string }> {
       if (end <= start) end = content.indexOf(LESS_THAN, start + PIECE);
     }
     if (end < 0 || end > content.length) end = content.length;
-    yield { start, xml: content.toString('latin1', start, end) };
+    yield { start, end };
     start = end;
   }
 }
@@ -247,6 +247,36 @@ export function workbookOrigin(path: string): WorkbookOrigin {
     }
   } catch {
     return 'foreign';
+  }
+}
+
+/** The end of a cell, a shared text, a value or a formula: what follows belongs to something else. */
+const CELL_END = /<\/(?:[\w.-]+:)?(?:c|si|is|v|f|comment)\s*>/g;
+/** A number a program wrote as `8.4901234567E10`. */
+const SCIENTIFIC = />(\d(?:\.\d+)?[eE]\+?\d{1,2})</g;
+
+/**
+ * All text of a workbook in pieces, for a search: every sheet (hidden ones too), comments and shared texts, with cells
+ * divided by a bar and the parts of one text joined. A `UserError` or `ZipError` when a part cannot be read: then nothing
+ * can be said about the file.
+ */
+export function* workbookText(path: string): Generator<string> {
+  const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  try {
+    const zip = new ZipReader(fd, fstatSync(fd).size);
+    const parts = zip.all().filter(({ name }) => /\.xml$/i.test(name));
+    if (!parts.some(({ name }) => /worksheets\/[^/]+$/i.test(name))) throw new UserError('excelNotWorkbook', []);
+    for (const part of parts) {
+      if (part.size > MAX_UNPACKED) throw new UserError('excelTooBig', [{ size: Math.ceil(part.size / MEGABYTE), limit: MAX_UNPACKED / MEGABYTE }]);
+      const content = zip.read(part);
+      for (const { start, end } of pieces(content)) {
+        const xml = content.toString('utf8', start, end);
+        yield decodeXml(xml.replace(SCIENTIFIC, (_, number: string) => `>${Number(number)}<`).replace(CELL_END, '|').replace(/<[^>]*>/g, ''));
+      }
+      yield '|';
+    }
+  } finally {
+    closeSync(fd);
   }
 }
 

@@ -4,7 +4,6 @@ import { parseTelegramApiHash, parseTelegramApiId } from '../config-write.ts';
 import type { MessageKey } from '../i18n/index.ts';
 import { TELEGRAM_APPS_URL } from '../open-url.ts';
 import { normalizePhone } from '../phone.ts';
-import { askHidden, askVisible } from '../prompt.ts';
 import { qrWindowNeed, type QrStream } from '../qr.ts';
 import { canSelect, type SelectItem } from '../select.ts';
 import { APPS, type App, type LoginMethod } from '../types.ts';
@@ -12,12 +11,9 @@ import type { UiStream } from '../ui.ts';
 import { configOrReport, errorText, reportCommandResult, runCommand, shown, t, type MenuContext } from './context.ts';
 import { loggedInApps } from './data.ts';
 import { back, replace, type LoginParams, type Nav } from './nav.ts';
-import { BACK_CHAR, backHint, confirm, isInteractive, pickRow } from './prompts.ts';
+import { askLine, backHint, confirm, isInteractive, pickRow } from './prompts.ts';
 
 const DEFAULT_ACCOUNT = 'default';
-
-/** Empty answer or "b": go back (kept for the credential prompts where Enter has no default). */
-const BACK_ANSWER = /^(b|)$/i;
 
 /**
  * Largest QR side (modules) a login is expected to show, per app: the pre-login window check (r3 §3.4 M10)
@@ -49,7 +45,7 @@ function appStatusLine(menu: MenuContext, app: App, index: number, names: string
 /** `Step n/m - title`: the same header on every login screen. */
 function stepHeader(menu: MenuContext, n: number, m: number, title: MessageKey): void {
   const { ui } = menu;
-  menu.say(`${ui.bold(ui.cyan(`${t(menu, 'stepLabel', { n, m })} -`))} ${ui.bold(t(menu, title))}`);
+  menu.say(`${ui.bold(ui.accent(`${t(menu, 'stepLabel', { n, m })} -`))} ${ui.bold(t(menu, title))}`);
 }
 
 /** True when the Telegram api_id / api_hash are already known (config file or environment). */
@@ -62,12 +58,16 @@ function telegramKeysSaved(menu: MenuContext, cfg: Config): boolean {
   }
 }
 
-/** Offer to open the Telegram API page in the browser; only on a terminal, only after a yes, only that one fixed address. */
-async function offerBrowser(menu: MenuContext): Promise<void> {
+/**
+ * Offer to open the Telegram API page in the browser; only on a terminal, only after a yes, only that one fixed address.
+ * False when the user goes back.
+ */
+async function offerBrowser(menu: MenuContext): Promise<boolean> {
   const { host } = menu;
-  if (host.openUrl === undefined || !isInteractive(host.io)) return;
-  if (!(await confirm(menu, t(menu, 'tgOpenPrompt'), false))) return;
-  menu.say(t(menu, (await host.openUrl(TELEGRAM_APPS_URL)) ? 'tgOpened' : 'tgOpenFailed'));
+  if (host.openUrl === undefined || !isInteractive(host.io)) return true;
+  const open = await confirm(menu, t(menu, 'tgOpenPrompt'), false);
+  if (open === true) menu.say(t(menu, (await host.openUrl(TELEGRAM_APPS_URL)) ? 'tgOpened' : 'tgOpenFailed'));
+  return open !== undefined;
 }
 
 /** Friendly reason why `answer` is not an api_id (a pasted api_hash is the usual mistake). */
@@ -85,7 +85,7 @@ function apiHashProblem(menu: MenuContext, answer: string): string {
 /**
  * Step 2 of the Telegram login, when the api_id / api_hash are not known yet: ask for them here — the
  * api_id as digits, the api_hash hidden (a mask character per typed character, never the value) — and
- * save them in the config file. True when login may go ahead; Enter or `b` goes back.
+ * save them in the config file. True when login may go ahead; an empty answer goes back too.
  */
 async function telegramKeysAsked(menu: MenuContext): Promise<boolean> {
   stepHeader(menu, 2, 3, 'tgStepSave');
@@ -93,15 +93,15 @@ async function telegramKeysAsked(menu: MenuContext): Promise<boolean> {
   menu.say(`  ${t(menu, 'telegramSecretNote')}`);
   let apiId: number | undefined;
   while (apiId === undefined) {
-    const answer = (await askVisible(t(menu, 'telegramApiIdPrompt'), menu.host.io)).trim();
-    if (BACK_ANSWER.test(answer)) return false;
+    const answer = await askLine(menu, t(menu, 'telegramApiIdPrompt'));
+    if (answer === undefined || answer === '') return false;
     apiId = parseTelegramApiId(answer);
     if (apiId === undefined) menu.say(apiIdProblem(menu, answer));
   }
   let apiHash: string | undefined;
   while (apiHash === undefined) {
-    const answer = (await askHidden(t(menu, 'telegramApiHashPrompt'), menu.host.io, { mask: menu.ui.rich ? '•' : '*' })).trim();
-    if (BACK_ANSWER.test(answer)) return false;
+    const answer = await askLine(menu, t(menu, 'telegramApiHashPrompt'), { secret: true });
+    if (answer === undefined || answer === '') return false;
     apiHash = parseTelegramApiHash(answer);
     if (apiHash === undefined) menu.say(apiHashProblem(menu, answer));
   }
@@ -116,11 +116,11 @@ async function telegramKeysAsked(menu: MenuContext): Promise<boolean> {
   return true;
 }
 
-/** `undefined` when the user types `b` to go back; the name (or the default) otherwise. */
+/** `undefined` when the user goes back; the name (or the default) otherwise. */
 async function askAccountName(menu: MenuContext): Promise<string | undefined> {
   for (;;) {
-    const answer = (await askVisible(t(menu, 'askAccountPrompt', { name: DEFAULT_ACCOUNT }), menu.host.io)).trim();
-    if (BACK_CHAR.test(answer)) return undefined;
+    const answer = await askLine(menu, t(menu, 'askAccountPrompt', { name: DEFAULT_ACCOUNT }));
+    if (answer === undefined) return undefined;
     const name = answer === '' ? DEFAULT_ACCOUNT : answer;
     try {
       assertAccountName(name);
@@ -161,9 +161,9 @@ async function chooseLoginMethod(
     if (detail !== undefined) menu.say(`     ${detail}`);
   });
   for (;;) {
-    const answer = (await askVisible(t(menu, 'loginMethodPrompt', { max: 2 }), menu.host.io)).trim();
+    const answer = await askLine(menu, t(menu, 'loginMethodPrompt', { max: 2 }));
+    if (answer === undefined) return undefined;
     if (answer === '') return order[0];
-    if (BACK_CHAR.test(answer)) return undefined;
     if (answer === '1' || answer === '2') return order[Number(answer) - 1] ?? order[0];
     menu.say(t(menu, 'loginMethodInvalid', { max: 2 }));
   }
@@ -198,9 +198,9 @@ async function qrGate(menu: MenuContext, app: App, altKey: 'qrGateAltWhatsapp' |
     if (need.fits) return 'ok';
     menu.say(t(menu, 'qrGateTooSmall', { cols: menu.ui.columns, rows: menu.ui.rows, needCols: need.columns, needRows: need.rows }));
     menu.say(`  ${menu.ui.icons.bullet} ${t(menu, 'qrGateEnlarge')}`);
-    const answer = (await askVisible(t(menu, 'qrGatePrompt', { alt: altKey === undefined ? '' : t(menu, altKey) }), menu.host.io)).trim().toLowerCase();
-    if (BACK_CHAR.test(answer)) return 'back';
-    if (answer === 'c' && altKey !== undefined) return 'alt';
+    const answer = await askLine(menu, t(menu, 'qrGatePrompt', { alt: altKey === undefined ? '' : t(menu, altKey) }));
+    if (answer === undefined) return 'back';
+    if (answer.toLowerCase() === 'c' && altKey !== undefined) return 'alt';
     // Enter (and anything else) re-checks the window.
   }
 }
@@ -208,8 +208,8 @@ async function qrGate(menu: MenuContext, app: App, altKey: 'qrGateAltWhatsapp' |
 /** WhatsApp's pairing code needs the number of the account being linked; undefined = the user went back. */
 async function askWhatsappPhone(menu: MenuContext, cfg: Config): Promise<string | undefined> {
   for (;;) {
-    const answer = (await askVisible(t(menu, 'whatsappPhonePrompt'), menu.host.io)).trim();
-    if (BACK_CHAR.test(answer)) return undefined;
+    const answer = await askLine(menu, t(menu, 'whatsappPhonePrompt'));
+    if (answer === undefined) return undefined;
     if (answer === '') continue;
     const phone = normalizePhone(answer, cfg.defaultRegion);
     if (phone !== null) return phone.e164;
@@ -221,7 +221,7 @@ async function askWhatsappPhone(menu: MenuContext, cfg: Config): Promise<string 
 async function confirmRelogin(menu: MenuContext, cfg: Config, app: App, account: string): Promise<boolean> {
   if (!listAccountNames(cfg, app).includes(account)) return true;
   menu.say(t(menu, 'accountExists', { account, app }));
-  return confirm(menu, t(menu, 'loginAgainConfirm'), false);
+  return (await confirm(menu, t(menu, 'loginAgainConfirm'), false)) === true;
 }
 
 /** Which app to log in to: an arrow-key list on a rich terminal, else the numbered list and prompt. `undefined` = the user went back. */
@@ -238,9 +238,8 @@ async function chooseLoginApp(menu: MenuContext, logged: Map<App, string[]>): Pr
   say(t(menu, 'loginAppsHeader'));
   APPS.forEach((app, index) => say(appStatusLine(menu, app, index, logged.get(app))));
   for (;;) {
-    const answer = (await askVisible(t(menu, 'loginAppPrompt', { max: APPS.length }), host.io)).trim().toLowerCase();
-    if (answer === '') return undefined;
-    if (BACK_CHAR.test(answer)) return undefined;
+    const answer = (await askLine(menu, t(menu, 'loginAppPrompt', { max: APPS.length })))?.toLowerCase();
+    if (answer === undefined || answer === '') return undefined;
     const picked = /^\d+$/.test(answer) ? APPS[Number(answer) - 1] : APPS.find((candidate) => candidate === answer);
     if (picked !== undefined) return picked;
     say(t(menu, 'loginUnknown', { input: shown(answer), max: APPS.length }));
@@ -271,7 +270,7 @@ async function loginFlow(menu: MenuContext, cfg: Config, app: App, { account: pr
       say(`  ${t(menu, 'telegramStep2')}`);
       say(`  ${t(menu, 'tgFormFields')}`);
       say(`  ${t(menu, 'tgWhyKeys')}`);
-      await offerBrowser(menu);
+      if (!(await offerBrowser(menu))) return false;
     }
     account ??= await askAccountName(menu);
     if (account === undefined) return false;
@@ -327,8 +326,8 @@ async function loginFlow(menu: MenuContext, cfg: Config, app: App, { account: pr
   if (hint !== undefined) say(t(menu, hint));
   const result = await runCommand(menu, ['login', app, '--account', account, ...choice, '--lang', menu.lang]);
   reportCommandResult(menu, result);
-  // A successful login already printed its own "Logged in ..." line (the command does, in the menu's language).
-  if (result.code !== 0) say(t(menu, 'loginFailed', { app, account }));
+  // A successful login already printed its own "Logged in ..." line (the command does, in the menu's language); 130: the user went back.
+  if (result.code !== 0 && result.code !== 130) say(t(menu, 'loginFailed', { app, account }));
   return result.code === 0;
 }
 

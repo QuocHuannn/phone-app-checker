@@ -564,7 +564,7 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
       lang: options.lang,
     });
     try {
-      return await within(opening, openMs, `the session did not open within ${formatDuration(openMs)}`);
+      return await within(opening, openMs, `the session did not open within ${formatDuration(openMs, translator())}`);
     } catch (error) {
       // A session that still opens after its limit is nobody's: close it instead of leaving it connected.
       void opening.then((session) => closeSession(name, session), () => {});
@@ -668,7 +668,7 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
         charge(job);
         for (const n of batch) attempted.add(n.e164);
         const { checkMs } = callLimits(app, pacing, batch.length);
-        const result = await within(session.check(batch), checkMs, `no answer within ${formatDuration(checkMs)}`);
+        const result = await within(session.check(batch), checkMs, `no answer within ${formatDuration(checkMs, translator())}`);
         if (!(result instanceof Map)) throw new TypeError('the adapter returned no result map');
         job.answers = result;
       }
@@ -772,7 +772,7 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
         slot.throttleRestMs = Math.max(asked, rest, Math.min(2 * slot.throttleRestMs, pacing.rateLimitCooldownMs));
         next.cooldownUntil = finished + slot.throttleRestMs;
         slot.limitedUntil = next.cooldownUntil;
-        log(tr('schRateLimited', { account: name, time: formatLocalTime(next.cooldownUntil, finished) }));
+        log(tr('schRateLimited', { account: name, time: formatLocalTime(next.cooldownUntil, tr, finished) }));
       } else if (failure instanceof AccountBanned) {
         next.disabledReason = describeError(failure);
         log(tr('schBanned', { account: name, reason: next.disabledReason ?? '', app }));
@@ -987,7 +987,7 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
           summary.stopped = 'blocked';
           break;
         }
-        log(tr('schAllResting', { time: formatLocalTime(blockedWake, t), count: queued() }));
+        log(tr('schAllResting', { time: formatLocalTime(blockedWake, tr, t), count: queued() }));
         progress({ until: blockedWake, kind: 'cooldown' });
         await wait(blockedWake);
         progress();
@@ -1098,7 +1098,7 @@ export function describeRun(summaries: readonly AppRunSummary[], tr: Translator 
       for (const reason of reasons) banner.push(`    - ${reason}`);
     }
     banner.push(
-      resumeAt === undefined ? tr('runResumeHint') : tr('runResumeAt', { time: formatLocalTime(resumeAt, now) }),
+      resumeAt === undefined ? tr('runResumeHint') : tr('runResumeAt', { time: formatLocalTime(resumeAt, tr, now) }),
       bar,
     );
   }

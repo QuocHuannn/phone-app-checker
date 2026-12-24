@@ -1,74 +1,76 @@
-import { canSelect, selectMenu, type SelectItem } from '../select.ts';
-import { formatDuration, formatLocalTime } from '../ui.ts';
+import { translator, type Translator } from '../i18n/index.ts';
+import { formatDuration, formatLocalTime, type Ui } from '../ui.ts';
 import { configOrReport, reportCommandResult, runCommand, shown, t, type MenuContext } from './context.ts';
 import type { AccountView } from './data.ts';
 import { back, go, replace, type Nav } from './nav.ts';
-import { confirm, pauseForMenu } from './prompts.ts';
+import { confirm } from './prompts.ts';
+import { showPanel, type Panel, type PanelRow, type Text } from './widgets.ts';
 
 /**
  * `r` on an account: say why it is not in use and what ending that early means, then ask, defaulting to no. The rest and
  * the disabled flag protect the account, and only a new login helps one the platform has shut out, so that comes first.
  */
-async function resetAccount(menu: MenuContext, { app, name: account, state, reason, restEndsAt }: AccountView): Promise<'login' | 'reset' | 'kept'> {
-  if (state === 'disabled') {
+async function resetAccount(menu: MenuContext, { app, name: account, reason, restEndsAt }: AccountView): Promise<'login' | 'done'> {
+  if (restEndsAt === undefined) {
     menu.say(t(menu, 'resetDisabledWhy', { app, account, reason: reason ?? '' }));
-    if (await confirm(menu, t(menu, 'resetLoginInstead'), true)) return 'login';
-  } else if (restEndsAt !== undefined) {
-    const now = menu.now();
-    menu.say(t(menu, 'resetRestingWhy', { app, account, time: formatLocalTime(restEndsAt, now), left: formatDuration(restEndsAt - now) }));
+    const login = await confirm(menu, t(menu, 'resetLoginInstead'), true);
+    if (login === undefined) return 'done';
+    if (login) return 'login';
   } else {
-    menu.say(t(menu, 'resetNothing', { app, account }));
-    return 'kept';
+    const now = menu.now();
+    const tr = translator(menu.lang);
+    menu.say(t(menu, 'resetRestingWhy', { app, account, time: formatLocalTime(restEndsAt, tr, now), left: formatDuration(restEndsAt - now, tr) }));
   }
-  if (!(await confirm(menu, t(menu, 'resetConfirm'), false))) return 'kept';
-  reportCommandResult(menu, await runCommand(menu, ['account-reset', app, account]));
-  return 'reset';
+  if (await confirm(menu, t(menu, 'resetConfirm'), false)) reportCommandResult(menu, await runCommand(menu, ['account-reset', app, account]));
+  return 'done';
 }
 
-/** The second line of an account in the list: only when it is not ready. */
-function standingDetail(menu: MenuContext, { state, restEndsAt }: AccountView): string | undefined {
-  if (state === 'disabled') return `${menu.ui.icons.fail} ${t(menu, 'dashDisabled')}`;
-  if (restEndsAt === undefined) return undefined;
-  return `${menu.ui.icons.waiting} ${t(menu, 'progressRestingUntil', { clock: formatLocalTime(restEndsAt, menu.now()) })}`;
+function standing({ state, restEndsAt }: AccountView, ui: Ui, tr: Translator, now: number): Text {
+  const { icons } = ui;
+  if (restEndsAt !== undefined) return { text: `${icons.waiting} ${tr('progressRestingUntil', { clock: formatLocalTime(restEndsAt, tr, now) })}`, paint: ui.yellow };
+  if (state === 'disabled') return { text: `${icons.fail} ${tr('dashDisabled')}`, paint: ui.red };
+  if (state === 'no_session') return { text: `${icons.empty} ${tr('cliAccountNoSession')}`, paint: ui.dim };
+  return { text: `${icons.ready} ${tr('cliAccountReady')}`, paint: ui.green };
 }
 
-/**
- * `accounts` plus actions on a rich terminal: `r` ends the highlighted account's rest or clears its disabled flag, after
- * a question, through the existing `account-reset` command, `l` starts a fresh login, Enter logs the highlighted account in again.
- */
+/** The accounts as a table. `r` is offered only where there is a rest or a flag to end. */
+export function accountsPanel(accounts: readonly AccountView[], ui: Ui, tr: Translator, now: number): Panel<AccountView> {
+  const seconds = (ms: number | null): string => (ms === null ? '-' : `${(ms / 1000).toFixed(1)}s`);
+  return {
+    title: tr('accountsTitle'),
+    columns: [{ title: tr('cliColApp') }, { title: tr('cliColAccount') }, { title: tr('cliColUsedToday'), align: 'right' }, { title: tr('cliColState') }],
+    rows: accounts.map((account): PanelRow<AccountView> => {
+      const { app, name, state, reason, usedToday, dailyCap, avgBatchMs, lastBatchMs } = account;
+      const canReset = state === 'resting' || state === 'disabled';
+      return {
+        value: account,
+        cells: [app, shown(name), `${usedToday}/${dailyCap}`, standing(account, ui, tr, now)],
+        detail: [...(reason === undefined ? [] : [reason]), `${tr('cliColBatchTime')}: ${seconds(avgBatchMs)} / ${seconds(lastBatchMs)}`],
+        keys: [{ key: 'l', label: tr('keyHintAddAccount') }, ...(canReset ? [{ key: 'r', label: tr('keyHintEndRest') }] : [])],
+      };
+    }),
+    enterLabel: tr('keyHintLogInAgain'),
+  };
+}
+
+/** "3 View logged-in accounts": Enter logs the highlighted account in again, `l` adds another one for its app, `r` ends its rest or clears its flag after a question. */
 export async function accountsScreen(menu: MenuContext): Promise<Nav> {
-  const { host, say, data } = menu;
   if (configOrReport(menu) === undefined) return back;
-  const loggedIn = (): AccountView[] => data.accountViews().filter((account) => account.state !== 'no_session');
-  if (loggedIn().length === 0) {
-    say(t(menu, 'emptyAccounts'));
-    return back;
-  }
-  reportCommandResult(menu, await runCommand(menu, ['accounts']));
-  if (!canSelect(host.io, menu.ui)) {
-    await pauseForMenu(menu);
-    return back;
-  }
+  let last: AccountView | undefined;
   for (;;) {
-    const items = loggedIn().map((account): SelectItem<AccountView> => {
-      const detail = standingDetail(menu, account);
-      return { value: account, label: `${account.app}: ${shown(account.name)}`, ...(detail === undefined ? {} : { detail }) };
-    });
-    const result = await selectMenu(host.io, menu.ui, {
-      title: t(menu, 'accountsTitle'),
-      items,
-      hint: t(menu, 'accountsActionHint'),
-      actions: [{ key: 'r' }, { key: 'l' }],
-    });
+    const accounts = menu.data.accountViews();
+    if (accounts.every(({ state }) => state === 'no_session')) {
+      menu.say(t(menu, 'emptyAccounts'));
+      return back;
+    }
+    const focus = accounts.find(({ app, name }) => app === last?.app && name === last.name);
+    const result = await showPanel(menu, accountsPanel(accounts, menu.ui, translator(menu.lang), menu.now()), { focus });
+    if (result === undefined) return back;
+    last = result.value;
+    const { app, name: account } = last;
     // After a login the main menu follows, not this list.
-    if (result.picked) return replace(go('login', { app: result.value.app, account: result.value.name }));
-    const row = result.action === undefined ? undefined : items[result.action.index];
-    if (row === undefined) return back;
-    const { app, name } = row.value;
-    if (result.action?.key === 'l') return replace(go('login', { app }));
-    const outcome = await resetAccount(menu, row.value);
-    if (outcome === 'login') return replace(go('login', { app, account: name, replaceSession: true }));
-    // The table above the list still shows the old state: print it again.
-    if (outcome === 'reset') reportCommandResult(menu, await runCommand(menu, ['accounts']));
+    if (result.key === undefined) return replace(go('login', { app, account }));
+    if (result.key === 'l') return replace(go('login', { app }));
+    if ((await resetAccount(menu, last)) === 'login') return replace(go('login', { app, account, replaceSession: true }));
   }
 }

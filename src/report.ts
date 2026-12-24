@@ -549,7 +549,7 @@ export function formatSummary(summary: ReportSummary, ui: Ui = PLAIN_UI, options
   const out: string[] = [];
   if (options.durationMs !== undefined) {
     const unfinished = shown.reduce((total, app) => total + summary.perApp[app].unknown, 0);
-    out.push(tr('summaryDone', { time: formatDuration(options.durationMs), numbers: summary.rows, unfinished }), '');
+    out.push(tr('summaryDone', { time: formatDuration(options.durationMs, tr), numbers: summary.rows, unfinished }), '');
   }
   out.push(tr('summaryNumbers', { total: summary.rows, valid: summary.valid, invalid: summary.invalid }), '');
   /** `count`/`total` as `84%`; `—` when there is nothing to divide by. */

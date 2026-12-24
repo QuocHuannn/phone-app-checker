@@ -185,13 +185,29 @@ describe('menu navigation', () => {
 });
 
 describe('simple actions', () => {
-  it('3 runs `accounts` when accounts exist', async () => {
-    const f = fixture(['3', '', '0'], { accounts: { telegram: ['a'] } });
+  it('3 lists the accounts as numbered lines that say what each key does; b goes back', async () => {
+    const f = fixture(['3', '', '7', 'b', '0'], { accounts: { telegram: ['a'], zalo: ['z'] } });
     await runMenu(f.host);
-    expect(f.runs).toEqual([['accounts']]);
+    expect(f.screen()).toMatch(/^ {2}1\. telegram +a +0\/200 +\[ok\] ready$/m);
+    expect(f.screen()).toMatch(/^ {2}2\. zalo +z +0\/30 +\[ok\] ready$/m);
+    expect(f.screen()).toContain('      l2 = add an account');
+    expect(f.flat()).toContain('Type the number or letter in front of a line (Esc or b back): ');
+    expect(f.flat()).toContain('There is no choice "7" here.');
+    expect(f.remaining()).toEqual([]);
+    expect(f.runs).toEqual([]);
   });
 
-  it('3 shows the no-accounts hint without running `accounts` when nobody is logged in', async () => {
+  it('a number logs that account in again, and l with a number adds one for the same app', async () => {
+    const again = fixture(['3', '2', 'y', '0'], { accounts: { telegram: ['a'], zalo: ['z'] } });
+    await runMenu(again.host);
+    expect(again.runs).toEqual([['login', 'zalo', '--account', 'z', ...EN]]);
+
+    const another = fixture(['3', 'l2', 'z2', '0'], { accounts: { telegram: ['a'], zalo: ['z'] } });
+    await runMenu(another.host);
+    expect(another.runs).toEqual([['login', 'zalo', '--account', 'z2', ...EN]]);
+  });
+
+  it('3 shows the no-accounts hint when nobody is logged in', async () => {
     const f = fixture(['3', '0']);
     await runMenu(f.host);
     expect(f.flat()).toContain('No account is logged in yet');
@@ -208,17 +224,14 @@ describe('simple actions', () => {
   });
 
   it('a failing command shows its message and the menu keeps going', async () => {
-    const f = fixture(['3', '', '6', '', '0'], {
-      results: [{ code: 1, error: 'database is locked' }],
-      accounts: { telegram: ['a'] },
-    });
+    const f = fixture(['2', '3', 'z', '6', '', '0'], { results: [{ code: 1, error: 'database is locked' }] });
     expect(await runMenu(f.host)).toBe(0);
     const screen = f.flat();
     expect(screen).toContain('Error: database is locked');
     expect(screen).toContain('The command did not succeed (code 1)');
     expect(screen).toContain('GUIDE AND WARNINGS');
     expect(screen).toContain('Goodbye.');
-    expect(f.runs).toEqual([['accounts']]);
+    expect(f.runs).toEqual([['login', 'zalo', '--account', 'z', ...EN]]);
   });
 
   it('shows a broken config as a message instead of leaving the menu', async () => {
@@ -333,7 +346,7 @@ describe('1 - check a CSV', () => {
     const free = join(work, 'customers-report-2.csv');
     const declined = fixture(['1', CSV_PATH(), '', '', 'x', 'n', '', '0'], { accounts: { telegram: ['a'] } });
     await runMenu(declined.host);
-    expect(declined.flat()).toContain(`File ${REPORT_PATH()} already exists and is not an earlier report of this phone list. Overwrite it and lose its contents`);
+    expect(declined.flat().replaceAll(' ', '')).toContain(`File ${REPORT_PATH()} already exists and is not an earlier report of this phone list. Overwrite it and lose its contents`.replaceAll(' ', ''));
     expect(declined.screen()).toContain('Please type y (yes) or n (no).');
     expect(declined.flat()).toContain('Nothing was changed. Choose another name for the report.');
     // Enter then takes the free name on offer: nothing chosen so far is lost.
@@ -495,7 +508,7 @@ describe('1 - where the report goes', () => {
     openRunHistory(join(dir, 'data'))?.add({ at: 1, csv: CSV_PATH(), apps: ['telegram'], rows: 2, report: REPORT_PATH(), log: '', column: 2 });
     const f = fixture(['1', CSV_PATH(), '', '', '', '', '0'], { accounts: { telegram: ['a'] } });
     await runMenu(f.host);
-    expect(f.flat()).toContain(`File ${REPORT_PATH()} is a report with other numbers, or made from another file or phone column. Overwrite it`);
+    expect(f.flat().replaceAll(' ', '')).toContain(`File ${REPORT_PATH()} is a report with other numbers, or made from another file or phone column. Overwrite it`.replaceAll(' ', ''));
     expect(f.runs).toEqual([check(join(work, 'customers-report-2.csv'))]);
   });
 
@@ -584,7 +597,7 @@ describe('the numbered app question', () => {
     const f = fixture(['1', CSV_PATH(), '', '', '', '0'], { accounts });
     await runMenu(f.host);
     expect(f.flat()).toContain('line (l) · turned off in the config');
-    expect(f.flat()).toContain('Check which apps? (Enter = telegram, zalo, or numbers separated by commas):');
+    expect(f.flat()).toContain('Check which apps? (Enter = telegram, zalo, or numbers separated by commas; b = back):');
     expect(f.runs[0]?.[4]).toBe('telegram,zalo');
 
     const named = fixture(['1', CSV_PATH(), '', 'line', '', '0'], { accounts });
@@ -1404,7 +1417,7 @@ describe('language', () => {
     it('renders the main menu and every screen without throwing', async () => {
       const secret = 'deadbeefcafe0123deadbeefcafe0123';
       const f = fixture(
-        ['', 'x', '5', '6', '', '3', '', '7', 'b', '1', 'nope.csv', 'b', 'L', 'zz', '', '2', '9', '1', 'a b', 'tg1', 'b', '4', 'b', '0'],
+        ['', 'x', '5', '6', '', '3', 'b', '7', 'b', '1', 'nope.csv', 'b', 'L', 'zz', '', '2', '9', '1', 'a b', 'tg1', 'b', '2', '4', '', '4', 'b', '0'],
         { accounts: { telegram: ['a'], zalo: ['z'] }, results: [{ code: 1, error: 'boom' }, { code: 1 }], host: { langFlag: lang } },
       );
       expect(await runMenu(f.host)).toBe(0);

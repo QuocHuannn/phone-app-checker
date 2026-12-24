@@ -84,8 +84,6 @@ const BAR_MIN = 8;
 const BAR_MAX = 28;
 /** Widest an account name is drawn in the table. */
 const NAME_MAX = 16;
-/** From here on a time left reads better in days than in hours. */
-const DAYS_FROM_MS = 48 * 60 * 60_000;
 
 interface Snapshot {
   total: number;
@@ -296,10 +294,10 @@ export class ProgressRenderer {
         const until = row.waitingUntil;
         // The wait is over: another account of the app is having its turn.
         if (until === undefined || until <= t) return { icon: icons.empty, text: this.tr('dashWaiting'), tone: 'idle' };
-        const clock = formatLocalTime(until, t);
+        const clock = formatLocalTime(until, this.tr, t);
         switch (row.waitingFor) {
           case 'pacing':
-            return { icon: icons.empty, text: this.tr('dashPacing', { left: formatDuration(until - t) }), tone: 'idle' };
+            return { icon: icons.empty, text: this.tr('dashPacing', { left: formatDuration(until - t, this.tr) }), tone: 'idle' };
           case 'daily_cap':
             return { icon: icons.waiting, text: this.tr('dashCapped'), tone: 'idle' };
           case 'limit':
@@ -344,7 +342,7 @@ export class ProgressRenderer {
   }
 
   private elapsedText(): string {
-    return this.tr('dashElapsed', { time: formatDuration(this.now() - (this.startedAt ?? this.now())) });
+    return this.tr('dashElapsed', { time: formatDuration(this.now() - (this.startedAt ?? this.now()), this.tr) });
   }
 
   /** What each app may still ask today; empty when nothing was reported about it. */
@@ -374,10 +372,6 @@ export class ProgressRenderer {
   private finishText(snapshot: Snapshot): string {
     if (this.isStopping) return '';
     const t = this.now();
-    const timeLeft = (at: number): string => {
-      const left = Math.max(0, at - t);
-      return left < DAYS_FROM_MS ? formatDuration(left) : this.tr('dashDays', { days: Math.round(left / (24 * 60 * 60_000)) });
-    };
     const open: AppEstimate[] = [];
     let waits = true;
     for (const { event } of snapshot.perApp) {
@@ -395,9 +389,9 @@ export class ProgressRenderer {
         endsAt = Math.max(endsAt, stopping?.firstRun.endsAt ?? t);
         count += toAsk - (stopping?.firstRun.numbers ?? 0);
       }
-      return this.tr('dashStopsToday', { clock: formatLocalTime(endsAt, t), left: timeLeft(endsAt), count });
+      return this.tr('dashStopsToday', { clock: formatLocalTime(endsAt, this.tr, t), left: formatDuration(endsAt - t, this.tr), count });
     }
-    return this.tr('dashFinish', { clock: formatLocalTime(run.finishAt, t), left: timeLeft(run.finishAt), app: run.slowest });
+    return this.tr('dashFinish', { clock: formatLocalTime(run.finishAt, this.tr, t), left: formatDuration(run.finishAt - t, this.tr), app: run.slowest });
   }
 
   // ---- lines -------------------------------------------------------------
@@ -435,8 +429,7 @@ export class ProgressRenderer {
       case 'bad':
         return ui.red(whole);
       case 'warn':
-        // Yellow text cannot be read on a light background: only the icon carries the colour there.
-        return ui.theme === 'light' ? `${ui.yellow(icon)} ${text}` : ui.yellow(whole);
+        return ui.yellow(whole);
     }
   }
 

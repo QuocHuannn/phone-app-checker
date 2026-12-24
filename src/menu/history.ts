@@ -1,14 +1,13 @@
 import { basename } from 'node:path';
 import { openRunHistory, readReportRows, stampOf, summaryOf, type RunEntry } from '../history.ts';
 import { translator } from '../i18n/index.ts';
-import { askVisible } from '../prompt.ts';
 import { formatSummary, summarize, type ReportSummary } from '../report.ts';
 import { safeStat } from '../safe-stat.ts';
 import { canSelect, selectMenu, type SelectItem } from '../select.ts';
 import { pauseOrReveal } from './closing.ts';
 import { configOrReport, shown, t, type MenuContext } from './context.ts';
 import { back, type Nav } from './nav.ts';
-import { BACK_CHAR, backHint, pauseForMenu } from './prompts.ts';
+import { askLine, backHint, pauseForMenu } from './prompts.ts';
 
 /** A file that exists and can be stated; permission errors, ENOTDIR and link loops all read as absent. */
 function fileExists(path: string): boolean {
@@ -101,8 +100,8 @@ export async function historyScreen(menu: MenuContext): Promise<Nav> {
   for (;;) {
     say(t(menu, 'historyTitle'));
     rows.forEach((row, index) => say(`  ${index + 1}. ${row.label}${row.exists ? '' : ` (${t(menu, 'historyReportMissing')})`}`));
-    const answer = (await askVisible(t(menu, 'historyPrompt', { max: rows.length }), host.io)).trim();
-    if (answer === '' || BACK_CHAR.test(answer)) return back;
+    const answer = await askLine(menu, t(menu, 'historyPrompt', { max: rows.length }));
+    if (answer === undefined || answer === '') return back;
     const num = /^\d+$/.test(answer) ? Number(answer) : 0;
     if (num < 1 || num > rows.length) {
       say(t(menu, 'loginMethodInvalid', { max: rows.length }));

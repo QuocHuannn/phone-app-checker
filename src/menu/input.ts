@@ -3,12 +3,13 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Config } from '../config.ts';
 import { describeColumnNumbers, PhoneColumnError, safeLabel, type ParsedInput } from '../csv.ts';
-import { askVisible } from '../prompt.ts';
+import { translator } from '../i18n/index.ts';
 import type { RecentEntry } from '../recent.ts';
 import { canSelect, selectMenu, type SelectItem } from '../select.ts';
+import { formatLocalTime } from '../ui.ts';
 import { errorText, recentsFor, shown, t, type MenuContext } from './context.ts';
 import { readInput, type InputChoice } from './data.ts';
-import { BACK_CHAR, backHint, confirm, parseYesNo } from './prompts.ts';
+import { askLine, backHint, confirm, parseYesNo } from './prompts.ts';
 
 /** Columns the preview lists; a file with more still takes any column's number. */
 const SHOWN_COLUMNS = 12;
@@ -75,7 +76,7 @@ function recentWhen(menu: MenuContext, at: number): string {
   if (age < 3_600_000) return t(menu, 'recentWhenMinutes', { count: Math.max(1, Math.round(age / 60_000)) });
   if (age < 24 * 3_600_000) return t(menu, 'recentWhenHours', { count: Math.max(1, Math.round(age / 3_600_000)) });
   if (age < 48 * 3_600_000) return t(menu, 'recentWhenYesterday');
-  return new Date(at).toLocaleDateString();
+  return formatLocalTime(at, translator(menu.lang));
 }
 
 /** Ask for the input CSV until it is a readable file; `undefined` = the user went back. */
@@ -83,8 +84,8 @@ async function typedCsvPath(menu: MenuContext, fallback: string | undefined): Pr
   const { host, say } = menu;
   const hint = fallback === undefined ? t(menu, 'askCsvHintBack') : t(menu, 'askCsvHintDefault', { path: shown(fallback) });
   for (;;) {
-    const answer = (await askVisible(t(menu, 'askCsvPrompt', { hint }), host.io)).trim();
-    if (BACK_CHAR.test(answer)) return undefined;
+    const answer = await askLine(menu, t(menu, 'askCsvPrompt', { hint }));
+    if (answer === undefined) return undefined;
     const path = normalizeDroppedPath(answer, host.homeDir, host.cwd) ?? fallback;
     // An empty answer with no default asks again; every prompt tells the user about `b`.
     if (path === undefined) continue;
@@ -120,17 +121,24 @@ async function pickCsvPath(menu: MenuContext, cfg: Config, fallback?: string): P
       { value: { kind: 'type' as const }, label: t(menu, 'pickCsvType'), key: 't' },
       { value: { kind: 'clear' as const }, label: t(menu, 'recentClear'), key: 'c' },
     ];
-    const result = await selectMenu(host.io, menu.ui, { title: t(menu, 'pickCsvTitle'), items, hint: backHint(menu) });
-    if (result.picked && result.value.kind === 'path') return result.value.path;
-    if (result.picked && result.value.kind === 'clear') {
-      if (await confirm(menu, t(menu, 'recentConfirm'), false)) {
+    const result = await selectMenu(host.io, menu.ui, { title: t(menu, 'pickCsvTitle'), items, hint: backHint(menu), acceptsText: true });
+    if (!result.picked) {
+      const dropped = result.text === undefined ? undefined : normalizeDroppedPath(result.text, host.homeDir, host.cwd);
+      if (dropped === undefined) return undefined;
+      const problem = inputProblem(menu, dropped);
+      if (problem === undefined) return dropped;
+      say(problem);
+    } else if (result.value.kind === 'path') {
+      return result.value.path;
+    } else if (result.value.kind === 'clear') {
+      const clear = await confirm(menu, t(menu, 'recentConfirm'), false);
+      if (clear === undefined) return pickCsvPath(menu, cfg, fallback);
+      if (clear) {
         recents?.disable();
         say(t(menu, 'recentCleared'));
       }
-    } else if (!result.picked) {
-      return undefined;
     }
-    // "type a path", a cleared list or a refused clear all land on the typed question.
+    // "type a path", a dropped file that cannot be used, a cleared list or a refused clear all land on the typed question.
     return typedCsvPath(menu, fallback);
   }
   if (entries.length > 0) {
@@ -138,8 +146,8 @@ async function pickCsvPath(menu: MenuContext, cfg: Config, fallback?: string): P
     entries.forEach((entry, index) => say(`  ${index + 1}. ${recentRowText(menu, entry)}${entry.exists ? '' : ` (${t(menu, 'recentMissing')})`}`));
     say(`  c. ${t(menu, 'recentClear')}`);
     for (;;) {
-      const answer = (await askVisible(t(menu, 'askCsvPrompt', { hint: t(menu, 'pickCsvRecentHint') }), host.io)).trim();
-      if (BACK_CHAR.test(answer)) return undefined;
+      const answer = await askLine(menu, t(menu, 'askCsvPrompt', { hint: t(menu, 'pickCsvRecentHint') }));
+      if (answer === undefined) return undefined;
       if (answer === 'c') {
         if (await confirm(menu, t(menu, 'recentConfirm'), false)) {
           recents?.disable();
@@ -202,8 +210,8 @@ function showPreview(menu: MenuContext, path: string, parsed: ParsedInput, usabl
  */
 async function confirmCsv(menu: MenuContext, question: 'previewPrompt' | 'previewPromptNone' | 'previewPromptPick', columns: number): Promise<'use' | 'back' | { column: string }> {
   for (;;) {
-    const answer = (await askVisible(t(menu, question), menu.host.io)).trim();
-    if (BACK_CHAR.test(answer)) return 'back';
+    const answer = await askLine(menu, t(menu, question));
+    if (answer === undefined) return 'back';
     if (/^\d+$/.test(answer) && Number(answer) >= 1 && Number(answer) <= columns) return { column: String(Number(answer)) };
     const parsed = answer === '' ? true : parseYesNo(answer, menu.lang);
     if (parsed === false) return 'back';

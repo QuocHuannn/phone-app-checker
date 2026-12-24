@@ -170,7 +170,7 @@ function translateError(err: unknown, ctx: AdapterContext, partial?: Map<string,
   if (!tl.RpcError.is(err)) return err;
   if (err.is('FLOOD_WAIT_%d') || err.is('FLOOD_PREMIUM_WAIT_%d')) {
     const wait = err.seconds * 1000;
-    return new RateLimited(say('telegramErrFlood', { wait: formatDuration(wait) }), wait, partial);
+    return new RateLimited(say('telegramErrFlood', { wait: formatDuration(wait, say) }), wait, partial);
   }
   const text: string = err.text;
   const code = terminalSafe(text, 60);
@@ -195,7 +195,7 @@ export function friendlyLoginError(err: unknown, say: Translator): unknown {
   if (!tl.RpcError.is(err)) return err;
   const fail = (message: string): Error => new Error(message, { cause: err });
   const text: string = err.text;
-  if (err.is('FLOOD_WAIT_%d') || err.is('FLOOD_PREMIUM_WAIT_%d')) return fail(say('telegramErrFlood', { wait: formatDuration(err.seconds * 1000) }));
+  if (err.is('FLOOD_WAIT_%d') || err.is('FLOOD_PREMIUM_WAIT_%d')) return fail(say('telegramErrFlood', { wait: formatDuration(err.seconds * 1000, say) }));
   if (/^(PHONE|NETWORK|USER)_MIGRATE_\d+$/.test(text)) return fail(say('telegramErrMigrate'));
   switch (text) {
     case 'SESSION_PASSWORD_NEEDED':

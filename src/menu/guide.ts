@@ -1,9 +1,8 @@
 import type { MessageKey } from '../i18n/index.ts';
-import { askVisible } from '../prompt.ts';
 import { box, wrap } from '../ui.ts';
 import { t, type MenuContext } from './context.ts';
 import { back, type Nav } from './nav.ts';
-import { BACK_CHAR, pauseForMenu } from './prompts.ts';
+import { askLine, pauseForMenu } from './prompts.ts';
 
 const GUIDE = [
   'guideTitle',
@@ -46,10 +45,7 @@ export async function guideScreen(menu: MenuContext): Promise<Nav> {
   for (let n = 0; n < pages.length; n += 1) {
     const pageTitle = pages.length === 1 ? t(menu, title) : t(menu, 'guidePage', { n: n + 1, m: pages.length });
     for (const line of box(ui, pageTitle, pages[n] as string[])) say(line);
-    if (n + 1 < pages.length) {
-      const answer = (await askVisible(t(menu, 'guideNext'), menu.host.io)).trim();
-      if (BACK_CHAR.test(answer)) return back;
-    }
+    if (n + 1 < pages.length && (await askLine(menu, t(menu, 'guideNext'))) === undefined) return back;
   }
   await pauseForMenu(menu);
   return back;

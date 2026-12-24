@@ -5,6 +5,7 @@ import {
   createUi,
   displayWidth,
   formatDuration,
+  formatLocalTime,
   isRich,
   PLAIN_UI,
   resolveTheme,
@@ -15,6 +16,7 @@ import {
   truncatePath,
   wrap,
 } from '../src/ui.ts';
+import { LANGS, translator } from '../src/i18n/index.ts';
 
 const ESC = '\u001b';
 const TTY = { isTTY: true, columns: 100, rows: 30 };
@@ -25,15 +27,16 @@ afterEach(() => {
 });
 
 describe('resolveTheme / accent', () => {
-  it('auto reads the last COLORFGBG segment: a bright background means light, anything else dark', () => {
+  it('auto reads the last COLORFGBG segment: a bright background means light, another colour dark, nothing usable neutral', () => {
     expect(resolveTheme('auto', { COLORFGBG: '7;0' })).toBe('dark');
     expect(resolveTheme('auto', { COLORFGBG: '0;15' })).toBe('light');
     expect(resolveTheme('auto', { COLORFGBG: '12;8;15' })).toBe('light');
     expect(resolveTheme('auto', { COLORFGBG: ' 9 ' })).toBe('light');
     for (const value of [undefined, '', 'junk', '7;', ';', '7;-1', '0;15junk', '1;2;']) {
-      expect(resolveTheme('auto', { COLORFGBG: value }), JSON.stringify(value)).toBe('dark');
+      expect(resolveTheme('auto', { COLORFGBG: value }), JSON.stringify(value)).toBe('neutral');
     }
-    expect(resolveTheme('auto', {})).toBe('dark');
+    // macOS Terminal sets nothing: its background may be white or black.
+    expect(resolveTheme('auto', {})).toBe('neutral');
   });
 
   it('explicit modes pass through untouched', () => {
@@ -53,9 +56,31 @@ describe('resolveTheme / accent', () => {
     expect(dark.accent('x')).toBe(`${ESC}[36mx${ESC}[39m`);
     expect(light.accent('x')).toBe(`${ESC}[34mx${ESC}[39m`);
     expect(contrast.accent('x')).toBe(`${ESC}[7m${ESC}[1mx${ESC}[22m${ESC}[27m`);
-    expect(createUi(TTY, RICH_ENV).accent('x')).toBe(`${ESC}[36mx${ESC}[39m`); // 'dark' stays the default
-    // Semantic tones are not the accent: a warn frame stays yellow on the light theme.
-    expect(box(light, 't', ['line'], 'warn').join('\n')).toContain(`${ESC}[33m`);
+    expect(createUi(TTY, RICH_ENV).theme).toBe('neutral');
+    // Semantic tones are not the accent: a warn frame is amber on the light theme.
+    expect(box(light, 't', ['line'], 'warn').join('\n')).toContain(light.yellow('│'));
+  });
+
+  it('on an unknown background every colour can be read on white and on black, and so can warnings on a light one', () => {
+    /** Relative luminance of a colour of the 6x6x6 cube (the only colours whose value does not depend on the terminal). */
+    const luminance = (index: number): number => {
+      const cube = index - 16;
+      const channel = (level: number): number => {
+        const value = (level === 0 ? 0 : 55 + 40 * level) / 255;
+        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+      };
+      return 0.2126 * channel(Math.floor(cube / 36)) + 0.7152 * channel(Math.floor(cube / 6) % 6) + 0.0722 * channel(cube % 6);
+    };
+    const colourOf = (painted: string): number => Number(/38;5;(\d+)m/.exec(painted)?.[1]);
+    for (const theme of ['neutral', 'high-contrast'] as const) {
+      const ui = createUi(TTY, RICH_ENV, theme);
+      for (const paint of [ui.red, ui.green, ui.yellow, ...(theme === 'neutral' ? [ui.accent] : [])]) {
+        const at = luminance(colourOf(paint('x')));
+        expect(1.05 / (at + 0.05), theme).toBeGreaterThan(3.8);
+        expect((at + 0.05) / 0.05, theme).toBeGreaterThan(3.8);
+      }
+    }
+    expect(1.05 / (luminance(colourOf(createUi(TTY, RICH_ENV, 'light').yellow('x'))) + 0.05)).toBeGreaterThan(4.5);
   });
 
   it('info box frames (banner, report box) pick up the accent colour', () => {
@@ -69,9 +94,8 @@ describe('resolveTheme / accent', () => {
   it('the plain tier ignores the theme: identity paints, ASCII icons', () => {
     for (const theme of ['dark', 'light', 'high-contrast'] as const) {
       const ui = createUi({}, {}, theme);
-      for (const paint of [ui.accent, ui.bold, ui.inverse, ui.cyan]) expect(paint('t'), theme).toBe('t');
+      for (const paint of [ui.accent, ui.bold, ui.inverse, ui.yellow]) expect(paint('t'), theme).toBe('t');
     }
-    expect(PLAIN_UI.theme).toBe('dark');
     expect(PLAIN_UI.accent).toBe(PLAIN_UI.bold);
     expect(box(PLAIN_UI, 't', ['l']).join('\n')).not.toContain(ESC);
   });
@@ -101,14 +125,13 @@ describe('isRich / createUi: when ANSI is allowed', () => {
   });
 
   it('paints with standard SGR codes on a rich terminal, closing each style on its own so they nest', () => {
-    const ui = createUi(TTY, RICH_ENV);
+    const ui = createUi(TTY, RICH_ENV, 'dark');
     expect(ui.rich).toBe(true);
     expect(ui.bold('x')).toBe(`${ESC}[1mx${ESC}[22m`);
     expect(ui.dim('x')).toBe(`${ESC}[2mx${ESC}[22m`);
     expect(ui.green('x')).toBe(`${ESC}[32mx${ESC}[39m`);
     expect(ui.yellow('x')).toBe(`${ESC}[33mx${ESC}[39m`);
     expect(ui.red('x')).toBe(`${ESC}[31mx${ESC}[39m`);
-    expect(ui.cyan('x')).toBe(`${ESC}[36mx${ESC}[39m`);
     expect(ui.inverse('x')).toBe(`${ESC}[7mx${ESC}[27m`);
     expect(stripAnsi(ui.bold(ui.red('nested')))).toBe('nested');
   });
@@ -121,7 +144,7 @@ describe('isRich / createUi: when ANSI is allowed', () => {
   ])('writes no ANSI at all and uses ASCII icons: %s', (_name, stream, env) => {
     const ui = createUi(stream, env);
     expect(ui.rich).toBe(false);
-    for (const paint of [ui.bold, ui.dim, ui.red, ui.green, ui.yellow, ui.cyan, ui.inverse]) expect(paint('text')).toBe('text');
+    for (const paint of [ui.bold, ui.dim, ui.red, ui.green, ui.yellow, ui.accent, ui.inverse]) expect(paint('text')).toBe('text');
     const icons = Object.values(ui.icons).flat().join('');
     expect(icons).toMatch(/^[\x20-\x7e]*$/);
     expect(ui.icons.ok).toBe('[ok]');
@@ -249,10 +272,30 @@ describe('formatDuration', () => {
     [59_400, '59 s'],
     [60_000, '1 min'],
     [5 * 60_000, '5 min'],
+    [3_600_000, '1 h'],
     [3_600_000 + 5 * 60_000, '1 h 05 min'],
+    [47 * 3_600_000, '47 h'],
+    [48 * 3_600_000 - 1, 'about 2 days'],
+    [4.4 * 24 * 3_600_000, 'about 4 days'],
     [-5, '0 s'],
   ])('%d ms -> %s', (ms, text) => {
-    expect(formatDuration(ms)).toBe(text);
+    expect(formatDuration(ms, translator())).toBe(text);
+  });
+
+  it('is in the words of the language', () => {
+    const vi = translator('vi');
+    expect([28_000, 13 * 60_000, 6 * 3_600_000, 6 * 3_600_000 + 5 * 60_000, 4 * 24 * 3_600_000].map((ms) => formatDuration(ms, vi))).toEqual(['28 giây', '13 phút', '6 giờ', '6 giờ 5 phút', 'khoảng 4 ngày']);
+    expect(LANGS.map((lang) => formatDuration(90 * 60_000, translator(lang)))).toEqual(['1 h 30 min', '1 giờ 30 phút', '1 jam 30 menit', '1 jam 30 minit', '1시간 30분', '1 小时 30 分钟']);
+  });
+});
+
+describe('formatLocalTime', () => {
+  const at = new Date(2026, 11, 7, 0, 19).getTime();
+
+  it('is the clock alone on the same day, and has the day in the order of the language on another', () => {
+    for (const lang of LANGS) expect(formatLocalTime(at, translator(lang), at + 60_000), lang).toBe('00:19');
+    const before = new Date(2026, 11, 6, 23, 59).getTime();
+    expect(LANGS.map((lang) => formatLocalTime(at, translator(lang), before))).toEqual(['07 Dec 00:19', '07/12 00:19', '07/12 00:19', '07/12 00:19', '12월 7일 00:19', '12月7日 00:19']);
   });
 });
 

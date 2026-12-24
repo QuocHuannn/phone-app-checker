@@ -1,3 +1,6 @@
+/** Month names of `dayAndTime`, January first. */
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
 /**
  * English catalog: the source of truth for the set of message keys and for the parameters each
  * message takes. Every other language must define exactly the same keys with the same parameter
@@ -44,12 +47,12 @@ export const en = {
   askCsvPrompt: ({ hint }: { hint: string }) => `CSV file (${hint}): `,
   askCsvHintBack: 'b = back',
   askCsvHintDefault: ({ path }: { path: string }) => `b = back · Enter = ${path}`,
-  askReportPrompt: ({ path }: { path: string }) => `Report file (Enter = ${path}): `,
+  askReportPrompt: ({ path }: { path: string }) => `Report file (Enter = ${path}; b = back): `,
   reportExists: ({ path }: { path: string }) => `File ${path} already exists and is not an earlier report of this phone list. Overwrite it and lose its contents`,
 
   // Choosing apps.
   appsLoggedInHeader: 'Logged-in apps:',
-  appsChoosePrompt: 'Check which apps? (Enter = all, or numbers separated by commas): ',
+  appsChoosePrompt: 'Check which apps? (Enter = all, or numbers separated by commas; b = back): ',
   appSelectionUnknown: ({ token }: { token: string }) =>
     `Did not understand "${token}". Type numbers from the list above (for example 1,2) or press Enter to choose all.`,
 
@@ -90,7 +93,7 @@ export const en = {
   hintMatrix: 'Matrix will ask for: your homeserver (Enter = matrix.org), your username and your password (not shown while you type). The password is used once and never saved. See docs/matrix-setup.md.',
 
   // 2 - choosing how to log in.
-  loginMethodPrompt: ({ max }: { max: number }) => `Choose 1-${max} (Enter = 1): `,
+  loginMethodPrompt: ({ max }: { max: number }) => `Choose 1-${max} (Enter = 1; b = back): `,
   loginMethodInvalid: ({ max }: { max: number }) => `Please type a number from 1 to ${max}.`,
   loginFailed: ({ app, account }: { app: string; account: string }) =>
     `Login of ${app} (account ${account}) did not finish and nothing was saved. You are back in the menu: choose 2 to try again.`,
@@ -210,8 +213,8 @@ export const en = {
     `Zalo says this account has searched too many phone numbers (${reason}). Let it rest until tomorrow, and check fewer numbers a day.`,
   zaloErrSession: ({ account, reason }: { account: string; reason: string }) =>
     `Zalo rejected the saved login (${reason}): the account is logged out or blocked. Open Zalo on the phone to check, then log in again: login zalo --account ${account}`,
-  lineEmailPrompt: 'E-mail of the LINE account: ',
-  linePasswordPrompt: 'LINE password (not shown while you type): ',
+  lineEmailPrompt: 'E-mail of the LINE account (b = back): ',
+  linePasswordPrompt: 'LINE password (not shown while you type; b = back): ',
   lineErrService:
     "LINE's own service is failing right now (HTTP 404); your account and this computer are fine. Do not scan the code or log in again: that does not help and can end a login that still works. Try again in a few hours.",
   lineErrNoScan: 'Nobody scanned the LINE code in time. Run the login again and scan it with the LINE app right away.',
@@ -257,8 +260,27 @@ export const en = {
   // Rich terminal screens: hints, empty states, final box.
   keyHintNavigate: '↑↓ move',
   keyHintSelect: 'Enter select',
-  keyHintBack: 'Esc, q or b back',
+  keyHintBack: 'Esc or b back',
   keyHintQuit: 'q quit',
+  keyHintRowKey: 'or press the key in front of a row',
+  keyHintTick: 'Space ticks',
+  keyHintDone: 'Enter done',
+  keyHintLogInAgain: 'log in again',
+  keyHintAddAccount: 'add an account',
+  keyHintEndRest: 'end the rest',
+  // The same for a numbered list, where every answer is typed and ends with Enter.
+  keyPromptPick: 'Type the number or letter in front of a line',
+  keyPromptTick: 'Enter = as ticked above, or type the numbers you want, separated by commas',
+  keyPromptUnknown: ({ input }: { input: string }) => `There is no choice "${input}" here.`,
+  // Durations and times.
+  durationSeconds: ({ count }: { count: number }) => `${count} s`,
+  durationMinutes: ({ count }: { count: number }) => `${count} min`,
+  durationHours: ({ count }: { count: number }) => `${count} h`,
+  durationHoursMinutes: ({ hours, minutes }: { hours: number; minutes: number }) => `${hours} h ${String(minutes).padStart(2, '0')} min`,
+  durationDays: ({ count }: { count: number }) => `${count} ${count === 1 ? 'day' : 'days'}`,
+  durationAbout: ({ time }: { time: string }) => `about ${time}`,
+  dayAndTime: ({ day, month, time }: { day: number; month: number; time: string }) =>
+    `${String(day).padStart(2, '0')} ${MONTHS[month - 1] ?? month} ${time}`,
   bannerAccounts: 'Accounts ready:',
   emptyAccounts: 'No account is logged in yet. Choose "Log in an app account" first, then come back here.',
   loginPickApp: 'Log in to which app?',
@@ -294,19 +316,19 @@ export const en = {
   zaloQrExpired: ({ attempt, max }: { attempt: number; max: number }) => `The QR code expired. Making a new one (${attempt}/${max}).`,
   zaloQrGaveUp: 'The QR code expired too many times. Run the login again.',
   zaloQrDeclined: 'Zalo login was declined on the phone.',
-  threemaIdPrompt: 'Threema Gateway ID (8 characters, starts with *, for example *ABCDEFG): ',
-  threemaSecretPrompt: 'Threema Gateway API secret (not shown while you type): ',
+  threemaIdPrompt: 'Threema Gateway ID (8 characters, starts with *, for example *ABCDEFG; b = back): ',
+  threemaSecretPrompt: 'Threema Gateway API secret (not shown while you type; b = back): ',
   threemaIdInvalid: 'A Gateway ID is "*" followed by 7 capital letters or digits, for example *ABCDEFG. Try again.',
-  matrixHomeserverPrompt: ({ url }: { url: string }) => `Matrix homeserver address (Enter = ${url}): `,
+  matrixHomeserverPrompt: ({ url }: { url: string }) => `Matrix homeserver address (Enter = ${url}; b = back): `,
   matrixHomeserverInvalid: 'Type an address that starts with https://, for example https://matrix.org. Try again.',
-  matrixUserPrompt: 'Matrix username (for example alice, or @alice:matrix.org): ',
-  matrixPasswordPrompt: 'Matrix password (not shown while you type; used once, never saved): ',
+  matrixUserPrompt: 'Matrix username (for example alice, or @alice:matrix.org; b = back): ',
+  matrixPasswordPrompt: 'Matrix password (not shown while you type; used once, never saved; b = back): ',
   matrixTermsIntro: ({ server }: { server: string }) => `The identity server ${server} asks you to accept its terms before it answers lookups. Read them here:`,
-  matrixTermsPrompt: 'Do you accept these terms? (y/n): ',
+  matrixTermsPrompt: 'Do you accept these terms? (y/n; b = back): ',
   matrixTermsDeclined: 'The terms were not accepted; nothing was saved.',
-  telegramPhonePrompt: 'Telegram phone number (international format, for example +84901234567): ',
-  telegramCodePrompt: 'Login code sent by Telegram (not shown while you type): ',
-  telegramPasswordPrompt: 'Two-step verification password (not shown while you type): ',
+  telegramPhonePrompt: 'Telegram phone number (international format, for example +84901234567; b = back): ',
+  telegramCodePrompt: 'Login code sent by Telegram (not shown while you type; b = back): ',
+  telegramPasswordPrompt: 'Two-step verification password (not shown while you type; b = back): ',
   telegramInvalidCode: 'Invalid code, try again.',
   telegramInvalidPassword: 'Invalid password, try again.',
   telegramQrTitle: 'Scan this QR code with the Telegram app on your phone.',
@@ -381,10 +403,8 @@ export const en = {
   previewCountries: ({ list }: { list: string }) => `Countries: ${list}`,
   previewPrompt: 'Use this file? (Enter = continue, b = pick another): ',
   appsTitle: 'Which apps?',
-  appsHint: '↑↓ move · space ticks · Enter start · b back',
   appsPickNone: 'Tick at least one app with the space bar.',
   accountsTitle: 'Accounts',
-  accountsActionHint: '↑↓ move · r reset cooldown · l log in again · b back',
   pressEnterForMenu: 'Press Enter for the menu.',
   guidePage: ({ n, m }: { n: number; m: number }) => `Guide and warnings · page ${n} of ${m}`,
   guideNext: 'Enter = next page · b back',
@@ -404,7 +424,6 @@ export const en = {
   dashFinish: ({ clock, left, app }: { clock: string; left: string; app: string }) => `Earliest finish ${clock} (in ${left}, slowest: ${app})`,
   dashStopsToday: ({ clock, left, count }: { clock: string; left: string; count: number }) => `Stops about ${clock} (in ${left}); ${count} checks left for another day`,
   dashFinishUnknown: 'Finish time not known: no account can check the rest',
-  dashDays: ({ days }: { days: number }) => `${days} days`,
   dashColApp: 'APP',
   dashColDone: 'DONE',
   dashColYes: 'YES',
@@ -554,8 +573,8 @@ export const en = {
   previewColumns: ({ list }: { list: string }) => `Columns: ${list} (type a number to use another one)`,
   previewPromptNone: 'No usable phone number in this column. Type the number of another column, or b = pick another file: ',
   appsOff: 'turned off in the config',
-  appsChoosePromptOn: ({ apps }: { apps: string }) => `Check which apps? (Enter = ${apps}, or numbers separated by commas): `,
-  appsChooseNumbers: 'Check which apps? (numbers separated by commas): ',
+  appsChoosePromptOn: ({ apps }: { apps: string }) => `Check which apps? (Enter = ${apps}, or numbers separated by commas; b = back): `,
+  appsChooseNumbers: 'Check which apps? (numbers separated by commas; b = back): ',
   reportPickAnother: 'Nothing was changed. Choose another name for the report.',
   reportFolderMissing: ({ path }: { path: string }) => `The folder ${path} does not exist. Create it`,
   reportFolderFailed: ({ path }: { path: string }) => `The folder ${path} could not be created. Choose another place for the report.`,
@@ -578,8 +597,6 @@ export const en = {
     `${app} account "${account}" is disabled: ${reason}. Clearing the flag here does not unlock it: check the app on the phone, then log in again.`,
   resetLoginInstead: 'Log in again now?',
   resetConfirm: 'Use this account again right away anyway?',
-  resetNothing: ({ app, account }: { app: string; account: string }) =>
-    `${app} account "${account}" is neither resting nor disabled; there is nothing to clear.`,
   previewOtherPhones: ({ list }: { list: string }) =>
     `This file has other phone columns: ${list}. Make sure this is the column of the people who agreed; type a number to switch.`,
   cliOtherPhones: ({ list }: { list: string }) =>

@@ -1,9 +1,8 @@
 import { translate, type Lang } from '../i18n/index.ts';
-import { askVisible } from '../prompt.ts';
 import { terminalSafe } from '../types.ts';
 import { box, displayWidth, truncatePath, type BoxLine, type Ui } from '../ui.ts';
 import { reportCommandResult, shown, t, type CommandResult, type MenuContext } from './context.ts';
-import { pauseForMenu } from './prompts.ts';
+import { askLine, pauseForMenu } from './prompts.ts';
 
 /** Widest a box is; kept in step with `box` in ui.ts (rules are at most 72 columns, 2 of them the bar). */
 const BOX_INNER_MAX = 70;
@@ -53,8 +52,7 @@ export async function pauseOrReveal(menu: MenuContext, path: string): Promise<vo
     return;
   }
   for (;;) {
-    const answer = (await askVisible(t(menu, 'revealPrompt'), host.io)).trim().toLowerCase();
-    if (answer !== 'o') return;
+    if ((await askLine(menu, t(menu, 'revealPrompt')))?.toLowerCase() !== 'o') return;
     say(t(menu, (await host.revealPath(path)) ? 'revealDone' : 'revealFailed'));
   }
 }

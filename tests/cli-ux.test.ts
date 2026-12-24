@@ -140,10 +140,10 @@ describe('check on a rich terminal', () => {
     // Multi-line framed dashboard: header, per-account rows, totals bar, counts and the run log path.
     const text = stripAnsi(drawn);
     expect(text).toContain('Checking customers.csv');
-    for (const label of ['APP', 'ACCOUNT', 'STATE', 'DONE']) expect(text).toContain(label);
-    expect(text).toMatch(/telegram\s+a\s+.*0\/2/);
+    for (const label of ['APP', 'DONE', 'YES', 'NOT FOUND', 'UNKNOWN', 'NOW']) expect(text).toContain(label);
+    expect(text).toMatch(/telegram\s+0\/2/);
     expect(text).toContain('3 of 3 checks');
-    expect(text).toContain('yes 2 · not_found 1 · unknown 0');
+    expect(text).toMatch(/telegram\s+2\/2\s+1\s+1\s+0/);
     expect(text).toMatch(/Log: .*check-.*\.log/);
     // The whole frame is taken down at the end: cursor up over every row, then erase below.
     expect(drawn).toMatch(/\[\d+A\r\[J/);

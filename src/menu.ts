@@ -96,7 +96,7 @@ export interface MenuHost {
    */
   readStore?: <T>(cfg: Config, read: (store: Store) => T) => T | undefined;
   /** Run `phone-app-checker <args...>` exactly as typed on the command line; never throws. */
-  run: (args: string[]) => Promise<CommandResult>;
+  run: (args: string[], lang: Lang) => Promise<CommandResult>;
   /** Language given with `--lang` (beats the environment and the saved choice). */
   langFlag?: string;
   /** Theme given with `--theme` (beats the config's `theme` for this session and the commands the menu runs). */
@@ -153,7 +153,7 @@ function menuHint(menu: Menu): string {
 /** Run a command for a menu action; when the theme was forced (--theme or a Settings toggle) the command sees it too. */
 function runVia(menu: Menu, args: string[]): Promise<CommandResult> {
   // `--theme` is a program option: it goes before the subcommand — after the `--` terminator it would be an extra positional.
-  return menu.host.run(menu.themeOverride ? ['--theme', menu.themeMode, ...args] : args);
+  return menu.host.run(menu.themeOverride ? ['--theme', menu.themeMode, ...args] : args, menu.lang);
 }
 
 const shown = (text: string): string => terminalSafe(text, SHOWN_MAX);

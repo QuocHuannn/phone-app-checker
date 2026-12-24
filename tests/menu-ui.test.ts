@@ -1087,7 +1087,7 @@ describe('accounts view with actions', () => {
     const screen = view(tty).replaceAll('│ ', '');
     expect(screen).toContain('✔ telegram 1 account (1 resting, 1 disabled)');
     expect(screen).toContain(`◷ whatsapp resting until ${formatLocalTime(NOW + 2 * HOUR, NOW)}`);
-    expect(screen).toContain('✖ zalo disabled');
+    expect(screen).toContain('✖ zalo not usable');
     expect(screen).toContain('✔ line 1 account');
     await tty.send('0');
     await done;

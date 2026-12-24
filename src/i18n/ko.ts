@@ -523,4 +523,48 @@ export const ko = {
     `다른 열에도 전화번호가 있습니다: ${list}. 올바른 열인지 확인하거나 --column <번호>로 바꾸세요`,
   reportDiffers: ({ path }) =>
     `${path} 파일은 다른 번호가 있거나 다른 파일 또는 전화번호 열로 만든 보고서입니다. 덮어쓸까요`,
+
+  // #region home
+
+  // #endregion home
+
+  // #region plan
+
+  // #endregion plan
+
+  // #region excel
+
+  // #endregion excel
+
+  // #region consent
+
+  // #endregion consent
+
+  // #region closing
+
+  // #endregion closing
+
+  // #region accounts
+
+  // #endregion accounts
+
+  // #region settings
+
+  // #endregion settings
+
+  // #region privacy
+
+  // #endregion privacy
+
+  // #region trial
+
+  // #endregion trial
+
+  // #region single check
+
+  // #endregion single check
+
+  // #region errors
+
+  // #endregion errors
 } satisfies Catalog;

@@ -513,4 +513,48 @@ export const zh = {
     `其他列也有电话号码: ${list}; 请确认所用的列正确，或用 --column <编号> 切换`,
   reportDiffers: ({ path }) =>
     `文件 ${path} 是包含其他号码的报告，或由其他文件或电话号码列生成。是否覆盖`,
+
+  // #region home
+
+  // #endregion home
+
+  // #region plan
+
+  // #endregion plan
+
+  // #region excel
+
+  // #endregion excel
+
+  // #region consent
+
+  // #endregion consent
+
+  // #region closing
+
+  // #endregion closing
+
+  // #region accounts
+
+  // #endregion accounts
+
+  // #region settings
+
+  // #endregion settings
+
+  // #region privacy
+
+  // #endregion privacy
+
+  // #region trial
+
+  // #endregion trial
+
+  // #region single check
+
+  // #endregion single check
+
+  // #region errors
+
+  // #endregion errors
 } satisfies Catalog;

@@ -586,4 +586,48 @@ export const en = {
     `other columns also hold phone numbers: ${list}; make sure this is the right one, or switch with --column <number>`,
   reportDiffers: ({ path }: { path: string }) =>
     `File ${path} is a report with other numbers, or made from another file or phone column. Overwrite it`,
+
+  // #region home
+
+  // #endregion home
+
+  // #region plan
+
+  // #endregion plan
+
+  // #region excel
+
+  // #endregion excel
+
+  // #region consent
+
+  // #endregion consent
+
+  // #region closing
+
+  // #endregion closing
+
+  // #region accounts
+
+  // #endregion accounts
+
+  // #region settings
+
+  // #endregion settings
+
+  // #region privacy
+
+  // #endregion privacy
+
+  // #region trial
+
+  // #endregion trial
+
+  // #region single check
+
+  // #endregion single check
+
+  // #region errors
+
+  // #endregion errors
 };

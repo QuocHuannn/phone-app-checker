@@ -524,4 +524,48 @@ export const vi = {
     `cột khác cũng có số điện thoại: ${list}; hãy chắc chắn đã đúng cột, hoặc đổi bằng --column <số>`,
   reportDiffers: ({ path }) =>
     `File ${path} là báo cáo có số khác, hoặc được tạo từ file hay cột số điện thoại khác. Ghi đè`,
+
+  // #region home
+
+  // #endregion home
+
+  // #region plan
+
+  // #endregion plan
+
+  // #region excel
+
+  // #endregion excel
+
+  // #region consent
+
+  // #endregion consent
+
+  // #region closing
+
+  // #endregion closing
+
+  // #region accounts
+
+  // #endregion accounts
+
+  // #region settings
+
+  // #endregion settings
+
+  // #region privacy
+
+  // #endregion privacy
+
+  // #region trial
+
+  // #endregion trial
+
+  // #region single check
+
+  // #endregion single check
+
+  // #region errors
+
+  // #endregion errors
 } satisfies Catalog;

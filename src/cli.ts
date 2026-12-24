@@ -23,11 +23,14 @@ import { LANG_FILE, readLanguageFile, writeLanguageFile } from './i18n/store.ts'
 import { describeOtherPhones, readPhoneCsv, safeLabel, type ParsedInput } from './csv.ts';
 import { acquireLifecycleShared, acquireRunLock, lifecycleDir, type RunLock } from './lock.ts';
 import { isInteractive, runMenu, type CommandResult, type MenuHost } from './menu.ts';
+import { keepAwake } from './keep-awake.ts';
+import { notifyCheckEnded, watchDisabledAccounts, type CheckOutcome } from './notify.ts';
 import { openUrl, revealPath } from './open-url.ts';
 import { ProgressRenderer, type ProgressEvent } from './progress.ts';
 import type { PromptIo } from './prompt.ts';
 import { reportBox } from './screens.ts';
 import { createUi, displayWidth, formatLocalTime, PLAIN_ENV, PLAIN_UI, resolveTheme, THEME_MODES, type DrawStream, type ResolvedTheme, type ThemeMode, type Ui, type UiStream } from './ui.ts';
+import { userMessage } from './user-error.ts';
 import {
   appsWithResults,
   buildReport,
@@ -47,7 +50,7 @@ import {
   type SummaryExtras,
 } from './report.ts';
 import { plural } from './plural.ts';
-import { describeRun, runChecks, type SchedulerOptions } from './scheduler.ts';
+import { describeRun, runChecks, type AppRunSummary, type SchedulerOptions } from './scheduler.ts';
 import { ensureDataDirectory, refreshDay, Store } from './store.ts';
 import { APPS, redactPhones, terminalSafe, type Adapter, type App, type LoginMethod, type PhoneNumber } from './types.ts';
 
@@ -55,6 +58,17 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** Longest path (code points) echoed to the terminal; longer ones are cut with "...". */
 const DISPLAY_PATH_MAX = 512;
 const STOP_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
+
+/** What the computer offers around a long check. */
+export interface RunServices {
+  /** Keep the computer from falling asleep; returns what ends it. */
+  keepAwake: () => () => void;
+  notifyCheckEnded: typeof notifyCheckEnded;
+  watchDisabledAccounts: typeof watchDisabledAccounts;
+}
+
+/** The real services; each one does nothing where the platform has no counterpart. */
+export const RUN_SERVICES: RunServices = { keepAwake, notifyCheckEnded, watchDisabledAccounts };
 
 /** Injection points for tests; production uses the defaults. */
 export interface CliDeps {
@@ -91,6 +105,8 @@ export interface CliDeps {
   onReport?: (info: WrittenReport) => void;
   /** The commands run from the menu: it has the closing message, so the command prints neither box nor banner. */
   embedded?: boolean;
+  /** Absent: a check runs without them. The program's entry points pass `RUN_SERVICES`. */
+  services?: RunServices;
 }
 
 /** A report a command has just written. */
@@ -225,6 +241,13 @@ function openRunLog(dataDir: string, csv: string, count: number): RunLog {
     /* listing failed; the log still works */
   }
   return { path, fd, close: () => closeSync(fd) };
+}
+
+/** How a check ended, for its notification. */
+function endState(aborted: boolean, summaries: readonly AppRunSummary[]): CheckOutcome['state'] {
+  if (aborted) return 'stopped';
+  if (summaries.every((s) => s.inconclusive === 0)) return 'complete';
+  return summaries.some((s) => s.blockedBy.includes('daily_cap')) ? 'daily_cap' : 'incomplete';
 }
 
 /** Streams that already have the handler below. */
@@ -507,6 +530,7 @@ export function createProgram(deps: CliDeps = {}): Command {
         const parallel = apps.some((app) => cfg.apps[app].maxParallelAccounts > 1);
         say(parallel ? tr('cliInterruptOnceParallel') : tr('cliInterruptOnce'));
         abort.abort();
+        progress?.stopping();
       };
       let asked = false;
       const onInterrupt = () => {
@@ -529,6 +553,8 @@ export function createProgram(deps: CliDeps = {}): Command {
           names.add(row.account);
         }
       };
+      const watchAccounts = deps.services?.watchDisabledAccounts(tr);
+      const letSleep = deps.services?.keepAwake();
       try {
         const numbers = validNumbers(input);
         const covered = reportApps(store, input, apps, options.out);
@@ -576,6 +602,7 @@ export function createProgram(deps: CliDeps = {}): Command {
           lang: loginLanguage(undefined),
           onProgress: (event) => {
             recordAccounts(event);
+            watchAccounts?.(event);
             progress?.update(event);
           },
         });
@@ -613,11 +640,14 @@ export function createProgram(deps: CliDeps = {}): Command {
           ...(reportStamp === undefined ? {} : { reportStamp }),
         });
         // The banner's own lines are its frame and advice; the indented ones are the reasons, app by app.
+        const inconclusive = summaries.reduce((total, s) => total + s.inconclusive, 0);
+        const total = summaries.reduce((sum, s) => sum + s.needed, 0);
+        deps.services?.notifyCheckEnded({ state: endState(abort.signal.aborted, summaries), done: total - inconclusive, total }, tr);
         const notes = run.banner.filter((line) => line.startsWith('  ')).map((line) => line.slice(2));
         if (run.resumeAt !== undefined) notes.push(tr('finalResumeAt', { time: formatLocalTime(run.resumeAt, now()) }));
         announceReport(cfg, {
           path: report,
-          inconclusive: summaries.reduce((total, s) => total + s.inconclusive, 0),
+          inconclusive,
           ...(notes.length === 0 ? {} : { notes }),
         });
         // Exit code is unchanged (0 = the command produced its report); the last message is the warning.
@@ -627,6 +657,7 @@ export function createProgram(deps: CliDeps = {}): Command {
         }
         if (abort.signal.aborted) process.exitCode = 130;
       } finally {
+        letSleep?.();
         progress?.finish();
         runLog?.close();
         for (const signal of STOP_SIGNALS) process.off(signal, handlers[signal]);
@@ -778,14 +809,14 @@ export function createProgram(deps: CliDeps = {}): Command {
   return program;
 }
 
-/** Run one command line; never throws. `error` (terminal-safe) carries the message of a failure. */
-async function execute(argv: string[], deps: CliDeps): Promise<{ code: number; error?: string }> {
+/** Run one command line; never throws. `error` (terminal-safe) carries the message of a failure, in `lang` (default: English). */
+async function execute(argv: string[], deps: CliDeps, lang?: Lang): Promise<{ code: number; error?: string }> {
   try {
     await createProgram(deps).parseAsync(argv, { from: 'node' });
     return { code: process.exitCode === undefined ? 0 : Number(process.exitCode) };
   } catch (error) {
     // Messages can quote customer-controlled text (a CSV title or record): no escape sequences or bidi controls reach the terminal.
-    return { code: 1, error: terminalSafe(redactPhones(error instanceof Error ? error.message : String(error)), 4000, true) };
+    return { code: 1, error: redactPhones(terminalSafe(userMessage(error, lang ?? 'en'), 4000, true)) };
   }
 }
 
@@ -878,7 +909,7 @@ function menuHost(io: PromptIo, deps: CliDeps, flags: { langFlag?: string; theme
         }),
     openUrl: (url) => openUrl(url),
     revealPath: (path) => revealPath(path),
-    run: async (args) => {
+    run: async (args, lang) => {
       // A previous action's exit code must not leak into this one, nor into the menu's own exit code.
       process.exitCode = undefined;
       let report: CommandResult['report'];
@@ -890,7 +921,7 @@ function menuHost(io: PromptIo, deps: CliDeps, flags: { langFlag?: string; theme
           report = info;
           deps.onReport?.(info);
         },
-      });
+      }, lang);
       process.exitCode = undefined;
       return report === undefined ? result : { ...result, report };
     },
@@ -960,5 +991,5 @@ export async function exitWhenFlushed(
 }
 
 if (import.meta.main) {
-  await exitWhenFlushed(await main(process.argv));
+  await exitWhenFlushed(await main(process.argv, { services: RUN_SERVICES }));
 }

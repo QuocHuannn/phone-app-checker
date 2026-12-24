@@ -525,4 +525,48 @@ export const id = {
     `kolom lain juga berisi nomor telepon: ${list}; pastikan kolomnya benar, atau ganti dengan --column <angka>`,
   reportDiffers: ({ path }) =>
     `File ${path} adalah laporan dengan nomor lain, atau dibuat dari file atau kolom telepon lain. Timpa`,
+
+  // #region home
+
+  // #endregion home
+
+  // #region plan
+
+  // #endregion plan
+
+  // #region excel
+
+  // #endregion excel
+
+  // #region consent
+
+  // #endregion consent
+
+  // #region closing
+
+  // #endregion closing
+
+  // #region accounts
+
+  // #endregion accounts
+
+  // #region settings
+
+  // #endregion settings
+
+  // #region privacy
+
+  // #endregion privacy
+
+  // #region trial
+
+  // #endregion trial
+
+  // #region single check
+
+  // #endregion single check
+
+  // #region errors
+
+  // #endregion errors
 } satisfies Catalog;

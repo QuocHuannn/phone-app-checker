@@ -525,4 +525,48 @@ export const ms = {
     `lajur lain juga mengandungi nombor telefon: ${list}; pastikan lajurnya betul, atau tukar dengan --column <nombor>`,
   reportDiffers: ({ path }) =>
     `Fail ${path} ialah laporan dengan nombor lain, atau dibuat daripada fail atau lajur telefon lain. Timpa`,
+
+  // #region home
+
+  // #endregion home
+
+  // #region plan
+
+  // #endregion plan
+
+  // #region excel
+
+  // #endregion excel
+
+  // #region consent
+
+  // #endregion consent
+
+  // #region closing
+
+  // #endregion closing
+
+  // #region accounts
+
+  // #endregion accounts
+
+  // #region settings
+
+  // #endregion settings
+
+  // #region privacy
+
+  // #endregion privacy
+
+  // #region trial
+
+  // #endregion trial
+
+  // #region single check
+
+  // #endregion single check
+
+  // #region errors
+
+  // #endregion errors
 } satisfies Catalog;

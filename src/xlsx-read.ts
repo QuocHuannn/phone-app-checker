@@ -250,34 +250,134 @@ export function workbookOrigin(path: string): WorkbookOrigin {
   }
 }
 
-/** The end of a cell, a shared text, a value or a formula: what follows belongs to something else. */
-const CELL_END = /<\/(?:[\w.-]+:)?(?:c|si|is|v|f|comment)\s*>/g;
+/** Between texts of a workbook that do not belong together: no number is written with it. */
+const APART = ';';
+/** Parts that are XML, whatever they are about: sheets, comments, drawings, links, pivot caches, properties. */
+const XML_PART = /\.(?:xml|rels|vml|svg)$/i;
+/** The settings of a printer: names and numbers, not packed. */
+const PRINTER_PART = /(?:^|\/)printerSettings\/[^/]+\.bin$/i;
+/** A small picture of the first sheet, whose text is searched itself. */
+const THUMBNAIL = /^docProps\/thumbnail\.\w+$/i;
 /** A number a program wrote as `8.4901234567E10`. */
-const SCIENTIFIC = />(\d(?:\.\d+)?[eE]\+?\d{1,2})</g;
+const SCIENTIFIC = /^\s*\d(?:\.\d+)?[eE]\+?\d{1,2}\s*$/;
+const SCIENTIFIC_ATTRIBUTE = /["'](\d(?:\.\d+)?[eE]\+?\d{1,2})["']/g;
 
 /**
- * All text of a workbook in pieces, for a search: every sheet (hidden ones too), comments and shared texts, with cells
- * divided by a bar and the parts of one text joined. A `UserError` or `ZipError` when a part cannot be read: then nothing
- * can be said about the file.
+ * All text of a workbook in pieces, for a search: of every part, first as people see it and then with all tags and attributes.
+ * Ends with an error when there is a part that cannot be read or can hold what this program cannot see (a picture, an embedded
+ * file, macros), or when all parts together are too large: the text it gave then is not everything.
  */
 export function* workbookText(path: string): Generator<string> {
   const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
   try {
     const zip = new ZipReader(fd, fstatSync(fd).size);
-    const parts = zip.all().filter(({ name }) => /\.xml$/i.test(name));
-    if (!parts.some(({ name }) => /worksheets\/[^/]+$/i.test(name))) throw new UserError('excelNotWorkbook', []);
+    const parts = zip.all();
+    let problem: unknown;
+    if (!parts.some(({ name }) => /worksheets\/[^/]+\.xml$/i.test(name))) problem = new UserError('excelNotWorkbook', []);
+    let left = MAX_UNPACKED;
     for (const part of parts) {
-      if (part.size > MAX_UNPACKED) throw new UserError('excelTooBig', [{ size: Math.ceil(part.size / MEGABYTE), limit: MAX_UNPACKED / MEGABYTE }]);
-      const content = zip.read(part);
-      for (const { start, end } of pieces(content)) {
-        const xml = content.toString('utf8', start, end);
-        yield decodeXml(xml.replace(SCIENTIFIC, (_, number: string) => `>${Number(number)}<`).replace(CELL_END, '|').replace(/<[^>]*>/g, ''));
+      if (part.size === 0 || THUMBNAIL.test(part.name)) continue;
+      try {
+        const isXml = XML_PART.test(part.name);
+        if (!isXml && !PRINTER_PART.test(part.name)) throw new ZipError(`${part.name} cannot be searched`);
+        // The packed size too: a crafted list of files can name the same large piece of the archive many times.
+        const size = Math.max(part.size, part.packedSize);
+        if (size > left) throw new UserError('excelTooBig', [{ size: Math.ceil(size / MEGABYTE), limit: MAX_UNPACKED / MEGABYTE }]);
+        left -= size;
+        const content = zip.read(part);
+        yield* isXml ? xmlText(asUtf8(content)) : [content.toString('latin1'), APART, content.toString('latin1').replaceAll('\0', '')];
+      } catch (error) {
+        problem ??= error;
       }
-      yield '|';
+      yield APART;
     }
+    if (problem !== undefined) throw problem;
   } finally {
     closeSync(fd);
   }
+}
+
+/** The XML as UTF-8. An error when it is in any other encoding than Unicode, or defines abbreviations of its own. */
+function asUtf8(content: Buffer): Buffer {
+  const mark = content.length < 2 ? 0 : content.readUInt16BE(0);
+  if (mark === 0xfffe || mark === 0xfeff) return Buffer.from(new TextDecoder(mark === 0xfffe ? 'utf-16le' : 'utf-16be', { fatal: true }).decode(content));
+  const encoding = /^(?:\xef\xbb\xbf)?\s*<\?xml[^>]{0,200}?encoding\s{0,9}=\s{0,9}["']([^"']{0,40})/.exec(content.toString('latin1', 0, 300))?.[1];
+  if (content.includes(0) || content.includes('<!DOCTYPE') || (encoding !== undefined && !/^(?:utf-?8|us-ascii)$/i.test(encoding))) throw new ZipError('a part is not in a form that can be searched');
+  return content;
+}
+
+function* xmlText(content: Buffer): Generator<string> {
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  const cut = function* (): Generator<string> {
+    for (const { start, end } of pieces(content)) yield decoder.decode(content.subarray(start, end));
+  };
+  yield* visibleText(cut());
+  yield APART;
+  for (const xml of cut()) {
+    yield decodeXml(xml);
+    yield APART;
+    // Links write a blank or a plus as %20 and %2B.
+    if (/%[2-7]/.test(xml)) yield decodeXml(xml).replace(/%([2-7][0-9a-f])/gi, (_, hex: string) => String.fromCharCode(Number.parseInt(hex, 16))) + APART;
+    for (const [, number] of xml.matchAll(SCIENTIFIC_ATTRIBUTE)) yield `${Number(number)}${APART}`;
+  }
+}
+
+/**
+ * The text between the tags. What stands in several runs of one text (`<r>`, `<t>` and their formatting) is joined, everything
+ * else is kept apart. An error when a tag, a comment or a CDATA section has no end. Every character is looked at only a few
+ * times, however the XML is made.
+ */
+function* visibleText(pieces: Iterable<string>): Generator<string> {
+  let isApart = false;
+  let isFormatting = false;
+  for (const xml of pieces) {
+    const texts: string[] = [];
+    const add = (text: string): void => {
+      if (isApart) texts.push(APART);
+      isApart = false;
+      texts.push(text.length < 32 && SCIENTIFIC.test(text) ? String(Number(text)) : text);
+    };
+    const endOf = (mark: string, from: number): number => {
+      const end = xml.indexOf(mark, from);
+      if (end < 0) throw new ZipError('a part of the workbook is damaged');
+      return end;
+    };
+    for (let at = 0; at < xml.length; ) {
+      const tag = xml.indexOf('<', at);
+      const text = xml.slice(at, tag < 0 ? xml.length : tag);
+      if (text !== '') add(decodeXml(text));
+      if (tag < 0) break;
+      if (xml.startsWith('<!--', tag)) at = endOf('-->', tag + 4) + 3;
+      else if (xml.startsWith('<![CDATA[', tag)) {
+        const end = endOf(']]>', tag + 9);
+        add(xml.slice(tag + 9, end));
+        at = end + 3;
+      } else if (xml.startsWith('<?', tag)) at = endOf('?>', tag + 2) + 2;
+      else {
+        const end = tagEnd(xml, tag + 1);
+        const name = /^\/?(?:[\w.-]+:)?([\w.-]+)/.exec(xml.slice(tag + 1, Math.min(end, tag + 80)))?.[1];
+        if (name === 'rPr') isFormatting = xml[tag + 1] !== '/' && xml[end - 1] !== '/';
+        else if (!isFormatting && name !== 'r' && name !== 't') isApart = true;
+        at = end + 1;
+      }
+    }
+    yield texts.join('');
+  }
+  if (isFormatting) throw new ZipError('a part of the workbook is damaged');
+}
+
+/** Where the tag ends that began before `at`: at the next `>` that is not inside quotes. A `<` cannot stand in a tag. */
+function tagEnd(xml: string, at: number): number {
+  let quote = '';
+  for (let end = at; end < xml.length; end += 1) {
+    const char = xml[end] as string;
+    if (char === '<') break;
+    if (quote !== '') {
+      if (char === quote) quote = '';
+    } else if (char === '>') return end;
+    else if (char === '"' || char === "'") quote = char;
+  }
+  throw new ZipError('a part of the workbook is damaged');
 }
 
 const RELATION_TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -317,7 +417,7 @@ export class Workbook {
     this.sharedStrings = this.zip.entry(pathOf('sharedStrings') ?? `${folder}/sharedStrings.xml`);
     this.styles = this.zip.entry(pathOf('styles') ?? `${folder}/styles.xml`);
     this.date1904 = ['1', 'true'].includes(tags(xml, 'workbookPr')[0]?.date1904 ?? '');
-    const columns = new RegExp(`name="${SOURCE_COLUMNS_PROPERTY}"[^>]*>\\s*<[^>]*>\\s*([1-9]\\d{0,4})\\s*<`).exec(this.text('docProps/custom.xml') ?? '')?.[1];
+    const columns = new RegExp(`name="${SOURCE_COLUMNS_PROPERTY}"[^>]{0,500}>\\s*<[^>]{0,500}>\\s*([1-9]\\d{0,4})\\s*<`).exec(this.text('docProps/custom.xml') ?? '')?.[1];
     this.sourceColumns = columns === undefined ? undefined : Number(columns);
   }
 

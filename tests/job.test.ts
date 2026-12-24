@@ -172,6 +172,10 @@ describe('the record of a run', () => {
     expect(readFileSync(join(data, 'runs.json'), 'utf8')).not.toMatch(/283\D?822|822\D?1234/);
     // Not as a hash either: all the numbers there are could be tried against one.
     expect(runs()[0]?.input).not.toHaveProperty('titleMark');
+    // The shortest numbers in use have five digits.
+    writeFileSync(list, 'Tổng đài 19 001,n\n0912345678,x\n');
+    await check('--column', '1');
+    expect(runs()[0]?.input).not.toHaveProperty('titleMark');
     // Any other title that is not kept as text has a hash, with a salt of its own each time.
     writeFileSync(list, `${'Số điện thoại của khách hàng thân thiết năm nay'},n\n0912345678,x\n`);
     await check('--column', '1');

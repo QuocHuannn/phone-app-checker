@@ -1,7 +1,8 @@
-import { closeSync, lstatSync, openSync, readdirSync, readFileSync, readSync, rmSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
+import { setImmediate as turn } from 'node:timers/promises';
 import { finishAccountRemovals } from './accounts.ts';
-import { acquireRunLock } from './lock.ts';
+import { acquireRunLock, type RunLock } from './lock.ts';
 import { NumberTrace } from './number-trace.ts';
 import { isSameOrInside } from './paths.ts';
 import { writePrivateFileAtomic } from './private-file.ts';
@@ -9,7 +10,7 @@ import { isPriorReport, isWorkbookPath } from './report.ts';
 import { safeStat } from './safe-stat.ts';
 import { databaseTrouble, ensureDataDirectory, Store, upgradeBackups, type DatabaseTrouble, type StoredSelection, type StoredTraces } from './store.ts';
 import { APPS, type App, type PhoneNumber } from './types.ts';
-import { workbookText } from './xlsx-read.ts';
+import { fileContent, workbookText } from './xlsx-read.ts';
 
 /** What the data folder holds, or what was removed from it. */
 export interface Traces extends StoredTraces {
@@ -209,18 +210,21 @@ function clean(dataDir: string, target: Target, { onStep, openStore = Store.open
 
 const STOP_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 
-/** Run `work` alone in the data folder. It takes seconds and must not be left half done, so Ctrl+C does nothing meanwhile. */
-function exclusively<T>(dataDir: string, work: () => T): T {
-  ensureDataDirectory(dataDir);
-  const lock = acquireRunLock(dataDir);
+/** Change the data folder. It takes seconds and must not be left half done, so Ctrl+C does nothing meanwhile. */
+function undisturbed<T>(work: () => T): T {
   const ignore = (): void => {};
   for (const signal of STOP_SIGNALS) process.on(signal, ignore);
   try {
     return work();
   } finally {
     for (const signal of STOP_SIGNALS) process.off(signal, ignore);
-    lock.release();
   }
+}
+
+/** Nobody else may use the data folder until the lock is released. */
+function lockFolder(dataDir: string): RunLock {
+  ensureDataDirectory(dataDir);
+  return acquireRunLock(dataDir);
 }
 
 function personTarget(phone: PhoneNumber, trace: NumberTrace): Target {
@@ -245,21 +249,22 @@ function ageTarget(before: number): Target {
   };
 }
 
-/** Whether a file has the signature of a ZIP archive, which every .xlsx workbook is. */
-function isArchive(path: string): boolean {
-  const fd = openSync(path, 'r');
-  try {
-    const start = Buffer.alloc(4);
-    readSync(fd, start, 0, 4, 0);
-    return start.toString('latin1') === 'PK\u0003\u0004';
-  } finally {
-    closeSync(fd);
-  }
-}
-
 function searchUserFile(path: string, trace: NumberTrace): UserFile {
   try {
-    return { path, contains: isArchive(path) ? trace.inPieces(workbookText(path)) : trace.inTextFile(path) };
+    const content = fileContent(path);
+    // In a web page a blank between two digits can be `&nbsp;`: it is not ruled out.
+    if (content !== 'workbook') {
+      const contains = trace.inTextFile(path);
+      return { path, contains: content === 'markup' && contains === false ? undefined : contains };
+    }
+    let contains: boolean | undefined;
+    try {
+      contains = trace.inPieces(workbookText(path));
+    } catch {
+      contains = undefined;
+    }
+    // The bytes show the names of the parts, notes of the archive and what is not packed.
+    return { path, contains: contains === true || trace.inFile(path) || contains };
   } catch {
     return { path, contains: undefined };
   }
@@ -302,23 +307,28 @@ export function findPerson(dataDir: string, phone: PhoneNumber, openStore = Stor
 
 /**
  * Erase one person from the data folder, then search it for what is left. Refuses while a check or a login runs.
- * Running it again is safe, also for a number that is not stored any more.
+ * Running it again is safe, also for a number that is not stored any more. Once everything is deleted, Ctrl+C ends the
+ * program as usual: the search changes nothing, and it reads files of any size.
  */
-export function erasePerson(dataDir: string, phone: PhoneNumber, options: CleaningOptions = {}): EraseOutcome {
+export async function erasePerson(dataDir: string, phone: PhoneNumber, options: CleaningOptions = {}): Promise<EraseOutcome> {
   const trace = new NumberTrace(phone);
-  return exclusively(dataDir, () => {
+  const lock = lockFolder(dataDir);
+  try {
     // Read first: the entries that name the person's own file are about to go.
     const remembered = LISTS.flatMap(({ file, key }) => readList(join(dataDir, file), key)?.entries ?? []);
-    const { removed, databaseProblem, databaseTrouble: trouble } = clean(dataDir, personTarget(phone, trace), options);
+    const { removed, databaseProblem, databaseTrouble: trouble } = undisturbed(() => clean(dataDir, personTarget(phone, trace), options));
     options.onStep?.('search');
-    return {
-      removed,
-      databaseProblem,
-      databaseTrouble: trouble,
-      left: searchDataFolder(dataDir, trace),
-      userFiles: existingFiles(dataDir, remembered).map((path) => searchUserFile(path, trace)),
-    };
-  });
+    const left = searchDataFolder(dataDir, trace);
+    const userFiles: UserFile[] = [];
+    for (const path of existingFiles(dataDir, remembered)) {
+      // The menu gets Ctrl+C as a key, and reads keys only between two turns.
+      await turn();
+      userFiles.push(searchUserFile(path, trace));
+    }
+    return { removed, databaseProblem, databaseTrouble: trouble, left, userFiles };
+  } finally {
+    lock.release();
+  }
 }
 
 /** Whether the data folder is free of the number. */
@@ -333,8 +343,11 @@ export function findOlder(dataDir: string, before: number, openStore = Store.ope
 
 /** Delete results, run history, recent files and logs from before `before`, and the upgrade backups, which hold old results too. */
 export function purgeOlder(dataDir: string, before: number, options: CleaningOptions = {}): PurgeOutcome {
-  return exclusively(dataDir, () => {
-    const { dropped, ...cleaned } = clean(dataDir, ageTarget(before), options);
+  const lock = lockFolder(dataDir);
+  try {
+    const { dropped, ...cleaned } = undisturbed(() => clean(dataDir, ageTarget(before), options));
     return { ...cleaned, userFiles: existingFiles(dataDir, dropped) };
-  });
+  } finally {
+    lock.release();
+  }
 }

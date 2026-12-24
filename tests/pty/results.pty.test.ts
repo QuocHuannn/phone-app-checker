@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readReportRows } from '../../src/history.ts';
 import { translator } from '../../src/i18n/index.ts';
 import { displayWidth } from '../../src/ui.ts';
-import { offlineProgram, openTerminal, pythonPty, type Step, type Terminal } from '../helpers/pty.ts';
+import { HOME, offlineProgram, openTerminal, pythonPty, type Step, type Terminal } from '../helpers/pty.ts';
 import { writeTestWorkbook } from '../helpers/workbook.ts';
 
 let dir: string;
@@ -33,10 +33,10 @@ const vi = translator('vi');
 
 /** From the main menu to the closing screen of a check. */
 const check = (): Step[] => [
-  { see: vi('menuCheck'), type: '1' },
+  { see: HOME, type: '1' },
   { see: `${vi('listAsk')} (${vi('keyHintBack')}):`, type: `'${list}'`, press: 'enter' },
   // Zalo cannot do the whole list today.
-  { see: `❯ ${vi('planStartToday')}`, press: 'enter' },
+  { see: `❯ ${vi('planStartToday')}`, after: 550, press: 'enter' },
 ];
 
 describe.skipIf(!pythonPty.available()).each([
@@ -66,14 +66,17 @@ describe.skipIf(!pythonPty.available()).each([
     const again = join(dir, 'lại.csv');
     await play([
       { see: vi('closeToMenu'), type: '0' },
-      { see: vi('menuHistory'), type: '4' },
+      { see: HOME, type: '4' },
       { see: vi('savedPart', { done: 3, total: 4 }), press: 'enter' },
       { see: vi('savedRemakeThis'), type: 'r' },
-      // The list of this run is known: only the place is asked.
+      // The list of this run is known: what will be written is shown, and can be saved elsewhere.
+      { see: `❯ ${vi('planStartWrite')}`, after: 550, press: 'up' },
+      { see: `❯ ${vi('planPickPlace')}`, press: 'enter' },
       { see: vi('placeAsk'), type: again, press: 'enter' },
+      { see: `❯ ${vi('planStartWrite')}`, after: 550, press: 'enter' },
       { see: vi('closeTitleRebuiltPartly', { left: 1, total: 4 }), type: '0' },
       { see: vi('savedPart', { done: 3, total: 4 }), press: 'esc' },
-      { see: vi('menuCheck'), type: '0' },
+      { see: HOME, type: '0' },
       { see: vi('goodbye') },
     ]);
     expect(await exited).toBe(0);
@@ -86,18 +89,18 @@ describe.skipIf(!pythonPty.available()).each([
   it('Esc leads back from every one of these screens, one at a time', async () => {
     const { play, exited } = start();
     await play([
-      { see: vi('menuCheck'), type: '4' },
+      { see: HOME, type: '4' },
       { see: vi('historyEmpty'), press: 'esc' },
       ...check(),
       { see: vi('closeToMenu'), press: 'esc' },
-      { see: vi('menuHistory'), type: '4' },
+      { see: HOME, type: '4' },
       { see: vi('savedPart', { done: 3, total: 4 }), type: 'r' },
       // Nothing is made before a list is chosen.
       { see: vi('listTitle'), press: 'esc' },
       { see: vi('savedPart', { done: 3, total: 4 }), press: 'enter' },
       { see: vi('savedRemakeThis'), press: 'esc' },
       { see: vi('savedRemake'), press: 'esc' },
-      { see: vi('menuCheck'), type: '0' },
+      { see: HOME, type: '0' },
       { see: vi('goodbye') },
     ]);
     expect(await exited).toBe(0);

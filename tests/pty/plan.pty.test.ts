@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readReportRows } from '../../src/history.ts';
 import { translator } from '../../src/i18n/index.ts';
 import { displayWidth } from '../../src/ui.ts';
-import { offlineProgram, openTerminal, pythonPty, type Terminal } from '../helpers/pty.ts';
+import { HOME, offlineProgram, openTerminal, pythonPty, type Terminal } from '../helpers/pty.ts';
 import { writeTestWorkbook } from '../helpers/workbook.ts';
 
 let dir: string;
@@ -42,6 +42,8 @@ afterEach(async () => {
 });
 
 const vi = translator('vi');
+/** Long enough for a screen that takes no key before it can have been read. */
+const UNREAD = 550;
 
 describe.skipIf(!pythonPty.available()).each([
   [80, 24],
@@ -61,23 +63,17 @@ describe.skipIf(!pythonPty.available()).each([
 
   it('sheet, consent column, unclear answers, a name that is taken: then exactly those people are looked up', async () => {
     const { play, exited, screen, said } = start();
-    // In the low window the changes are behind one choice.
-    const change = rows < 24 ? ([{ see: vi('planPickMore'), press: 'up' }, { see: `❯ ${vi('planPickMore')}`, press: 'enter' }, { see: vi('planPickTitle') }] as const) : [];
     await play([
-      { see: vi('menuCheck'), type: '1' },
+      { see: HOME, type: '1' },
       { see: `${vi('listAsk')} (${vi('keyHintBack')}):`, type: `'${list}'`, press: 'enter' },
       { see: vi('sheetTitle') },
-      { see: '❯ Tháng 12', press: 'enter' },
-      { see: 'chưa chọn cột "Đồng ý", sẽ tra mọi số' },
+      { see: '❯ Tháng 12', after: UNREAD, press: 'enter' },
+      // The column that looks like it is asked about before anything is planned.
+      { see: '❯ Đồng ý' },
     ]);
     expectInWindow(screen());
     await play([
-      ...change,
-      { see: vi('planPickAgree'), press: 'down' },
-      ...(rows < 24 ? [{ see: `❯ ${vi('planPickColumn')}`, press: 'down' } as const] : [{ see: `❯ ${vi('planPickApps')}`, press: 'down' } as const, { see: `❯ ${vi('planPickColumn')}`, press: 'down' } as const]),
-      { see: `❯ ${vi('planPickAgree')}`, press: 'enter' },
-      // The column that looks like it is on offer.
-      { see: '❯ Đồng ý', press: 'enter' },
+      { see: '❯ Đồng ý', after: UNREAD, press: 'enter' },
       { see: vi('unclearTitle') },
       { see: '❯ [ ] "gọi rồi, chịu"', press: 'space' },
       { see: '❯ [x] "gọi rồi, chịu"', press: 'enter' },
@@ -85,11 +81,11 @@ describe.skipIf(!pythonPty.available()).each([
     ]);
     expectInWindow(screen());
     await play([
-      { see: `❯ ${vi('planStart')}`, press: 'enter' },
+      { see: `❯ ${vi('planStart')}`, after: UNREAD, press: 'enter' },
       { see: vi('placeTitle') },
       { see: '❯ Lưu thành khách hàng-ket-qua-2.xlsx', press: 'enter' },
       { see: vi('closeToMenu'), press: 'esc' },
-      { see: vi('menuCheck'), type: '0' },
+      { see: HOME, type: '0' },
       { see: vi('goodbye') },
     ]);
     expect(await exited).toBe(0);
@@ -107,16 +103,21 @@ describe.skipIf(!pythonPty.available()).each([
   it('b goes back one step at a time, from the apps to the main menu, and nothing was run or written', async () => {
     const { play, exited, said } = start();
     await play([
-      { see: vi('menuCheck'), type: '1' },
+      { see: HOME, type: '1' },
       { see: `${vi('listAsk')} (${vi('keyHintBack')}):`, type: list, press: 'enter' },
-      { see: '❯ Tháng 12', press: 'enter' },
-      { see: `❯ ${vi('planStart')}`, press: 'down' },
+      { see: '❯ Tháng 12', after: UNREAD, press: 'enter' },
+      { see: '❯ Đồng ý', press: 'up' },
+      { see: '❯ SĐT', press: 'up' },
+      { see: '❯ Tên', press: 'up' },
+      { see: `❯ ${vi('agreeNone')}`, after: UNREAD, press: 'enter' },
+      { see: 'chưa chọn cột "Đồng ý", sẽ tra mọi số' },
+      { see: `❯ ${vi('planStart')}`, after: UNREAD, press: 'down' },
       ...(rows < 24 ? ([{ see: `❯ ${vi('planPickMore')}`, press: 'enter' }] as const) : []),
       { see: `❯ ${vi('planPickApps')}`, press: 'enter' },
       { see: vi('appsTitle'), type: 'b' },
       { see: `❯ ${vi('planStart')}`, press: 'esc' },
       { see: `${vi('listAsk')} (${vi('keyHintBack')}):`, press: 'esc' },
-      { see: vi('menuCheck'), type: '0' },
+      { see: HOME, type: '0' },
       { see: vi('goodbye') },
     ]);
     expect(await exited).toBe(0);

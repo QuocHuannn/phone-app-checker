@@ -356,7 +356,8 @@ describe('ProgressRenderer on a rich terminal (dashboard)', () => {
     typicalRun(t.renderer, t.now());
     expect(t.screen()).toContain('Stopping: waiting for the current batch to finish');
     expect(t.screen()).not.toContain('Earliest finish');
-    expect(t.screen()).not.toContain('Ctrl+C');
+    // What another Ctrl+C does, and that nothing is lost by it.
+    expect(t.screen().replace(/\n│? ?/g, ' ')).toContain('Ctrl+C again ends the program at once, without a result file. The answers so far are saved');
     t.renderer.finish();
     const count = t.writes.length;
     t.renderer.stopping();

@@ -39,8 +39,8 @@ const titleOf = (version: string): string => `Phone App Checker ${terminalSafe(v
 const isStuck = ({ state }: AccountView): boolean => state === 'disabled' || state === 'no_session';
 
 /** When an account that cannot be used now can be used again, and why it has to wait. */
-function waitOf({ roomToday, restEndsAt = 0, usageResetsAt }: AccountView): { until: number; key: 'homeUsedUp' | 'homeLimited' } {
-  return roomToday === 0 && usageResetsAt >= restEndsAt ? { until: usageResetsAt, key: 'homeUsedUp' } : { until: restEndsAt, key: 'homeLimited' };
+function waitOf({ roomToday, restEndsAt = 0, usageResetsAt }: AccountView): { until: number; isUsedUp: boolean } {
+  return roomToday === 0 && usageResetsAt >= restEndsAt ? { until: usageResetsAt, isUsedUp: true } : { until: restEndsAt, isUsedUp: false };
 }
 
 /** One app with all its accounts: what it can still do today, else when it can go on, else what the user has to do. */
@@ -59,27 +59,28 @@ function appRow(app: App, own: readonly AccountView[], ui: Ui, tr: Translator, n
   }
   const [soonest] = own.filter((account) => !isStuck(account)).map(waitOf).sort((a, b) => a.until - b.until);
   if (soonest !== undefined) {
-    const text = [tr(soonest.key, { time: formatLocalTime(soonest.until, tr, now) }), ...others].join(' · ');
+    const time = formatLocalTime(soonest.until, tr, now);
+    const text = [soonest.isUsedUp ? tr('homeUsedUp', { time }) : tr('dashResting', { clock: time }), ...others].join(' · ');
     return { cells: [{ text: `${icons.waiting} ${app}`, paint: ui.yellow }, names, { text, paint: ui.yellow }] };
   }
   const text = tr(own.every(({ state }) => state === 'no_session') ? 'homeLoggedOut' : 'homeBlocked');
   return { cells: [{ text: `${icons.fail} ${app}`, paint: ui.red }, names, { text, paint: ui.red }] };
 }
 
-/** `C`, or a note in its place when the list is gone: there is nothing to go on with until it is back. */
+/** `C`, also when the list is gone: it then asks where that is, or whether to forget about it. */
 function jobParts(job: Job | 'reading' | undefined, ui: Ui, tr: Translator): { actions: PanelAction<HomeChoice>[]; notes: Text[] } {
   if (job === undefined) return { actions: [], notes: [] };
   if (job === 'reading') return { actions: [{ value: 'continue', key: 'C', label: tr('homeJobReading') }], notes: [] };
   const { icons } = ui;
   const file = truncate(shown(basename(job.input.path)), FILE_MAX, icons.ellipsis);
   const left = job.left === 0 ? tr('homeJobWrite') : tr('homeJobLeft', { count: job.left });
-  if (job.file === 'missing') {
-    const folder = truncatePath(shown(dirname(job.input.path)), FOLDER_MAX, icons.ellipsis);
-    return { actions: [], notes: [{ text: `${icons.warn} ${tr('homeJobMissing', { file, folder, left })}`, paint: ui.yellow }] };
-  }
-  const isChanged = job.file === 'changed';
-  const label = `${tr('homeContinue', { file })} (${[left, ...(isChanged ? [tr('homeJobChanged')] : [])].join(', ')})`;
-  return { actions: [{ value: 'continue', key: 'C', label, ...(isChanged ? { detail: [tr('homeJobChangedMore')] } : {}) }], notes: [] };
+  const folder = truncatePath(shown(dirname(job.input.path)), FOLDER_MAX, icons.ellipsis);
+  const { state, detail } = {
+    same: { state: [], detail: [] },
+    changed: { state: [tr('homeJobChanged')], detail: [tr('homeJobChangedMore')] },
+    missing: { state: [tr('homeJobGone')], detail: [{ text: `${icons.warn} ${tr('homeJobMissing', { folder })}`, paint: ui.yellow }] },
+  }[job.file];
+  return { actions: [{ value: 'continue', key: 'C', label: `${tr('homeContinue', { file })} (${[left, ...state].join(', ')})`, detail }], notes: [] };
 }
 
 /** The rows that work whatever state the program is in. The language stands in every language: it has to be found by somebody who cannot read the menu. */

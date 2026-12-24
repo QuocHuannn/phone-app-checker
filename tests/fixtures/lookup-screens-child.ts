@@ -36,6 +36,6 @@ const menu: MenuContext = {
   themeMode: loadConfig(undefined, process.env.PHONE_APP_CHECKER_HOME).theme ?? 'auto',
   themeOverride: false,
 };
-const nav = await (process.argv[2] === 'single' ? singleScreen(menu) : trialScreen(menu));
+const nav = await (process.argv[2] === 'single' ? singleScreen(menu) : trialScreen(menu, undefined));
 process.stdout.write(`-> ${nav.to}\n`);
 process.exit(0);

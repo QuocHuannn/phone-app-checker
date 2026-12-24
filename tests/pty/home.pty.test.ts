@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { translator } from '../../src/i18n/index.ts';
 import { displayWidth } from '../../src/ui.ts';
-import { offlineProgram, openTerminal, pythonPty, type Terminal } from '../helpers/pty.ts';
+import { HOME, offlineProgram, openTerminal, pythonPty, type Terminal } from '../helpers/pty.ts';
 
 let dir: string;
 let terminal: Terminal | undefined;
@@ -88,7 +88,7 @@ describe.skipIf(!pythonPty.available())('the first start in a real terminal, on 
     const { play, exited } = start(80, 24);
     await play([{ see: vi('homeConfigProblem') }, { see: vi('homeConfigRetry') }]);
     writeFileSync(config, '{}', { mode: 0o600 });
-    await play([{ see: '', type: '1' }, { see: vi('menuCheck'), type: '0' }]);
+    await play([{ see: '', type: '1' }, { see: HOME, type: '0' }]);
     expect(await exited).toBe(0);
   });
 });

@@ -175,10 +175,10 @@ describe('plan', () => {
     const job = await data().lastJob();
     time = NOW + 40 * 24 * HOUR;
     expect((await data().plan({ path: csv, column: '2', apps: ['zalo'] })).apps[0]).toMatchObject({ toAsk: 3, reused: 0 });
-    const continued = await data().plan({ path: csv, column: '2', apps: ['zalo'], ...(job === undefined ? {} : { job }) });
-    expect(continued).toMatchObject({ apps: [{ toAsk: 1, reused: 2 }], movedColumn: undefined });
+    const continued = await data().plan({ path: csv, column: '2', apps: ['zalo'], ...(job === undefined ? {} : { job, source: job.source }) });
+    expect(continued).toMatchObject({ apps: [{ toAsk: 1, reused: 2 }], moved: undefined });
     writeFileSync(csv, 'phone,mobile\n0901234567,0934567890\n0912345678,0934567891\n');
-    expect((await data().plan({ path: csv, column: '2', apps: ['zalo'], ...(job === undefined ? {} : { job }) })).movedColumn).toBe('phone');
+    expect((await data().plan({ path: csv, column: '2', apps: ['zalo'], ...(job === undefined ? {} : { job, source: job.source }) })).moved).toBe('phone');
   });
 
   it('a workbook with a consent column: nobody without a clear yes is planned, looked up or counted', async () => {

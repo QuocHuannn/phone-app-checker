@@ -487,6 +487,9 @@ function runPanel<V, R>(
   });
 }
 
+/** Nobody has read a screen that has been there for a shorter time than this. */
+const UNREAD_MS = 500;
+
 /** What the user chose in a panel: the row or action, and the row key when one was pressed instead of Enter. */
 export interface PanelResult<V> {
   value: V;
@@ -498,6 +501,8 @@ export interface PanelOptions<V> {
   focus?: V;
   /** The panel takes files: what a dropped or pasted text (or, in a numbered list, a typed one) means. Absent: such text is ignored. */
   fromText?: (text: string) => V;
+  /** Enter starts something that cannot be taken back: it takes no key before it can have been read. */
+  unhurried?: boolean;
   /**
    * Called once the panel is on screen, with what puts a newer one in its place: for facts that are found out while the
    * user is already looking. The highlight stays on its choice. Not for a numbered list, which is printed once.
@@ -509,28 +514,29 @@ export interface PanelOptions<V> {
  * Show a panel until the user chooses a row or an action; `undefined`: the user goes back. A panel without a choice waits
  * for Enter, Esc or `b`. A terminal without single keys gets the numbered list and a prompt.
  */
-export async function showPanel<V>(menu: MenuContext, panel: Panel<V>, { focus, fromText, onOpen }: PanelOptions<V> = {}): Promise<PanelResult<V> | undefined> {
+export async function showPanel<V>(menu: MenuContext, panel: Panel<V>, { focus, fromText, unhurried, onOpen }: PanelOptions<V> = {}): Promise<PanelResult<V> | undefined> {
   if (!canSelect(menu.host.io, menu.ui)) return askPanel(menu, panel, fromText);
   let current = panel;
   const view = { focus: firstFocus(panel, focus) };
+  let openedAt = 0;
   return runPanel<V, PanelResult<V>>(menu, () => current, view, {
     enter: (choice) => {
       if (choice === undefined) return { result: undefined };
       if (choice.off !== undefined) return undefined;
+      // Who pressed Enter twice on the screen before meant that one.
+      if (unhurried === true && performance.now() - openedAt < UNREAD_MS) return undefined;
       return { result: { value: choice.value }, ...(choice.label === undefined ? {} : { echo: choice.label }) };
     },
     key: (key, { value }) => ({ result: { value, key } }),
     ...(fromText === undefined ? {} : { text: (text: string) => ({ result: { value: fromText(text) } }) }),
-    ...(onOpen === undefined
-      ? {}
-      : {
-          open: (redraw: () => void) =>
-            onOpen((next) => {
-              view.focus = firstFocus(next, choicesOf(current)[view.focus]?.value);
-              current = next;
-              redraw();
-            }),
-        }),
+    open: (redraw) => {
+      openedAt = performance.now();
+      onOpen?.((next) => {
+        view.focus = firstFocus(next, choicesOf(current)[view.focus]?.value);
+        current = next;
+        redraw();
+      });
+    },
   });
 }
 

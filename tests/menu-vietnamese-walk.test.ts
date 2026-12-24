@@ -32,13 +32,13 @@ const CUSTOMERS = '<customers>';
 const ROUTES: Record<ScreenId, readonly string[]> = {
   home: ['9', '0'],
   // The consent column with its unclear answers, the phone column, the apps, one sheet only, the place; then the run.
-  check: [CUSTOMERS, '4', '5', '1', '3', '2', '2', '1,2', '6', '7', '', '1', 'o', 'f', '0'],
+  check: [CUSTOMERS, '5', '1', '3', '2', '2', '1,2', '6', '7', '', '1', 'o', 'f', '0'],
   login: ['3', '', '1', '2', 'b'],
   accounts: ['x1', '2', '0', 'b'],
   single: [NUMBER, '', '2', '2'],
   trial: ['2', LIST, '', '', '1'],
   privacy: ['1', NUMBER, 'y', '1', '2', '1', 'y', '1', 'b'],
-  rebuild: [CUSTOMERS, '2', '', 'o', 'f', '0'],
+  rebuild: [CUSTOMERS, '5', '1', '1', 'o', 'f', '0'],
   history: ['b'],
   guide: ['b'],
   settings: ['1', '1', 'e3', 'x', '80', 'n', 'b', '2', '4', 'y', '4', 'b'],
@@ -316,7 +316,7 @@ describe('the menu in Vietnamese', () => {
 
 describe('whole journeys in Vietnamese', () => {
   /** To the plan of the customer list from the main menu. */
-  const PLAN = ['1', CUSTOMERS];
+  const PLAN = ['1', CUSTOMERS, '5', '1'];
   const banned = (app: App): never => {
     throw new AccountBanned(app === 'zalo' ? translate('vi', 'zaloErrSession', { account: 'shop', reason: '-216' }) : translate('vi', 'telegramErrBanned'));
   };
@@ -328,14 +328,14 @@ describe('whole journeys in Vietnamese', () => {
   });
 
   it('a plan with two phone columns and unclear answers, finished; then the saved result, made again', async () => {
-    const screen = await journey([...PLAN, '4', '5', '1', '1', '0', '4', '1', 'o', 'l', 'r', '1', '', '0', 'b', '0']);
-    expectVietnamese(screen, 'planOtherPhones', 'planAgreeOffer', 'unclearTitle', 'planUnclear', 'closeTitleDone', 'savedIntro', 'savedNumbers', 'closeTitleRebuilt');
+    const screen = await journey([...PLAN, '1', '0', '4', '1', 'o', 'l', 'r', '1', '1', '0', 'b', '0']);
+    expectVietnamese(screen, 'planOtherPhones', 'agreeTitle', 'unclearTitle', 'planUnclear', 'closeTitleDone', 'savedIntro', 'savedNumbers', 'remakeTitle', 'remakeLeftOut', 'closeTitleRebuilt');
   });
 
   it("today's limit, then the job goes on from the main menu and from the saved results", async () => {
     const small = { dailyCap: 1, batchSize: 1, minIntervalMs: 0, jitterMs: 0 };
     writeConfig({ telegram: small, zalo: { enabled: true, ...small } });
-    const screen = await journey([...PLAN, '1', '0', 'c', 'b', '4', '1', 'c', 'b', '0']);
+    const screen = await journey([...PLAN, '1', '0', 'c', '', 'b', '4', '1', 'c', '', 'b', '0']);
     expectVietnamese(screen, 'planLate', 'planStartToday', 'planStartWait', 'closeTitleToday', 'closeWhyCap', 'closeNextLater', 'planTitleJob', 'planOffResting', 'savedContinue');
   });
 
@@ -363,7 +363,7 @@ describe('whole journeys in Vietnamese', () => {
       if (stops++ === 0) process.emit('SIGINT');
       return everybody(numbers);
     };
-    const screen = await journey([...PLAN, '1', 'c', '1', '0', '0'], { check });
+    const screen = await journey([...PLAN, '1', 'c', '', '1', '0', '0'], { check });
     expectVietnamese(screen, 'closeTitleStopped', 'closeWhyStopped', 'closeContinueNow', 'planJobSince', 'closeTitleDone');
   });
 
@@ -392,7 +392,7 @@ describe('whole journeys in Vietnamese', () => {
     mkdirSync(closed, { mode: 0o500 });
     writeFileSync(join(dir, 'khách hàng-ket-qua.xlsx'), 'something else');
     writeFileSync(join(dir, 'broken.xlsx'), Buffer.from('PK\u0003\u0004 no workbook'));
-    const screen = await journey(['1', join(dir, 'gone.xlsx'), join(dir, 'broken.xlsx'), dir, CUSTOMERS, '6', join(closed, 'x.xlsx'), customers, join(dir, 'new', 'x'), '', '6', 'x', '1', '0', '0']);
+    const screen = await journey(['1', join(dir, 'gone.xlsx'), join(dir, 'broken.xlsx'), dir, CUSTOMERS, '5', '1', '7', join(closed, 'x.xlsx'), customers, join(dir, 'new', 'x'), '', '7', 'x', '1', '0', '0']);
     expectVietnamese(screen, 'fileNotFound', 'reportFolderReadOnly', 'reportIsInput', 'reportFolderMissing', 'closeTitleDone');
   });
 

@@ -4,7 +4,7 @@ import type { AppOutcome, LeftReason, RunOutcome } from '../outcome.ts';
 import { terminalSafe, type App } from '../types.ts';
 import { box, displayWidth, formatDuration, formatLocalTime, truncatePath, type BoxLine, type Ui } from '../ui.ts';
 import { shown, type CommandResult, type MenuContext } from './context.ts';
-import type { AccountView, Job } from './data.ts';
+import type { AccountView, Job, KnownList } from './data.ts';
 import { back, go, replace, type Nav } from './nav.ts';
 import { showPanel, type Panel, type PanelAction, type PanelColumn, type PanelRow, type Text } from './widgets.ts';
 
@@ -163,8 +163,7 @@ function whyLeft({ app, reasons, resumeAt }: AppOutcome, accounts: Accounts, tr:
 
 /** The phone list of a run, as the user chose it. */
 export interface RunList {
-  /** Absolute path. */
-  path: string;
+  known: KnownList;
   parsed: Pick<ParsedInput, 'rows' | 'kinds' | 'withheld' | 'consent'>;
 }
 
@@ -198,6 +197,9 @@ function closingTitle({ isCheck, outcome: { state, apps, durationMs } }: Closing
   return warn(isAllAsked ? tr('closeTitleUnclear', { left }) : tr('closeTitlePartly', { done, total }));
 }
 
+/** The accounts have to wait, so going on now would come to nothing. */
+const isLater = ({ resumeAt }: Pick<RunOutcome, 'resumeAt'>, now: number): boolean => resumeAt !== undefined && resumeAt > now;
+
 /** What the user can do about what is missing, and when. */
 function nextSteps({ isCheck, outcome: { apps, resumeAt }, accounts, canContinue }: ClosingFacts, tr: Translator, now: number): string[] {
   if (apps.every(({ left }) => left === 0)) return apps.some(({ asked }) => asked > 0) || !isCheck ? [] : [tr('closeAllSaved')];
@@ -208,7 +210,7 @@ function nextSteps({ isCheck, outcome: { apps, resumeAt }, accounts, canContinue
     .map(({ app }) => app);
   const steps = locked.length === 0 ? [] : [tr('closeNextAccounts', { apps: locked.join(', ') })];
   if (!canContinue) return [...steps, tr('closeNextAgain')];
-  return [...steps, resumeAt === undefined || resumeAt <= now ? tr('closeNextAnyTime') : tr('closeNextLater', { time: formatLocalTime(resumeAt, tr, now) })];
+  return [...steps, resumeAt !== undefined && isLater({ resumeAt }, now) ? tr('closeNextLater', { time: formatLocalTime(resumeAt, tr, now) }) : tr('closeNextAnyTime')];
 }
 
 /** `Of 128 rows: 5 repeat a number, 4 without consent (not looked up).`; nothing to say when every row was looked up. */
@@ -250,7 +252,7 @@ export function closingPanel(facts: ClosingFacts, ui: Ui, tr: Translator, now: n
           ? []
           : [{ value: 'login' as const, key: '3', label: tr('closeLogIn', { app: toLogIn }) }]),
       // After a stop nothing has to be waited for.
-      ...(canContinue && state === 'stopped' ? [{ value: 'continue' as const, key: 'C', label: tr('closeContinueNow') }] : []),
+      ...(canContinue && state === 'stopped' && !isLater(outcome, now) ? [{ value: 'continue' as const, key: 'C', label: tr('closeContinueNow') }] : []),
       ...(!isCheck && isMissing ? [{ value: 'missing' as const, key: '1', label: tr('closeCheckMissing') }] : []),
       { value: 'close', key: '0', label: tr(isCheck ? 'closeToMenu' : 'closeBack') },
     ],
@@ -309,7 +311,7 @@ export async function closeRun(menu: MenuContext, asked: string, result: Command
       case 'continue':
         return replace(go('check', { job }));
       case 'missing':
-        return replace(go('check', { list: list?.path }));
+        return replace(go('check', { ...(list === undefined ? {} : { list: list.known }) }));
       default:
         return back;
     }

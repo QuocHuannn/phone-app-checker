@@ -92,7 +92,12 @@ export interface Step {
   see: string;
   press?: KeyName;
   type?: string;
+  /** Look at the screen for this long first, as a person does: what starts a check takes no key in its first moment. */
+  after?: number;
 }
+
+/** On the main menu and nowhere else: the names of its rows also stay on the screen as a trace of what was chosen. */
+export const HOME = '╭─ Phone App Checker';
 
 /** A guard against a hang only; every wait ends as soon as the screen shows the text. */
 const PATIENCE_MS = 30_000;
@@ -105,6 +110,8 @@ export interface Terminal {
   /** Everything that was ever printed, with blanks folded. */
   said: () => string;
   play: (steps: readonly Step[]) => Promise<void>;
+  /** A key, or a letter, whatever is on the screen. */
+  press: (key: KeyName | 'b' | 'o' | '0') => void;
   exited: Promise<number>;
   close: () => void;
 }
@@ -160,13 +167,15 @@ export function openTerminal(command: PtyCommand, driver: PtyDriver = pythonPty)
     screen: () => grid.text(),
     said: () => fold(raw.replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '')),
     play: async (steps) => {
-      for (const { see, press, type } of steps) {
+      for (const { see, press, type, after } of steps) {
         await waitFor(see);
+        if (after !== undefined) await new Promise((resolve) => setTimeout(resolve, after));
         if (press === undefined && type === undefined) continue;
         fresh = false;
         pty.write(`${type ?? ''}${press === undefined ? '' : KEYS[press]}`);
       }
     },
+    press: (key) => pty.write(key in KEYS ? KEYS[key as KeyName] : key),
     exited: pty.exited,
     close: pty.kill,
   };

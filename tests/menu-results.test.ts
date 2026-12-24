@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
@@ -80,7 +80,7 @@ const factsOf = (outcome: RunOutcome, more: Partial<ClosingFacts> = {}): Closing
 const panelOf = (outcome: RunOutcome, more: Partial<ClosingFacts> = {}, tr = viTr) => closingPanel(factsOf(outcome, more), PLAIN_UI, tr, NOW);
 
 const listOf = (withheld: string[] = []): RunList => ({
-  path: '/Users/lan/khach-hang.xlsx',
+  known: { input: { path: '/Users/lan/khach-hang.xlsx', consentColumn: '4', consentYes: 'da ky' }, source: undefined },
   parsed: { rows: 128, kinds: { check: 116, duplicate: 5, invalid: 3, no_consent: 4 }, withheld: new Set(withheld) },
 });
 
@@ -150,6 +150,12 @@ describe('the closing screen', () => {
     expect(text).toContain('C. Làm tiếp ngay bây giờ');
     // Without a job behind it, `C` would lead nowhere.
     expect(textOf(panelOf(stopped))).not.toMatch(/bấm C|C\. Làm/);
+  });
+
+  it('after a stop with every account at its limit it names the time and does not offer to go on now', () => {
+    const text = textOf(panelOf({ ...outcomeOf([CAPPED], 'stopped'), resumeAt: new Date(2026, 11, 25).getTime() }, { canContinue: true }));
+    expect(text).toContain('Từ 25/12 00:00, bấm C ở màn hình chính');
+    expect(text).not.toContain('Làm tiếp ngay bây giờ');
   });
 
   it('a finished run is a plain success: how long it took, no reasons, nothing left to do', () => {
@@ -330,7 +336,7 @@ describe('closeRun', () => {
     const { menu, tty } = menuOn();
     const nav = close(menu, { code: 0, outcome: outcomeOf([app('zalo', { unknown: 9, left: 9, asked: 0 })]) }, false);
     await press(tty, [['Kiểm tra phần còn thiếu', '1']]);
-    expect(await nav).toEqual({ to: 'check', params: { list: '/Users/lan/khach-hang.xlsx' }, replace: true });
+    expect(await nav).toEqual({ to: 'check', params: { list: listOf().known }, replace: true });
   });
 
   it('still shows the result when the config was broken during the run, and then claims nothing about accounts', async () => {
@@ -457,26 +463,22 @@ describe('saved results', () => {
     expect(opened).toEqual([join(dir, 'khach-hang-ket-qua.xlsx')]);
   });
 
-  it('makes the result of this very list again', async () => {
+  it('makes the result of a list again whose columns were not remembered', async () => {
     remember(runOf());
     const { menu, tty } = menuOn();
     const nav = historyScreen(menu);
     await press(tty, [['Kết quả đã lưu', '\r'], ['Tạo lại file kết quả', 'r']]);
-    expect(await nav).toEqual(go('rebuild', { list: { path: join(dir, 'khach-hang.xlsx') } }));
+    expect(await nav).toEqual(go('rebuild', { list: { input: { path: join(dir, 'khach-hang.xlsx') }, source: undefined } }));
   });
 
-  it.each([
-    ['as it was', 0, { column: '2', consentColumn: '3' }],
-    ['changed since, so its columns may stand elsewhere', 5, {}],
-  ])('makes it again from a list that is %s', async (_name, grown, choices) => {
+  it('makes it again with the columns of that run, and with what the list looked like then', async () => {
     const csv = join(dir, 'khach-hang.xlsx');
-    writeFileSync(csv, 'x');
-    const { size, mtimeMs } = statSync(csv);
-    remember(runOf({ id: 'job-1', startedAt: 1, state: 'finished', input: { ...input, size: size + grown, mtimeMs, width: 3, consentColumn: 3 } }));
+    const source = { ...input, width: 3, consentColumn: 3 };
+    remember(runOf({ id: 'job-1', startedAt: 1, state: 'finished', input: source }));
     const { menu, tty } = menuOn();
     const nav = historyScreen(menu);
     await press(tty, [['Kết quả đã lưu', '\r'], ['Tạo lại file kết quả', 'r']]);
-    expect(await nav).toEqual(go('rebuild', { list: { path: csv, ...choices } }));
+    expect(await nav).toEqual(go('rebuild', { list: { input: { path: csv, column: '2', consentColumn: '3' }, source } }));
   });
 
   it('with nothing checked yet it says so, and Esc leaves', async () => {

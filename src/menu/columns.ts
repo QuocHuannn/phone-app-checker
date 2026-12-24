@@ -5,7 +5,7 @@ import { SheetError, type ColumnChoice, type ColumnChoices, type SheetChoice } f
 import { isBlankCell } from '../table.ts';
 import { Spinner, type Ui } from '../ui.ts';
 import { errorText, t, type MenuContext } from './context.ts';
-import type { InputChoice } from './data.ts';
+import type { InputChoice, UnclearAnswer } from './data.ts';
 import { pickMany, showPanel, type Panel, type PanelRow, type Text } from './widgets.ts';
 
 /** Do `work` on a file, which can take seconds, with a sign of life where the terminal can take it back. */
@@ -48,7 +48,7 @@ const SHEET_REASONS = { excelSeveralSheets: 'sheetSeveral', excelHiddenSheets: '
 /** The sheet a person chose, the first one with the most numbers offered; everything else about the list starts over with it. */
 export async function pickSheet(menu: MenuContext, path: string, sheets: readonly SheetChoice[], { reason, current }: { reason?: string; current?: number } = {}): Promise<InputChoice | undefined> {
   const best = sheets.find(({ index }) => index === current) ?? [...sheets].sort((a, b) => (b.numbers ?? 0) - (a.numbers ?? 0))[0];
-  const picked = await showPanel(menu, sheetPanel(sheets, reason, menu.ui, translator(menu.lang)), { focus: best });
+  const picked = await showPanel(menu, sheetPanel(sheets, reason, menu.ui, translator(menu.lang)), { focus: best, unhurried: true });
   return picked === undefined ? undefined : { path, sheet: picked.value.name };
 }
 
@@ -132,7 +132,7 @@ export async function pickPhoneColumn(menu: MenuContext, choice: InputChoice, { 
   const own = columns.columns.filter(({ title }) => titleHint(title)?.other !== true);
   const best = [...own].sort((a, b) => b.phones - a.phones)[0]?.index ?? 1;
   const panel = phoneColumnPanel(columns, { reason, taken: input?.consent?.column, total: input?.rows }, menu.ui, translator(menu.lang));
-  const picked = await showPanel(menu, panel, { focus: input?.entries.some(({ phone }) => phone !== null) === true ? input.columnNumber : best });
+  const picked = await showPanel(menu, panel, { focus: input?.entries.some(({ phone }) => phone !== null) === true ? input.columnNumber : best, unhurried: true });
   return picked === undefined ? undefined : { ...found.choice, column: String(picked.value) };
 }
 
@@ -141,7 +141,7 @@ export async function pickConsentColumn(menu: MenuContext, choice: InputChoice, 
   const found = await columnsOf(menu, onSheet(choice, input.sheet));
   if (found === undefined) return undefined;
   const panel = consentColumnPanel(found.columns, { reason, taken: input.columnNumber, total: input.rows }, menu.ui, translator(menu.lang));
-  const picked = await showPanel(menu, panel, { focus: input.consent?.column ?? consentLookingColumn(input) ?? 0 });
+  const picked = await showPanel(menu, panel, { focus: input.consent?.column ?? consentLookingColumn(input) ?? 0, unhurried: true });
   if (picked === undefined) return undefined;
   const { consentColumn: _column, consentYes: _yes, ...rest } = found.choice;
   return picked.value === 0 ? rest : { ...rest, consentColumn: String(picked.value) };
@@ -158,9 +158,6 @@ export function consentLookingColumn({ titles, columnNumber, table }: Pick<Parse
   });
   return at < 0 ? undefined : at + 1;
 }
-
-/** An answer of the consent column that is neither a clear yes nor a clear no, and on how many rows it stands. */
-export type UnclearAnswer = ConsentFacts['unclear'][number];
 
 export function unclearPanel(answers: readonly UnclearAnswer[], more: number, tr: Translator): Panel<UnclearAnswer> {
   return {

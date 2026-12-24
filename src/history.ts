@@ -23,7 +23,10 @@ export interface ReportStamp {
   mtimeMs: number;
 }
 
-/** How to read the phone list of a run again. Positions and titles only; a title is absent when it could be customer data. */
+/**
+ * How to read the phone list of a run again. Positions and titles only; a title that could be customer data is absent, and so
+ * is its mark (see `markOf` in job.ts) when it could be a phone number.
+ */
 export interface RunInput {
   format: 'csv' | 'xlsx';
   size: number;
@@ -32,11 +35,16 @@ export interface RunInput {
   width: number;
   /** Name of the sheet, or its 1-based position when the name could be customer data. */
   sheet?: string;
+  sheetMark?: string;
   /** 1-based, like `consentColumn`. */
   column: number;
   columnTitle?: string;
+  titleMark?: string;
   consentColumn?: number;
   consentTitle?: string;
+  consentMark?: string;
+  /** Marks of the unclear answers the user counted as a yes; present, maybe empty, when there were any. */
+  consentYesMarks?: string[];
 }
 
 /** How far a job is on one app: `needed` numbers to ask about, `tried` of them asked at least once (or answered before). */
@@ -138,7 +146,7 @@ const isText = (value: unknown): value is string => typeof value === 'string';
 function parseInput(value: unknown): RunInput | undefined {
   const raw = value as Partial<RunInput> | null | undefined;
   if (raw === null || typeof raw !== 'object' || (raw.format !== 'csv' && raw.format !== 'xlsx')) return undefined;
-  const { format, size, mtimeMs, width, column, sheet, columnTitle, consentColumn, consentTitle } = raw;
+  const { format, size, mtimeMs, width, column, sheet, sheetMark, columnTitle, titleMark, consentColumn, consentTitle, consentMark, consentYesMarks } = raw;
   if (!isCount(size) || !isCount(mtimeMs) || !isCount(width) || !isCount(column)) return undefined;
   return {
     format,
@@ -147,9 +155,13 @@ function parseInput(value: unknown): RunInput | undefined {
     width,
     column,
     ...(isText(sheet) ? { sheet } : {}),
+    ...(isText(sheetMark) ? { sheetMark } : {}),
     ...(isText(columnTitle) ? { columnTitle } : {}),
+    ...(isText(titleMark) ? { titleMark } : {}),
     ...(isCount(consentColumn) ? { consentColumn } : {}),
     ...(isText(consentTitle) ? { consentTitle } : {}),
+    ...(isText(consentMark) ? { consentMark } : {}),
+    ...(Array.isArray(consentYesMarks) ? { consentYesMarks: consentYesMarks.filter(isText) } : {}),
   };
 }
 

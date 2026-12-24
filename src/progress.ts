@@ -487,7 +487,7 @@ export class ProgressRenderer {
     const { ui, logPath } = this.options;
     const { ellipsis } = ui.icons;
     const lines = [this.totalsLine(snapshot, width)];
-    const finish = this.finishText(snapshot);
+    const finish = this.isStopping ? this.tr('dashStoppingAgain') : this.finishText(snapshot);
     if (finish !== '') lines.push(...wrap(finish, width));
     if (!layout.table) return [...lines, this.totalCounts(snapshot, width)];
 

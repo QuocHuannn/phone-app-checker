@@ -1,17 +1,24 @@
 @echo off
 rem Removes the installed program and its icon. Asks before it deletes any data.
 title Phone App Checker
+rem %~dp0 is the folder of this file only until the current folder changes, and in a subroutine it is always right. It is
+rem never handed to "call" as part of a path: call reads % and ^ in a folder name a second time, and finds nothing.
+call :here
 rem Inside the zip Windows takes out this one file alone.
-if not exist "%~dp0runtime\node.exe" goto not_extracted
-if not exist "%~dp0app\release\windows\setup.js" goto not_extracted
-call "%~dp0app\release\windows\environment.cmd"
+if not exist "%PAC_HERE%runtime\node.exe" goto not_extracted
+if not exist "%PAC_HERE%app\release\windows\setup.js" goto not_extracted
+rem These switches of Node change which files it loads, whether it checks who it talks to, or what it writes.
+rem NODE_EXTRA_CA_CERTS stays: companies need it for their proxy.
+for %%V in (NODE_OPTIONS NODE_PATH NODE_TLS_REJECT_UNAUTHORIZED NODE_PRESERVE_SYMLINKS NODE_PRESERVE_SYMLINKS_MAIN NODE_COMPILE_CACHE NODE_REDIRECT_WARNINGS NODE_REPL_EXTERNAL_MODULE NODE_V8_COVERAGE) do set "%%V="
+if not defined PHONE_APP_CHECKER_HOME if not defined LOCALAPPDATA goto no_home
+if not defined PHONE_APP_CHECKER_HOME set "PHONE_APP_CHECKER_HOME=%LOCALAPPDATA%\phone-app-checker"
 rem Windows deletes neither a program that is running nor the folder a window is in: a copy of node.exe does the work.
 set "PAC_WORK=%TEMP%\phone-app-checker-%RANDOM%%RANDOM%"
 mkdir "%PAC_WORK%" || goto no_copy
 cd /d "%TEMP%"
-copy /b "%~dp0runtime\node.exe" "%PAC_WORK%\node.exe" >nul || goto no_copy
+copy /b "%PAC_HERE%runtime\node.exe" "%PAC_WORK%\node.exe" >nul || goto no_copy
 rem See "Phone App Checker.cmd" for the first part of this line. It is read as a whole before this file is deleted.
-goto #_undefined_# 2>nul || title Phone App Checker & "%PAC_WORK%\node.exe" "%~dp0app\release\windows\setup.js" uninstall && (rmdir /s /q "%PAC_WORK%" & "%SystemRoot%\System32\cmd.exe" /d /c exit 0) || (rmdir /s /q "%PAC_WORK%" & pause & "%SystemRoot%\System32\cmd.exe" /d /c exit 1)
+goto #_undefined_# 2>nul || title Phone App Checker & "%PAC_WORK%\node.exe" "%PAC_HERE%app\release\windows\setup.js" uninstall && (rmdir /s /q "%PAC_WORK%" & "%SystemRoot%\System32\cmd.exe" /d /c exit 0) || (rmdir /s /q "%PAC_WORK%" & pause & "%SystemRoot%\System32\cmd.exe" /d /c exit 1)
 :no_copy
 echo.
 echo   Khong ghi duoc vao thu muc tam cua Windows. O dia co the da day.
@@ -20,12 +27,24 @@ echo.
 pause
 exit /b 1
 
+:here
+set "PAC_HERE=%~dp0"
+exit /b 0
+
 :not_extracted
 echo.
 echo   Hay giai nen file zip truoc, roi mo lai file nay trong thu muc da giai nen.
 echo   Cach lam: bam chuot phai vao file zip, chon "Extract All..." (Giai nen tat ca).
 echo.
 echo   Please extract the zip file first, then open this file in the extracted folder.
+echo.
+pause
+exit /b 1
+
+:no_home
+echo.
+echo   Windows khong cho biet thu muc du lieu cua ban (LOCALAPPDATA), nen chuong trinh khong mo.
+echo   Windows does not say where your data folder is (LOCALAPPDATA), so the program was not opened.
 echo.
 pause
 exit /b 1

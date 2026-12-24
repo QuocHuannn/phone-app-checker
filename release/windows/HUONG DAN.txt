@@ -1,6 +1,6 @@
 PHONE APP CHECKER CHO WINDOWS (BẢN BETA)
 
-Bản này đã được kiểm tra tự động, nhưng CHƯA được thử trên máy Windows thật.
+Bản này CHƯA được thử trên máy Windows thật.
 Cần Windows 10 hoặc 11, loại 64-bit (x64). Không cần cài thêm gì.
 
 
@@ -22,6 +22,8 @@ Cần Windows 10 hoặc 11, loại 64-bit (x64). Không cần cài thêm gì.
 
    Vào thư mục phone-app-checker, bấm đúp file "Phone App Checker".
    Lần đầu, chương trình hỏi bạn muốn dùng ngôn ngữ nào.
+   Muốn kiểm tra một danh sách: kéo file thả vào cửa sổ ĐANG MỞ.
+   Đừng thả file lên biểu tượng của chương trình.
 
 
 MUỐN CÓ BIỂU TƯỢNG TRÊN DESKTOP (không bắt buộc)
@@ -33,6 +35,7 @@ MUỐN CÓ BIỂU TƯỢNG TRÊN DESKTOP (không bắt buộc)
 GỠ CHƯƠNG TRÌNH
 
    Bấm đúp "Go cai dat". Dữ liệu chỉ bị xóa khi bạn gõ XOA.
+   Danh sách và kết quả của bạn không bị xóa.
 
 DỮ LIỆU CỦA BẠN
 

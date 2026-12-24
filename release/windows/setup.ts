@@ -1,8 +1,10 @@
-import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
-import { cp } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cp, rm } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
+import { setTimeout as pause } from 'node:timers/promises';
+import { promisify } from 'node:util';
 import { HOME_ENV, loadConfig } from '../../src/config.ts';
 import { packageVersion } from '../../src/home.ts';
 import { CATALOGS } from '../../src/i18n/index.ts';
@@ -10,7 +12,6 @@ import { acquireLifecycleExclusive, CommandsRunningError, LIFECYCLE_SHARED, life
 import { assertSafeAppRoot, canonicalPath, installTreeRoot, isSameOrInside, userHomeDir } from '../../src/paths.ts';
 import { localAppData, powershellCall } from '../../src/platform.ts';
 import { writePrivateFileAtomic } from '../../src/private-file.ts';
-import { renameWithRetry } from '../../src/replace-file.ts';
 import { UserError, userMessage } from '../../src/user-error.ts';
 
 /*
@@ -23,13 +24,23 @@ import { UserError, userMessage } from '../../src/user-error.ts';
  *     Phone App Checker.cmd   starts the version in use, and so does Go cai dat.cmd
  *
  * Whatever stops an installation before current.txt is written, the version in use is untouched.
+ *
+ * Somebody may keep files of their own anywhere, also in these folders. So what is copied and deleted is what has a name of
+ * ours in a place of ours; all else stays, and the user is told where. Nothing here blocks the process for long: Windows
+ * gives it 5 seconds when the window is closed, and the lock has to be given back in that time.
  */
+
+const run = promisify(execFile);
 
 const LAUNCHER = 'Phone App Checker.cmd';
 const UNINSTALLER = 'Go cai dat.cmd';
 const CURRENT = 'current.txt';
 const SHORTCUT = 'Phone App Checker.lnk';
 const PICTURE = 'phone-app-checker.ico';
+/** What is in the zip, and so in the folder of a version. `app` last: a version is known by a file in it. */
+const PROGRAM = ['runtime', LAUNCHER, 'Tao bieu tuong Desktop.cmd', UNINSTALLER, 'HUONG DAN.txt', 'LICENSE.txt', 'THIRD_PARTY_LICENSES.txt', 'app'];
+const ENTRY = join('app', 'bin', 'phone-app-checker.js');
+const VERSION_NAME = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/;
 /** In every icon of ours, so that a file of the same name that is not ours is never replaced and never deleted. */
 const ICON_MARK = 'phone-app-checker desktop icon';
 /** A virus scanner may still be reading what is to be deleted. */
@@ -42,7 +53,7 @@ export interface SetupHost {
   say: (text: string) => void;
   ask: (question: string) => Promise<string>;
   /** What a PowerShell script printed; undefined when it failed or is not allowed. */
-  powershell: (script: string, values?: Record<string, string>) => string | undefined;
+  powershell: (script: string, values?: Record<string, string>) => Promise<string | undefined>;
 }
 
 /** Something the user has to do first, in Vietnamese and English. */
@@ -55,38 +66,93 @@ export class SetupError extends Error {
   }
 }
 
-/** Versions in `base`, also those that were copied only in part. */
+/** Versions in `base`, also those that were copied only in part. A link is none, wherever it leads. */
 const versionsIn = (base: string): string[] =>
   readdirSync(base, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
+    .filter((entry) => entry.isDirectory() && VERSION_NAME.test(entry.name) && existsSync(join(base, entry.name, ENTRY)))
     .map((entry) => entry.name);
 
 /**
- * Whether a program in `folder` is running: Windows does not rename a folder while anything in it is open. Deleting would
- * not tell, it would take away half of the files first.
+ * Whether the program in `folder` is running. Windows lets nobody write to a program file while it runs; opening it for
+ * that changes nothing. A virus scanner can cause the same for a moment, so it is asked a few times.
  */
-function isInUse(folder: string): boolean {
-  const aside = `${folder}.aside`;
-  try {
-    renameWithRetry(folder, aside);
-  } catch {
-    return true;
+async function isRunning(folder: string): Promise<boolean> {
+  for (const delay of [200, 400, 800, undefined]) {
+    try {
+      closeSync(openSync(join(folder, 'runtime', 'node.exe'), 'r+'));
+      return false;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+      if (delay !== undefined) await pause(delay);
+    }
   }
-  renameWithRetry(aside, folder);
-  return false;
+  return true;
+}
+
+/** Delete the program in `folder`, the folder of a version, and that folder when nothing else is in it. */
+async function removeVersion(folder: string): Promise<void> {
+  // node.exe first: should it be running after all, the rest is still there for it.
+  for (const name of PROGRAM) await rm(join(folder, name), DELETE);
+  removeIfEmpty(folder);
+}
+
+function removeIfEmpty(folder: string): void {
+  try {
+    rmdirSync(folder);
+  } catch {
+    // Something is in it, or a window shows it.
+  }
+}
+
+/** What is in the installation and is not ours, once ours is gone. */
+function othersIn(base: string): string[] {
+  if (!existsSync(base)) return [];
+  return readdirSync(base, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(base, entry.name);
+    return entry.isDirectory() && VERSION_NAME.test(entry.name) ? readdirSync(path).map((name) => join(path, name)) : [path];
+  });
+}
+
+function sayWhatStays({ say }: SetupHost, paths: readonly string[]): void {
+  if (paths.length > 0) say(`\nNhững thứ này không phải của chương trình nên được giữ lại:\nThese are not part of the program and were kept:\n${paths.map((path) => `  ${path}`).join('\n')}`);
 }
 
 /** Delete every version but `keep`. One that is still running stays; the next installation tries again. */
-function removeOtherVersions(base: string, keep: string | undefined): void {
+async function removeOtherVersions(base: string, keep: string | undefined, host: SetupHost): Promise<void> {
   for (const name of versionsIn(base)) {
     const folder = join(base, name);
-    if (name === keep || isInUse(folder)) continue;
+    if (name === keep || (await isRunning(folder))) continue;
     try {
-      rmSync(folder, DELETE);
+      await removeVersion(folder);
+      if (existsSync(folder)) sayWhatStays(host, readdirSync(folder).map((other) => join(folder, other)));
     } catch {
       // It only takes space.
     }
   }
+}
+
+/**
+ * Refuse an installation folder that is not surely one, before anything is changed: behind a link are the files of somebody
+ * else, and a zip that was extracted here is what would be deleted. Returns whether `source` is an installed version.
+ */
+function checkPlace(base: string, source: string): boolean {
+  const stat = lstatSync(base, { throwIfNoEntry: false });
+  if (stat !== undefined && !stat.isDirectory()) {
+    throw new SetupError(
+      `${base} là liên kết tới chỗ khác, không phải thư mục thường. Chưa thay đổi gì. Hãy xóa hoặc đổi tên liên kết đó rồi thử lại.`,
+      `${base} is a link to somewhere else, not a normal folder; nothing was changed. Delete or rename that link, then try again.`,
+    );
+  }
+  const real = canonicalPath(base);
+  const from = canonicalPath(source);
+  if (dirname(from) === real && VERSION_NAME.test(basename(from))) return true;
+  if (isSameOrInside(from, real) || isSameOrInside(real, from)) {
+    throw new SetupError(
+      `File zip đã được giải nén đúng vào chỗ dành cho bản cài đặt (${base}). Chưa thay đổi gì. Hãy chuyển thư mục đã giải nén sang chỗ khác, ví dụ Downloads, rồi thử lại.`,
+      `The zip was extracted to the place where the program gets installed (${base}); nothing was changed. Move the extracted folder somewhere else, for example to Downloads, then try again.`,
+    );
+  }
+  return false;
 }
 
 function currentVersion(base: string): string | undefined {
@@ -104,13 +170,14 @@ async function copyVersion(source: string, base: string): Promise<string> {
   for (let n = 2; existsSync(join(base, name)); n += 1) name = `${version}-${n}`;
   const folder = join(base, name);
   try {
-    // Not the synchronous copy: that the window is closed has to be noticed meanwhile.
-    await cp(source, folder, { recursive: true });
-    const entry = join(folder, 'app', 'bin', 'phone-app-checker.js');
-    const answer = execFileSync(join(folder, 'runtime', 'node.exe'), [entry, '--version'], { encoding: 'utf8', windowsHide: true }).trim();
+    // This file first: whatever happens then, the next installation knows the folder as ours.
+    await cp(join(source, ENTRY), join(folder, ENTRY));
+    for (const part of PROGRAM.filter((entry) => existsSync(join(source, entry)))) await cp(join(source, part), join(folder, part), { recursive: true });
+    const { stdout } = await run(join(folder, 'runtime', 'node.exe'), [join(folder, ENTRY), '--version'], { windowsHide: true });
+    const answer = stdout.trim();
     if (answer !== version) throw new Error(`the copy in ${folder} says that it is version ${answer}, not ${version}`);
   } catch (error) {
-    rmSync(folder, DELETE);
+    await removeVersion(folder);
     throw error;
   }
   return name;
@@ -119,8 +186,8 @@ async function copyVersion(source: string, base: string): Promise<string> {
 /** Windows knows where the Desktop is; OneDrive often moves it. As Base64, because a console may not have all letters of the path. */
 const ASK_DESKTOP = "[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([Environment]::GetFolderPath('DesktopDirectory')))";
 
-function desktopFolder({ powershell }: SetupHost): string | undefined {
-  const answer = Buffer.from(powershell(ASK_DESKTOP)?.trim() ?? '', 'base64').toString('utf8');
+async function desktopFolder({ powershell }: SetupHost): Promise<string | undefined> {
+  const answer = Buffer.from((await powershell(ASK_DESKTOP))?.trim() ?? '', 'base64').toString('utf8');
   const guesses = [process.env.OneDrive, userHomeDir()].flatMap((folder) => (folder ? [join(folder, 'Desktop')] : []));
   return [answer, ...guesses].find((folder) => folder !== '' && existsSync(folder));
 }
@@ -144,20 +211,20 @@ function isOurIcon(file: string): boolean {
 }
 
 /** The shortcut, made in `base`; undefined when Windows did not make it. */
-function makeShortcut(base: string, { powershell }: SetupHost): string | undefined {
+async function makeShortcut(base: string, { powershell }: SetupHost): Promise<string | undefined> {
   const file = join(base, SHORTCUT);
   writeFileSync(file, '');
-  powershell(FILL_SHORTCUT, { PAC_FOLDER: base, PAC_LINK: SHORTCUT, PAC_TARGET: join(base, LAUNCHER), PAC_PICTURE: join(base, PICTURE), PAC_MARK: ICON_MARK });
+  await powershell(FILL_SHORTCUT, { PAC_FOLDER: base, PAC_LINK: SHORTCUT, PAC_TARGET: join(base, LAUNCHER), PAC_PICTURE: join(base, PICTURE), PAC_MARK: ICON_MARK });
   if (isOurIcon(file)) return file;
   rmSync(file, { force: true });
   return undefined;
 }
 
 /** Put the icon on the Desktop: a shortcut, or a small script where Windows does not let us make one. Returns where it is. */
-function putIcon(base: string, folder: string, host: SetupHost): string | undefined {
-  const desktop = desktopFolder(host);
+async function putIcon(base: string, folder: string, host: SetupHost): Promise<string | undefined> {
+  const desktop = await desktopFolder(host);
   if (desktop === undefined) return undefined;
-  const made = makeShortcut(base, host);
+  const made = await makeShortcut(base, host);
   const icon = made ?? join(folder, 'app', 'release', 'windows', 'desktop.cmd');
   const [place, other] = made === undefined ? [LAUNCHER, SHORTCUT] : [SHORTCUT, LAUNCHER];
   const target = join(desktop, place);
@@ -174,21 +241,20 @@ function putIcon(base: string, folder: string, host: SetupHost): string | undefi
 export async function install(host: SetupHost): Promise<void> {
   const { say } = host;
   const base = installTreeRoot();
-  const source = canonicalPath(host.source);
+  const isInstalled = checkPlace(base, host.source);
   const hold = await acquireLifecycleExclusive(lifecycleDir());
   try {
     say('Đang chép chương trình vào máy, có thể mất một hai phút...\nCopying the program, this can take a minute or two...\n');
     mkdirSync(base, { recursive: true });
-    const isInstalled = dirname(source) === canonicalPath(base);
-    if (!isInstalled) removeOtherVersions(base, currentVersion(base));
-    const name = isInstalled ? basename(source) : await copyVersion(source, base);
+    if (!isInstalled) await removeOtherVersions(base, currentVersion(base), host);
+    const name = isInstalled ? basename(canonicalPath(host.source)) : await copyVersion(host.source, base);
     const folder = join(base, name);
     const starter = readFileSync(join(folder, 'app', 'release', 'windows', 'current.cmd'), 'utf8');
     for (const file of [LAUNCHER, UNINSTALLER]) writePrivateFileAtomic(join(base, file), starter);
     copyFileSync(join(folder, 'app', 'docs', 'assets', 'favicon.ico'), join(base, PICTURE));
     writePrivateFileAtomic(join(base, CURRENT), `${name}\r\n`);
-    removeOtherVersions(base, name);
-    const icon = putIcon(base, folder, host);
+    await removeOtherVersions(base, name, host);
+    const icon = await putIcon(base, folder, host);
     say(`Đã cài đặt Phone App Checker ${packageVersion()}. / Installed.`);
     say(
       icon === undefined
@@ -204,7 +270,7 @@ export async function install(host: SetupHost): Promise<void> {
 type DataFolder =
   | { state: 'none' }
   /** It may be deleted; `outside` is a data directory elsewhere that stays. */
-  | { state: 'ours'; path: string; outside?: string }
+  | { state: 'ours'; path: string; dataDir: string; outside?: string }
   | { state: 'kept'; path: string };
 
 /**
@@ -223,10 +289,32 @@ function dataFolder(): DataFolder {
     assertSafeAppRoot(path, 'app home');
     const { dataDir } = loadConfig(undefined, path, () => {});
     const isOutside = existsSync(dataDir) && !isSameOrInside(canonicalPath(dataDir), canonicalPath(path));
-    return { state: 'ours', path, ...(isOutside ? { outside: dataDir } : {}) };
+    return { state: 'ours', path, dataDir, ...(isOutside ? { outside: dataDir } : {}) };
   } catch {
     return kept;
   }
+}
+
+/** What the program writes into its home, into its data folder (`dataDir`), and what its writing leaves when it is cut off. */
+const HOME_FILE = /^(?:checker\.config\.json(?:\.v\d+(?:-\d+)?\.bak)?|menu-language|\..+\.tmp)$/;
+const DATA_FILE =
+  /^(?:checker\.db(?:-wal|-shm|-journal|\.v\d+(?:-\d+)?\.bak|\.backup\.tmp(?:-wal|-shm|-journal)?)?|(?:runs|recent-files|welcomed)\.json|check\.lock(?:\.reclaim)?(?:\.tmp\..+)?|check-.+\.log|\..+\.tmp)$/;
+const LOGINS = 'sessions';
+
+/** Delete the data of the program; returns what else is there. A link among it is deleted itself, never what it leads to. */
+async function removeData({ path, dataDir, outside }: Extract<DataFolder, { state: 'ours' }>): Promise<string[]> {
+  const removeFrom = async (folder: string, isOurs: (name: string) => boolean): Promise<void> => {
+    for (const name of readdirSync(folder)) if (isOurs(name)) await rm(join(folder, name), DELETE);
+    removeIfEmpty(folder);
+  };
+  const isInside = outside === undefined && existsSync(dataDir);
+  if (isInside) await removeFrom(dataDir, (name) => name === LOGINS || DATA_FILE.test(name));
+  // The usual data folder: it stands empty when the settings name another one.
+  removeIfEmpty(join(path, 'data'));
+  if (existsSync(path)) await removeFrom(path, (name) => HOME_FILE.test(name));
+  const inHome = existsSync(path) ? readdirSync(path).map((name) => join(path, name)) : [];
+  if (!isInside || !existsSync(dataDir)) return inHome;
+  return [...inHome.filter((other) => !isSameOrInside(dataDir, other)), ...(dataDir === path ? [] : readdirSync(dataDir).map((name) => join(dataDir, name)))];
 }
 
 /** Only the word itself counts, however the keyboard put the accents on it. */
@@ -237,7 +325,7 @@ Có xóa luôn dữ liệu không? / Delete the data as well?
   ${path}
 Trong đó có các tài khoản đã đăng nhập, cài đặt và kết quả đã lưu. Xóa rồi không lấy lại được.
 It holds the logged-in accounts, the settings and the saved answers. This cannot be undone.
-Các file kết quả bạn đã lưu ở nơi khác không bị xóa. / Result files that you saved elsewhere stay.
+File của bạn, như danh sách và kết quả, không bị xóa. / Your own files, such as lists and results, stay.
 Xóa ở đây không đăng xuất các tài khoản: hãy gỡ thiết bị này trong từng app.
 This does not log the accounts out: unlink this computer in each app.
 
@@ -245,8 +333,8 @@ Gõ XOA rồi nhấn Enter để xóa dữ liệu. Chỉ nhấn Enter để gi�
 Type DELETE and press Enter to delete it, or only press Enter to keep it: `;
 
 /** Remove the icon from the Desktop, whichever of the two it is. */
-function removeIcon(host: SetupHost): void {
-  const desktop = desktopFolder(host);
+async function removeIcon(host: SetupHost): Promise<void> {
+  const desktop = await desktopFolder(host);
   if (desktop === undefined) return;
   for (const name of [SHORTCUT, LAUNCHER]) {
     if (isOurIcon(join(desktop, name))) rmSync(join(desktop, name), { force: true });
@@ -259,10 +347,13 @@ export async function uninstall(host: SetupHost): Promise<void> {
   const lifecycle = lifecycleDir();
   // A language is read from its file when it is first needed, and by then the file may be deleted.
   void CATALOGS.vi;
+  checkPlace(base, host.source);
   const hold = await acquireLifecycleExclusive(lifecycle);
   try {
     const isInstalled = existsSync(base);
-    if (isInstalled && versionsIn(base).some((name) => isInUse(join(base, name)))) {
+    const versions = isInstalled ? versionsIn(base).map((name) => join(base, name)) : [];
+    for (const folder of versions) {
+      if (!(await isRunning(folder))) continue;
       throw new SetupError(
         'Phone App Checker đang mở, chưa gỡ gì. Hãy đóng mọi cửa sổ của chương trình rồi thử lại.',
         'Phone App Checker is open; nothing was removed. Close all its windows, then try again.',
@@ -271,29 +362,27 @@ export async function uninstall(host: SetupHost): Promise<void> {
     const data = dataFolder();
     const isDeleting = data.state === 'ours' && isClearYes(await ask(askAboutData(data.path)));
     if (isInstalled) {
-      removeIcon(host);
-      rmSync(base, DELETE);
+      await removeIcon(host);
+      for (const folder of versions) await removeVersion(folder);
+      for (const name of [CURRENT, LAUNCHER, UNINSTALLER, SHORTCUT, PICTURE]) await rm(join(base, name), DELETE);
+      removeIfEmpty(base);
       say('\nĐã gỡ chương trình. / The program was removed.');
+      sayWhatStays(host, othersIn(base));
     } else {
       say('\nChương trình chưa được cài vào máy. Để bỏ nó, chỉ cần xóa thư mục đã giải nén.\nThe program is not installed. To get rid of it, delete the extracted folder.');
     }
     if (data.state === 'none') return;
-    if (!isDeleting) {
+    if (data.state !== 'ours' || !isDeleting) {
       say(`Dữ liệu vẫn được giữ ở: / The data is still in:\n  ${data.path}`);
       return;
     }
-    rmSync(data.path, DELETE);
+    const others = await removeData(data);
     say('Đã xóa dữ liệu. / The data was deleted.');
+    sayWhatStays(host, others);
     if (data.outside !== undefined) say(`Dữ liệu ở thư mục khác vẫn còn, hãy tự xóa nếu không cần nữa:\nData in another folder is still there, delete it yourself when you no longer need it:\n  ${data.outside}`);
   } finally {
     hold.release();
-    for (const folder of [join(lifecycle, LIFECYCLE_SHARED), lifecycle]) {
-      try {
-        rmdirSync(folder);
-      } catch {
-        // Something is in it, or it is gone.
-      }
-    }
+    for (const folder of [join(lifecycle, LIFECYCLE_SHARED), lifecycle]) removeIfEmpty(folder);
   }
 }
 
@@ -318,10 +407,13 @@ function askPerson(question: string): Promise<string> {
   return promise;
 }
 
-function runPowerShell(script: string, values?: Record<string, string>): string | undefined {
+async function runPowerShell(script: string, values?: Record<string, string>): Promise<string | undefined> {
   const { command, args, env } = powershellCall(script, values);
   try {
-    return execFileSync(command, args, { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 60_000, windowsHide: true });
+    const answer = run(command, args, { env, timeout: 60_000, windowsHide: true });
+    // It would wait for input that never comes.
+    answer.child.stdin?.end();
+    return (await answer).stdout;
   } catch {
     return undefined;
   }

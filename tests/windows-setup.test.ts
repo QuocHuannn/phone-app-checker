@@ -1,6 +1,6 @@
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { explain, install, uninstall, type SetupHost } from '../release/windows/setup.ts';
 import { packageVersion } from '../src/home.ts';
@@ -40,7 +40,7 @@ beforeEach(() => {
   printed = [];
   answers = [];
   // No PowerShell: as on a computer where it is forbidden.
-  host = { source, say: (text) => printed.push(text), ask: async () => answers.shift() ?? '', powershell: () => undefined };
+  host = { source, say: (text) => printed.push(text), ask: async () => answers.shift() ?? '', powershell: async () => undefined };
 });
 
 afterEach(() => {
@@ -55,7 +55,7 @@ function program(says: string): string {
   for (const part of ['runtime', 'app/bin', 'app/release/windows', 'app/docs/assets']) mkdirSync(join(folder, part), { recursive: true });
   const node = join(folder, 'runtime', 'node.exe');
   if (process.platform === 'win32') copyFileSync(process.execPath, node);
-  else symlinkSync(process.execPath, node);
+  else writeFileSync(node, `#!/bin/sh\nexec '${process.execPath}' "$@"\n`, { mode: 0o755 });
   writeFileSync(join(folder, 'app', 'bin', 'phone-app-checker.js'), `console.log(${JSON.stringify(says)});`);
   for (const name of ['current.cmd', 'desktop.cmd']) copyFileSync(join(RELEASE, name), join(folder, 'app', 'release', 'windows', name));
   writeFileSync(join(folder, 'app', 'docs', 'assets', 'favicon.ico'), '');
@@ -80,6 +80,69 @@ describe('installing', () => {
     await install({ ...host, source: join(installTreeRoot(), VERSION) });
     expect([inUse(), versions()]).toEqual([VERSION, [VERSION]]);
     expect(existsSync(join(desktop, 'Phone App Checker.cmd'))).toBe(true);
+  });
+
+  it('deletes nothing in its folder that is not the program, and says what stayed', async () => {
+    await install(host);
+    const mine = [join(installTreeRoot(), 'Khách hàng', 'danh sach.csv'), join(installTreeRoot(), VERSION, 'report.csv'), join(installTreeRoot(), '1.0.0', 'photo.png'), join(installTreeRoot(), 'notes.txt')];
+    for (const file of mine) {
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, 'mine');
+    }
+    await install(host);
+    expect(mine.filter((file) => !existsSync(file))).toEqual([]);
+    expect(existsSync(join(installTreeRoot(), VERSION, 'app'))).toBe(false);
+    expect(printed.join('\n')).toContain(mine[1]);
+    printed.length = 0;
+    await uninstall(host);
+    expect(mine.filter((file) => !existsSync(file))).toEqual([]);
+    expect(existsSync(join(installTreeRoot(), 'current.txt'))).toBe(false);
+    for (const file of [join(installTreeRoot(), 'Khách hàng'), mine[1], mine[3]]) expect(printed.join('\n')).toContain(file);
+  });
+
+  it('copies the program only, not the lists somebody keeps beside it', async () => {
+    writeFileSync(join(source, 'khach hang.csv'), 'mine');
+    await install(host);
+    expect(readdirSync(join(installTreeRoot(), VERSION)).sort()).toEqual(['app', 'runtime']);
+  });
+
+  it.each([
+    ['is a link to another folder', (base: string) => {
+      const elsewhere = join(root, 'D');
+      mkdirSync(join(elsewhere, '1.2.3', 'app', 'bin'), { recursive: true });
+      writeFileSync(join(elsewhere, '1.2.3', 'app', 'bin', 'phone-app-checker.js'), '');
+      symlinkSync(elsewhere, base, 'junction');
+      return source;
+    }],
+    ['is where the zip was extracted', (base: string) => {
+      renameSync(source, base);
+      return base;
+    }],
+    ['holds the folder where the zip was extracted', (base: string) => {
+      mkdirSync(base);
+      renameSync(source, join(base, 'phone-app-checker'));
+      return join(base, 'phone-app-checker');
+    }],
+  ])('changes nothing when its folder %s', async (_name, prepare) => {
+    mkdirSync(dirname(installTreeRoot()), { recursive: true });
+    const from = prepare(installTreeRoot());
+    const before = readdirSync(installTreeRoot(), { recursive: true }).sort();
+    for (const work of [install, uninstall]) {
+      await expect(work({ ...host, source: from })).rejects.toThrow(/nothing was changed/);
+      expect(readdirSync(installTreeRoot(), { recursive: true }).sort()).toEqual(before);
+    }
+  });
+
+  it('a window that is closed while Windows is slow gives the lock back at once', async () => {
+    const answer = Promise.withResolvers<string | undefined>();
+    const asked = Promise.withResolvers<void>();
+    const running = install({ ...host, powershell: () => (asked.resolve(), answer.promise) });
+    await asked.promise;
+    // The event loop is free here: what runs when the window is closed gets its turn.
+    expect(existsSync(join(lifecycleDir(), 'maintenance.lock'))).toBe(true);
+    answer.resolve(undefined);
+    await running;
+    expect(existsSync(join(lifecycleDir(), 'maintenance.lock'))).toBe(false);
   });
 
   it('a copy that does not start leaves the version in use as it was', async () => {
@@ -127,6 +190,32 @@ describe('uninstalling', () => {
     answers = [answer];
     await uninstall(host);
     expect(existsSync(data)).toBe(false);
+  });
+
+  it('files in the data folder that the program does not know stay, and are named', async () => {
+    const known = ['menu-language', 'checker.config.json.v2.bak', 'data/checker.db', 'data/checker.db-wal', 'data/checker.db.v3.bak', 'data/runs.json', 'data/recent-files.json', 'data/welcomed.json', 'data/check-2026-12-24T10-00-00-000Z.log', 'data/sessions/zalo/shop/credentials.json'];
+    const mine = ['khach hang.xlsx', 'data/report.csv', 'anh/1.png'];
+    for (const name of [...known, ...mine]) {
+      mkdirSync(dirname(join(data, name)), { recursive: true });
+      writeFileSync(join(data, name), '');
+    }
+    answers = ['XOA'];
+    await uninstall(host);
+    expect(known.filter((name) => existsSync(join(data, name)))).toEqual([]);
+    expect(mine.filter((name) => !existsSync(join(data, name)))).toEqual([]);
+    for (const name of ['khach hang.xlsx', join('data', 'report.csv'), 'anh']) expect(printed.join('\n')).toContain(join(data, name));
+  });
+
+  it('never goes through a link in the data folder', async () => {
+    const elsewhere = join(root, 'pictures');
+    mkdirSync(elsewhere);
+    writeFileSync(join(elsewhere, '1.png'), 'mine');
+    mkdirSync(join(data, 'data', 'sessions', 'zalo'), { recursive: true });
+    symlinkSync(elsewhere, join(data, 'data', 'sessions', 'zalo', 'link'), 'junction');
+    answers = ['XOA'];
+    await uninstall(host);
+    expect(existsSync(data)).toBe(false);
+    expect(readdirSync(elsewhere)).toEqual(['1.png']);
   });
 
   it('data that the settings put elsewhere stays, and the user is told where', async () => {

@@ -29,14 +29,17 @@ const REQUIRED = [
   'THIRD_PARTY_LICENSES.txt',
   'runtime/node.exe',
   'runtime/LICENSE',
-  ...['environment.cmd', 'stopped.cmd', 'current.cmd', 'desktop.cmd', 'start.js', 'setup.js'].map((name) => `app/release/windows/${name}`),
+  ...['stopped.cmd', 'current.cmd', 'desktop.cmd', 'start.js', 'setup.js'].map((name) => `app/release/windows/${name}`),
   ...['bin/phone-app-checker.js', 'src/cli.js', 'package.json', 'BUILD-INFO.json', 'checker.config.example.json', 'docs/assets/favicon.ico'].map((name) => `app/${name}`),
   'app/node_modules/better-sqlite3/index.js',
 ];
 
 /** Personal data, settings of the machine that built it, sources and tools. */
 const FORBIDDEN =
-  /(?:^|\/)(?:checker\.config\.json|\.env(?:\.[^/]*)?|\.DS_Store|\._[^/]*|__MACOSX|\.npmrc|\.bin|login-qr[^/]*\.png)(?:\/|$)|\.(?:csv|xlsx|db|sqlite3?|map|ts|mts|cts|log)$|^(?:app\/)?(?:data|tests)\/|^app\/node_modules\/(?:vitest|typescript)\//i;
+  /(?:^|\/)(?:checker\.config\.json|\.env(?:\.[^/]*)?|\.DS_Store|\._[^/]*|__MACOSX|\.npmrc|\.bin|login-qr[^/]*\.png)(?:\/|$)|\.(?:csv|xlsx?|db|sqlite3?|map|ts|mts|cts|log|pem|key|p12|pfx|crt|cer|ps1|psm1|vbs|bat|sh|lnk)$|(?:^|\/)id_(?:rsa|dsa|ecdsa|ed25519)[^/]*$|^(?:app\/)?(?:data|tests)\/|^app\/node_modules\/(?:vitest|typescript)\//i;
+
+/** Everything beside the folders. The installation copies and deletes by these names (`PROGRAM` in release/windows/setup.ts). */
+const TOP = [...LAUNCHERS, 'HUONG DAN.txt', 'LICENSE.txt', 'THIRD_PARTY_LICENSES.txt', 'runtime', 'app'];
 
 /** Names that Windows keeps for devices, and characters it does not allow. */
 const IMPOSSIBLE = /(?:^|\/)(?:con|prn|aux|nul|com\d|lpt\d)(?:\.[^/]*)?(?:\/|$)|[<>:"\\|?*\u0000-\u001f]|[. ](?:\/|$)/i;
@@ -81,6 +84,7 @@ function isMachineCode(file) {
 export function wrongContents(files) {
   return [
     ...REQUIRED.filter((name) => !files.includes(name)).map((name) => `missing: ${name}`),
+    ...new Set(files.map((name) => name.split('/')[0]).filter((name) => !TOP.includes(name)).map((name) => `nobody would copy or delete it with the program: ${name}`)),
     ...files.filter((name) => FORBIDDEN.test(name)).map((name) => `does not belong into the zip: ${name}`),
   ];
 }
@@ -111,6 +115,9 @@ export function wrongNames(folder, files) {
 function wrongText(name, text) {
   return [
     ...(/(?<!\r)\n/.test(text) ? [`line endings that are not those of Windows: ${name}`] : []),
+    // `call` reads % and ^ of its arguments twice, and %~dp0 is right only in a subroutine: both go wrong in some folders.
+    ...(name.endsWith('.cmd') && /^\s*call +"?[^:\s]/im.test(text) ? [`a script that calls something by a path: ${name}`] : []),
+    ...(name.endsWith('.cmd') && /^(?!rem |set "PAC_HERE=%~dp0"\r?$).*%~(?:d|p|f|dp|dpn|dpnx)0/im.test(text) ? [`a script that uses %~dp0 outside of :here: ${name}`] : []),
     ...(name.endsWith('.cmd') && /[^\r\n\t\u0020-\u007e]/.test(text) ? [`a script with letters that the console may show wrong: ${name}`] : []),
   ];
 }

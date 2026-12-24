@@ -8,11 +8,11 @@
 // Only a run on Windows can pass. On a Mac the checks that do not need Windows run too, some with the Node.js of the Mac
 // instead of the launcher; all but the ones about the file itself are then reported as OPEN.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { translator } from '../src/i18n/index.ts';
-import { acquireLifecycleShared, LIFECYCLE_BARRIER, LIFECYCLE_DIR_NAME } from '../src/lock.ts';
+import { acquireLifecycleExclusive, acquireLifecycleShared, LIFECYCLE_BARRIER, LIFECYCLE_DIR_NAME } from '../src/lock.ts';
 import { powershellCall } from '../src/platform.ts';
 import { APPS } from '../src/types.ts';
 import { dropped } from '../tests/helpers/dropped.ts';
@@ -77,16 +77,19 @@ function newUser(name) {
 const quoted = (part) => `"${part}"`;
 
 /** What a double-click runs, or the same program with the Node.js of this computer where there is no Windows. */
-function commandOf(folder, file, args) {
-  if (IS_WINDOWS) return { command: system('System32', 'cmd.exe'), args: ['/d', '/s', '/c', `"${[join(folder, file), ...args].map(quoted).join(' ')}"`] };
+function commandOf(folder, file, args, isTyped = false) {
+  if (IS_WINDOWS) return { command: system('System32', 'cmd.exe'), args: ['/d', '/s', '/c', `"${[isTyped ? file : join(folder, file), ...args].map(quoted).join(' ')}"`] };
   return { command: process.execPath, args: [join(folder, 'app', 'release', 'windows', 'start.js'), ...args] };
 }
 
-/** Run a launcher in `folder` to its end; nobody is at the keyboard unless `input` says what was typed. */
-function launch(user, args = [], { folder = program, file = OPEN_APP, env = {}, cwd = user.home, input = '' } = {}) {
-  const call = commandOf(folder, file, args);
+/**
+ * Run a launcher in `folder` to its end; nobody is at the keyboard unless `input` says what was typed. `isTyped`: by its
+ * name alone, in a Command Prompt that is in that folder.
+ */
+function launch(user, args = [], { folder = program, file = OPEN_APP, env = {}, cwd = user.home, input = '', isTyped = false } = {}) {
+  const call = commandOf(folder, file, args, isTyped);
   const { status, stdout, stderr, error } = spawnSync(call.command, call.args, {
-    cwd, input, encoding: 'utf8', timeout: 300_000, windowsHide: true, windowsVerbatimArguments: true, env: { ...user.env, ...env },
+    cwd: isTyped ? folder : cwd, input, encoding: 'utf8', timeout: 300_000, windowsHide: true, windowsVerbatimArguments: true, env: { ...user.env, ...env },
   });
   if (error !== undefined) throw error;
   return { code: status, text: `${stdout}\n${stderr}` };
@@ -249,7 +252,7 @@ await check('W6', 'extracted where the path has blanks and Vietnamese letters, e
   }
 });
 
-await check('W7', 'needs no Node.js on the computer and ignores its variables', 'windows', () => {
+await check('W7', 'needs no Node.js on the computer, ignores its variables, and starts from any folder and prompt', 'windows', () => {
   const user = newUser('W7');
   must(spawnSync(system('System32', 'where.exe'), ['node'], { env: user.env }).status !== 0, 'the clean room has a node.exe on its PATH');
   const env = { NODE_OPTIONS: '--require=C:\\nowhere\\hostile.js', NODE_PATH: 'C:\\nowhere', NODE_TLS_REJECT_UNAUTHORIZED: '0' };
@@ -265,6 +268,40 @@ await check('W7', 'needs no Node.js on the computer and ignores its variables', 
     const lonely = launch(user, [], { folder: alone, file: name });
     must(lonely.code === 1 && lonely.text.includes('Hay giai nen file zip truoc'), `${name} alone does not say what to do (${lonely.code})`, lonely);
   }
+
+  // Characters that mean something to cmd.exe, in the folder that it was extracted to.
+  const odd = join(T, '50% ^ & ! (Giảm) 100%');
+  renameSync(downloads, odd);
+  try {
+    const folder = join(odd, ROOT);
+    for (const isTyped of [false, true]) {
+      const how = isTyped ? 'typed in its folder' : 'by its path';
+      const visitor = newUser(`W7 ${isTyped}`);
+      const doctor = launch(visitor, ['doctor'], { folder, isTyped, env });
+      must(doctor.code === 0 && existsSync(visitor.data('checker.config.json')), `${how}: doctor ended with ${doctor.code}, or its data is not in LOCALAPPDATA`, doctor);
+      // Without arguments it goes to the folder of the user first. Nobody is at the keyboard, so it says how it is used.
+      const bare = launch(visitor, [], { folder, isTyped, env });
+      must(bare.text.includes('Usage: phone-app-checker'), `${how}: the program did not start (${bare.code})`, bare);
+      must(!existsSync(visitor.path('data')) && !existsSync(join(folder, 'data')), `${how}: data in the wrong folder`);
+      const installed = launch(visitor, [], { folder, isTyped, env, file: INSTALL });
+      must(installed.code === 0 && existsSync(visitor.programs('current.txt')), `${how}: the installation ended with ${installed.code}`, installed);
+      const again = launch(visitor, ['--version'], { folder: visitor.programs(), isTyped });
+      must(again.code === 0 && again.text.trim() === version, `${how}: the installed program ended with ${again.code}`, again);
+      const removed = launch(visitor, [], { folder, isTyped, env, file: UNINSTALL });
+      must(removed.code === 0 && !existsSync(visitor.programs()), `${how}: uninstalling ended with ${removed.code}`, removed);
+    }
+  } finally {
+    renameSync(odd, downloads);
+  }
+
+  // Without a place for the data nothing starts, with the launcher or past it.
+  const { LOCALAPPDATA: _place, ...homeless } = user.env;
+  for (const name of LAUNCHERS) {
+    const refused = launch({ ...user, env: homeless }, [], { file: name });
+    must(refused.code === 1 && refused.text.includes('LOCALAPPDATA'), `${name} went on without a place for the data (${refused.code})`, refused);
+  }
+  const past = spawnSync(join(program, 'runtime', 'node.exe'), [join(program, 'app', 'bin', 'phone-app-checker.js'), 'accounts'], { env: user.env, cwd: user.home, encoding: 'utf8' });
+  must(past.status === 1 && past.stderr.includes('Phone App Checker.cmd') && !existsSync(user.path('data')), 'started past the launcher, the program put data into the current folder', { text: past.stderr });
 });
 
 await check('W8', 'the first start creates the settings and proposes Vietnamese; a choice of English stays', 'part', async () => {
@@ -350,6 +387,9 @@ await check('W12', 'a report without a network, and again while another program 
   must(second.code === 0 && existsSync(join(work, 'report-2.csv')), `the second report ended with ${second.code}`, second);
   must(second.text.includes('đang mở trong chương trình khác'), 'nothing says that the file is open', second);
   must(readFileSync(report, 'utf8') === before, 'the open file was changed');
+  // In a Command Prompt that is in the folder of the program the usual name would lead into it.
+  const inside = launch(user, ['report', join(work, 'numbers.csv')], { cwd: program });
+  must(inside.code === 1 && /folder of the program/.test(inside.text) && !existsSync(join(program, 'report.csv')), `a report in the folder of the program was not refused (${inside.code})`, inside);
 });
 
 await check('W13', 'accounts', 'part', () => {
@@ -393,6 +433,12 @@ await check('W15', 'installed twice; the icon starts the version in use, also on
   must(current(an) === `${version}-2` && foldersIn(an.programs()).join() === `${version}-2`, `installed: ${foldersIn(an.programs()).join(', ')}; in use: ${current(an)}`);
   const { code, text } = launch(an, ['--version'], { folder: an.programs() });
   must(code === 0 && text.trim() === version, `the installed program ended with ${code}`, { text });
+  // What stands on the Desktop where Windows makes no shortcut.
+  const instead = join(T, 'instead of the icon');
+  mkdirSync(instead);
+  cpSync(join(program, 'app', 'release', 'windows', 'desktop.cmd'), join(instead, OPEN_APP));
+  const started = launch(an, ['--version'], { folder: instead });
+  must(started.code === 0 && started.text.trim() === version, `the script in place of the icon ended with ${started.code}`, started);
   note('the picture of the icon and a double-click on it are for a person to look at');
 });
 
@@ -425,7 +471,7 @@ await check('W17', 'uninstalling keeps the data, and deletes it only after a cle
   const refused = launch(an, [], { folder: an.programs(), file: UNINSTALL });
   inUse.close();
   await inUse.exited;
-  must(refused.code === 1 && existsSync(an.programs('current.txt')), 'the program was removed while it was open', refused);
+  must(refused.code === 1 && refused.text.includes('đang mở') && existsSync(an.programs('current.txt')), 'uninstalling did not refuse because the program is open', refused);
 
   // Enter only, and nobody at the keyboard.
   for (const input of ['\r\n', '', 'xoa di\r\n']) {
@@ -435,13 +481,44 @@ await check('W17', 'uninstalling keeps the data, and deletes it only after a cle
     must(!existsSync(icon) && readFileSync(join(desktop, OPEN_APP), 'utf8') === 'mine', 'the icon is still there, or a file that is not ours is gone');
     install(an);
   }
+  // Files of the user in all the wrong places, and a junction in the data that leads to more of them.
+  const pictures = an.path('Pictures');
+  mkdirSync(pictures);
+  writeFileSync(join(pictures, '1.png'), 'mine');
+  symlinkSync(pictures, an.data('data', 'sessions', 'link'), 'junction');
+  const mine = [an.programs('khach hang.csv'), an.programs(current(an), 'report.csv'), an.data('danh sach.xlsx')];
+  for (const file of mine) writeFileSync(file, 'mine');
+  const careful = launch(an, [], { folder: an.programs(), file: UNINSTALL, input: 'XOA\r\n' });
+  must(careful.code === 0 && !existsSync(an.data('data')) && !existsSync(an.programs('current.txt')), `uninstalling next to files of the user ended with ${careful.code}`, careful);
+  for (const file of mine) {
+    must(existsSync(file), `a file of the user was deleted: ${file}`, careful);
+    must(careful.text.includes(file), `nothing says that a file stayed: ${file}`, careful);
+    rmSync(file);
+  }
+  must(readFileSync(join(pictures, '1.png'), 'utf8') === 'mine', 'uninstalling went through a junction');
+  rmSync(an.programs(), { recursive: true });
+  rmSync(an.data(), { recursive: true });
+
+  // A junction in place of the installation: what it leads to is not ours.
+  const elsewhere = an.path('Phần mềm');
+  mkdirSync(join(elsewhere, '1.2.3', 'app', 'bin'), { recursive: true });
+  writeFileSync(join(elsewhere, '1.2.3', 'app', 'bin', 'phone-app-checker.js'), 'mine');
+  symlinkSync(elsewhere, an.programs(), 'junction');
+  for (const file of [INSTALL, UNINSTALL]) {
+    const stopped = launch(an, [], { file });
+    must(stopped.code === 1 && stopped.text.includes('Chưa thay đổi gì') && existsSync(join(elsewhere, '1.2.3', 'app', 'bin', 'phone-app-checker.js')), `${file} followed a junction (${stopped.code})`, stopped);
+  }
+  rmSync(an.programs());
+
+  withAccount(an);
+  install(an);
   const deleted = launch(an, [], { folder: an.programs(), file: UNINSTALL, input: 'XOA\r\n' });
   must(deleted.code === 0 && !existsSync(an.data()), `uninstalling with data ended with ${deleted.code}`, deleted);
   const left = [...readdirSync(an.local()), ...readdirSync(an.local('Temp')), ...readdirSync(an.local('Programs'))].filter((name) => name.startsWith('phone-app-checker'));
   must(left.length === 0, `left behind: ${left.join(', ')}`);
 });
 
-await check('W18', 'refuses while a check runs, after an interrupted installation, and in Documents or OneDrive', 'part', async () => {
+await check('W18', 'refuses while a check or an installation runs, not for ever after one that was killed, and in Documents or OneDrive', 'part', async () => {
   const user = newUser('W18');
   const lifecycle = IS_WINDOWS ? user.local(LIFECYCLE_DIR_NAME) : user.path('Library', 'Application Support', LIFECYCLE_DIR_NAME);
   if (IS_WINDOWS) install(user);
@@ -454,18 +531,24 @@ await check('W18', 'refuses while a check runs, after an interrupted installatio
     refuses(INSTALL, program, /đang chạy/);
     refuses(UNINSTALL, user.programs(), /đang chạy/);
     running.release();
+    const installing = await acquireLifecycleExclusive(lifecycle);
+    refuses(OPEN_APP, program, /in progress/);
+    refuses(INSTALL, program, /đang được cài đặt/);
+    refuses(UNINSTALL, user.programs(), /đang được cài đặt/);
+    must(existsSync(user.programs('current.txt')), 'a refused command removed something');
+    installing.release();
   }
   mkdirSync(lifecycle, { recursive: true });
   const barrier = join(lifecycle, LIFECYCLE_BARRIER);
-  writeFileSync(barrier, JSON.stringify({ pid: spawnSync(process.execPath, ['-e', '0']).pid }));
-  refuses(OPEN_APP, program, /interrupted/);
+  // As after a power cut, and with a process number that belongs to somebody else by now.
+  writeFileSync(barrier, JSON.stringify({ pid: IS_WINDOWS ? process.pid : spawnSync(process.execPath, ['-e', '0']).pid }));
   if (IS_WINDOWS) {
-    refuses(INSTALL, program, /ngắt giữa chừng/);
-    refuses(UNINSTALL, user.programs(), /ngắt giữa chừng/);
-    must(existsSync(user.programs('current.txt')), 'a refused command removed something');
+    const after = launch(user, ['accounts']);
+    must(after.code === 0 && !existsSync(barrier), `an installation that was killed locks the user out (${after.code})`, after);
+  } else {
+    refuses(OPEN_APP, program, /interrupted/);
+    rmSync(barrier);
   }
-  must(existsSync(barrier), 'somebody removed the lock of the interrupted installation');
-  rmSync(barrier);
 
   const documents = user.path('Documents');
   mkdirSync(documents);

@@ -107,7 +107,7 @@ async function main() {
   cpSync(join(repository, 'docs'), join(app, 'docs'), { recursive: true, filter: (path) => !path.endsWith('.DS_Store') });
   const sources = join(repository, 'release', 'windows');
   for (const name of [...LAUNCHERS, 'HUONG DAN.txt']) copyText(join(sources, name), join(stage, name));
-  for (const name of ['environment.cmd', 'stopped.cmd', 'current.cmd', 'desktop.cmd']) copyText(join(sources, name), join(app, 'release', 'windows', name));
+  for (const name of ['stopped.cmd', 'current.cmd', 'desktop.cmd']) copyText(join(sources, name), join(app, 'release', 'windows', name));
   copyText(join(repository, 'LICENSE'), join(stage, 'LICENSE.txt'));
   copyText(join(repository, 'THIRD_PARTY_LICENSES.md'), join(stage, 'THIRD_PARTY_LICENSES.txt'));
   copyFileSync(join(official, 'node.exe'), join(stage, 'runtime', 'node.exe'));
@@ -131,7 +131,7 @@ async function main() {
   // more than half of the files, and every file costs time in Explorer and in a virus scanner.
   step('Leave out what Node cannot load');
   const all = filesIn(modules);
-  const unused = all.filter((name) => /\.(?:map|ts|mts|cts)$|(?:^|\/)\.[^/]+$/.test(name) || OTHER_BUILDS.test(name));
+  const unused = all.filter((name) => /\.(?:map|ts|mts|cts|sh|bat|ps1)$|(?:^|\/)\.[^/]+$/.test(name) || OTHER_BUILDS.test(name));
   for (const name of unused) rmSync(join(modules, name));
   console.log(`${unused.length} of ${all.length} files`);
 

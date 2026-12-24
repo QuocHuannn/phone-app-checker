@@ -133,13 +133,13 @@ describe('isInteractive', () => {
 
 describe('menu navigation', () => {
   it('shows the menu, the guide and quits with 0', async () => {
-    const f = fixture(['6', '', '0']);
+    const f = fixture(['h', '', '0']);
     expect(await runMenu(f.host)).toBe(0);
     const screen = f.screen();
-    for (const entry of ['1. Check a CSV file', '2. Log in an app account', '3. View logged-in accounts', '4. Rebuild the latest report', '5. View run history', '6. Guide / warnings', '7. Settings', 'L. Language / Ngôn ngữ / Bahasa / 언어 / 语言: English', '0. Quit', 'v9.9.9']) {
+    for (const entry of ['1. Check a new file', '2. Check one number', '3. Accounts', '4. Saved results and history', '5. Trial run', '6. Personal data', '7. Settings', 'H. Guide', 'L. Language / Ngôn ngữ / Bahasa / 언어 / 语言: English', '0. Quit', 'v9.9.9']) {
       expect(screen).toContain(entry);
     }
-    for (const warning of ['agreed to be contacted', 'not_found', '(privacy)', 'HK / JP / KR / TW / TH', 'Zalo only checks Vietnamese numbers (+84)', 'restricted or banned']) {
+    for (const warning of ['people who agreed to it', '"Not found": the app did not find', 'have hidden the number', 'Hong Kong, Japan, South Korea, Taiwan and Thailand', 'Zalo is only asked about Vietnamese numbers (+84)', 'block it for good']) {
       expect(f.flat()).toContain(warning);
     }
     expect(screen).toContain('Goodbye.');
@@ -148,19 +148,20 @@ describe('menu navigation', () => {
   });
 
   it('shows the menu again after each action', async () => {
-    const f = fixture(['6', '', '6', '', '0']);
+    const f = fixture(['h', '', 'h', '', '0']);
     await runMenu(f.host);
-    expect(f.screen().split('=== Phone App Checker').length - 1).toBe(3);
+    expect(f.screen().split('Phone App Checker v9.9.9').length - 1).toBe(3);
   });
 
-  it('rejects invalid input, ignores an empty line and stays in the menu', async () => {
-    const f = fixture(['9', 'abc', '', '  ', '0']);
+  it('rejects invalid input, ignores an empty line and stays in the menu; b has nowhere to go', async () => {
+    const f = fixture(['9', 'abc', '', '  ', 'b', '0']);
     expect(await runMenu(f.host)).toBe(0);
     const screen = f.screen();
-    expect(screen).toContain('Invalid choice: "9"');
-    expect(screen).toContain('Invalid choice: "abc"');
-    expect(screen.match(/Invalid choice/g)).toHaveLength(2);
+    expect(screen).toContain('There is no choice "9" here.');
+    expect(screen).toContain('There is no choice "abc" here.');
+    expect(screen.match(/There is no choice/g)).toHaveLength(2);
     expect(screen).toContain('Goodbye.');
+    expect(f.remaining()).toEqual([]);
   });
 
   it('shows hostile menu input without escape or bidi characters', async () => {
@@ -225,24 +226,25 @@ describe('simple actions', () => {
   });
 
   it('a failing command shows its message and the menu keeps going', async () => {
-    const f = fixture(['2', '3', 'z', '6', '', '0'], { results: [{ code: 1, error: 'database is locked' }] });
+    const f = fixture(['1', CSV_PATH(), '', '', 'h', '', '0'], { accounts: { telegram: ['a'] }, results: [{ code: 1, error: 'database is locked' }] });
     expect(await runMenu(f.host)).toBe(0);
     const screen = f.flat();
     expect(screen).toContain('Error: database is locked');
     expect(screen).toContain('The command did not succeed (code 1)');
-    expect(screen).toContain('GUIDE AND WARNINGS');
+    expect(screen).toContain('How it works');
     expect(screen).toContain('Goodbye.');
-    expect(f.runs).toEqual([['login', 'zalo', '--account', 'z', ...EN]]);
+    expect(f.runs.map(([command]) => command)).toEqual(['check']);
   });
 
   it('shows a broken config as a message instead of leaving the menu', async () => {
-    const f = fixture(['1', '2', '4', '0'], {
+    const f = fixture(['1', '0'], {
       loadConfig: () => {
         throw new Error('bad\u001b[31m json');
       },
     });
     expect(await runMenu(f.host)).toBe(0);
-    expect(f.flat().match(/Cannot read the configuration: bad +json/g)).toHaveLength(3);
+    // Row 1 only reads the settings again: nothing that needs them is offered.
+    expect(f.flat().match(/The settings file cannot be read, so nothing can be checked for now\. bad +json/g)).toHaveLength(2);
     expect(f.screen()).not.toContain('\u001b');
     expect(f.runs).toEqual([]);
   });
@@ -1034,53 +1036,22 @@ describe('7 - settings', () => {
   });
 
   it('the language row opens the same chooser as L', async () => {
-    const f = fixture(['7', '2', '', '0']);
+    const f = fixture(['7', '2', 'b', '', '0']);
     await runMenu(f.host);
-    expect(f.flat()).toContain('Choose a language:');
+    expect(f.flat()).toContain('1. English in use');
     expect(f.runs).toEqual([]);
   });
 });
 
-describe('first-run welcome', () => {
-  it('shows once when nothing is logged in and no check ran, then never again', async () => {
-    const f = fixture(['0']);
-    await runMenu(f.host);
-    expect(f.flat()).toContain('Welcome to Phone App Checker.');
-    expect(f.flat()).toContain('Press 2 to log in an app account.');
-    const flag = join(dir, 'data', 'welcomed.json');
-    expect(readFileSync(flag, 'utf8')).toContain('"welcomed":true');
-    expect(statSync(flag).mode & 0o777).toBe(0o600);
-
-    const again = fixture(['0']);
-    await runMenu(again.host);
-    expect(again.flat()).not.toContain('Welcome to Phone App Checker.');
-  });
-
-  it('stays silent when an account is logged in or a results database already exists', async () => {
-    const withAccount = fixture(['0'], { accounts: { telegram: ['a'] } });
-    await runMenu(withAccount.host);
-    expect(withAccount.flat()).not.toContain('Welcome to Phone App Checker.');
-    expect(existsSync(join(dir, 'data', 'welcomed.json'))).toBe(false);
-
-    mkdirSync(join(dir, 'data'), { recursive: true });
-    writeFileSync(join(dir, 'data', 'checker.db'), '');
-    const afterRun = fixture(['0']);
-    await runMenu(afterRun.host);
-    expect(afterRun.flat()).not.toContain('Welcome to Phone App Checker.');
-  });
-
-  it('stays silent when the config cannot be read', async () => {
-    const f = fixture(['0'], {
-      loadConfig: () => {
-        throw new Error('bad json');
-      },
-    });
-    await runMenu(f.host);
-    expect(f.flat()).not.toContain('Welcome to Phone App Checker.');
-  });
-});
+/** The app home of a program that was started before: no question about the language, no welcome. */
+function usedHome(): void {
+  const data = join(dir, 'app-home', 'data');
+  mkdirSync(data, { recursive: true, mode: 0o700 });
+  writeFileSync(join(data, 'welcomed.json'), '{}');
+}
 
 describe('menu through main()', () => {
+  beforeEach(usedHome);
   function fakeAdapter(app: App): Adapter {
     return {
       app,
@@ -1119,7 +1090,7 @@ describe('menu through main()', () => {
     const logged: string[] = [];
     const d = deps(terminal, printed, logged);
     expect(await main(['node', 'phone-app-checker'], d)).toBe(0);
-    expect(terminal.screen()).toContain('=== Phone App Checker');
+    expect(terminal.screen()).toContain('Phone App Checker');
     expect(printed).toEqual([]);
     expect(terminal.screen().replace(/\s+/g, ' ')).toContain('No account is logged in yet');
     // The menu opens quietly: the first-run notice (which points at the doctor command) is for the command line.
@@ -1321,8 +1292,8 @@ describe('language', () => {
     const f = fixture(['0'], { host: { env: { LANG: 'vi_VN.UTF-8', LC_ALL: 'vi_VN.UTF-8' }, readLanguage: () => undefined } });
     await runMenu(f.host);
     const screen = f.screen();
-    expect(screen).toContain('1. Check a CSV file');
-    expect(screen).toContain('Choose 0-7 or L, then Enter:');
+    expect(screen).toContain('1. Check a new file');
+    expect(screen).toContain('(0 = Quit):');
     expect(screen).toContain('L. Language / Ngôn ngữ / Bahasa / 언어 / 语言: English');
     expect(screen).toContain('Goodbye.');
     expect(screen).not.toMatch(/Kiểm tra|Thoát/);
@@ -1330,24 +1301,25 @@ describe('language', () => {
 
   it('L lists the six languages in their own script and switches at once; the choice is saved', async () => {
     const s = saved();
-    const f = fixture(['l', '2', '0'], { host: { saveLanguage: s.save } });
+    const f = fixture(['l', '2', '0'], { accounts: { telegram: ['a'] }, host: { saveLanguage: s.save } });
     await runMenu(f.host);
     const screen = f.screen();
-    for (const name of ['1. English *', '2. Tiếng Việt', '3. Bahasa Indonesia', '4. Bahasa Melayu', '5. 한국어', '6. 简体中文']) {
+    expect(screen).toMatch(/1\. English +in use/);
+    for (const name of ['2. Tiếng Việt', '3. Bahasa Indonesia', '4. Bahasa Melayu', '5. 한국어', '6. 简体中文']) {
       expect(screen).toContain(name);
     }
     expect(screen).toContain('Ngôn ngữ: Tiếng Việt.');
     // After the switch the menu is Vietnamese, and the switch is still on offer.
-    expect(screen).toContain('1. Kiểm tra file CSV');
+    expect(screen).toContain('1. Kiểm tra file mới');
     expect(screen).toContain('L. Language / Ngôn ngữ / Bahasa / 언어 / 语言: Tiếng Việt');
     expect(screen).toContain('Tạm biệt.');
     expect(s.calls).toEqual(['vi']);
     expect(f.remaining()).toEqual([]);
   });
 
-  it('accepts a number, a code in any case or a language name, re-asks on nonsense and Enter goes back', async () => {
+  it('accepts a number, a code in any case or a language name, re-asks on nonsense and b goes back', async () => {
     const s = saved();
-    const f = fixture(['L', '9', 'klingon', 'KO', 'L', 'bahasa melayu', 'L', '', 'L', '6', '0'], { host: { saveLanguage: s.save } });
+    const f = fixture(['L', '9', 'klingon', 'KO', 'L', 'bahasa melayu', 'L', 'b', 'L', '6', '0'], { accounts: { telegram: ['a'] }, host: { saveLanguage: s.save } });
     await runMenu(f.host);
     expect(f.screen()).toContain('Did not understand "9"');
     expect(f.screen()).toContain('Did not understand "klingon"');
@@ -1388,7 +1360,8 @@ describe('language', () => {
   });
 
   it('keeps the switch for the session and says so when it cannot be saved; the menu goes on', async () => {
-    const failing = fixture(['L', '2', '6', '', '0'], {
+    const failing = fixture(['L', '2', 'h', '', '0'], {
+      accounts: { telegram: ['a'] },
       host: {
         saveLanguage: () => {
           throw new Error('EACCES: permission denied, open /secret/path');
@@ -1397,7 +1370,7 @@ describe('language', () => {
     });
     expect(await runMenu(failing.host)).toBe(0);
     expect(failing.screen()).toContain('Không lưu được lựa chọn ngôn ngữ');
-    expect(failing.screen()).toContain('HƯỚNG DẪN VÀ CẢNH BÁO');
+    expect(failing.screen()).toContain('Chỉ tra người đã đồng ý');
     expect(failing.screen()).not.toContain('/secret/path');
 
     const nowhere = fixture(['L', '3', '0']);
@@ -1408,7 +1381,7 @@ describe('language', () => {
 
   it('shows hostile input without control characters in every language', async () => {
     for (const lang of LANGS) {
-      const f = fixture(['\u001b[2J\u202Eevil\u0007\r', 'L', '\u001b]0;x\u0007bad\u2028', '', '0'], { host: { langFlag: lang } });
+      const f = fixture(['\u001b[2J\u202Eevil\u0007\r', 'L', '\u001b]0;x\u0007bad\u2028', 'b', '0'], { host: { langFlag: lang } });
       await runMenu(f.host);
       expect(f.screen(), lang).toContain('evil');
       expect(f.screen(), lang).toContain('bad');
@@ -1419,28 +1392,22 @@ describe('language', () => {
   describe.each(LANGS)('%s', (lang) => {
     const msg = <K extends MessageKey>(key: K, ...args: MessageArgs<K>) => translate(lang, key, ...args);
 
-    it('renders the main menu and every screen without throwing', async () => {
-      const secret = 'deadbeefcafe0123deadbeefcafe0123';
+    it('renders the main menu, the guide and a failing check without throwing', async () => {
       const f = fixture(
-        ['', 'x', '5', '6', '', '3', 'b', '7', 'b', '1', 'nope.csv', 'b', 'L', 'zz', '', '2', '9', '1', 'a b', 'tg1', 'b', '2', '4', '', '4', 'b', '0'],
-        { accounts: { telegram: ['a'], zalo: ['z'] }, results: [{ code: 1, error: 'boom' }, { code: 1 }], host: { langFlag: lang } },
+        ['', 'x', 'h', '', '3', 'b', '7', 'b', '1', 'nope.csv', 'b', 'L', 'zz', 'b', '1', CSV_PATH(), '', '', '', '0'],
+        { accounts: { telegram: ['a'], zalo: ['z'] }, results: [{ code: 1, error: 'boom' }], host: { langFlag: lang } },
       );
       expect(await runMenu(f.host)).toBe(0);
       const screen = f.flat();
-      expect(screen).toContain(`=== Phone App Checker v9.9.9 ===`);
-      for (const [number, key] of [[1, 'menuCheck'], [2, 'menuLogin'], [3, 'menuAccounts'], [4, 'menuReport'], [5, 'menuHistory'], [6, 'menuGuide'], [7, 'menuSettings'], [0, 'menuQuit']] as const) {
-        expect(screen).toContain(`${number}. ${msg(key)}`);
-      }
+      expect(screen).toContain('Phone App Checker v9.9.9');
+      const rows = { 1: 'menuCheck', 2: 'menuSingle', 3: 'menuAccounts', 4: 'menuHistory', 5: 'menuTrial', 6: 'menuPrivacy', 7: 'menuSettings', H: 'menuGuide', 0: 'menuQuit' } as const;
+      for (const [key, label] of Object.entries(rows)) expect(screen).toContain(`${key}. ${msg(label)}`);
       expect(screen).toContain(`L. ${LANGUAGE_LABEL}: ${LANGUAGE_NAMES[lang]}`);
-      expect(screen).toContain(msg('menuPrompt'));
-      expect(screen).toContain(msg('menuInvalid', { choice: 'x' }));
-      for (const key of ['guideTitle', 'guideConsent', 'guideNotFound', 'guideLine', 'guideZalo', 'guideBan', 'guideEvidence', 'guideDetails'] as const) {
-        expect(screen).toContain(msg(key));
-      }
+      expect(screen).toContain(msg('keyPromptUnknown', { input: 'x' }));
+      expect(screen).toContain(msg('guideAnswerNotFound', { answer: msg('xlsxNotFound') }));
       expect(screen).toContain(msg('commandError', { error: 'boom' }));
       expect(screen).toContain(msg('commandFailed', { code: 1 }));
       expect(screen).toContain(msg('goodbye'));
-      expect(screen).not.toContain(secret);
       expect(f.remaining()).toEqual([]);
     });
 
@@ -1525,6 +1492,7 @@ describe('language', () => {
 });
 
 describe('language through main()', () => {
+  beforeEach(usedHome);
   const entry = ['node', 'phone-app-checker'];
   const langFile = () => join(dir, 'app-home', 'menu-language');
   const appHome = () => join(dir, 'app-home');
@@ -1552,9 +1520,9 @@ describe('language through main()', () => {
     chmodSync(langFile(), mode);
   }
 
-  it('starts in English with no flag, variable or file, and saves no language just by opening', async () => {
+  it('starts in English with no flag, variable or file when it was used before, and saves no language just by opening', async () => {
     const screen = await start(['0']);
-    expect(screen).toContain('1. Check a CSV file');
+    expect(screen).toContain('1. Check a new file');
     expect(screen).toContain('Goodbye.');
     expect(existsSync(langFile())).toBe(false);
   });
@@ -1570,7 +1538,7 @@ describe('language through main()', () => {
     expect(readdirSync(appHome()).sort()).toEqual(['checker.config.json', 'data', 'menu-language']);
 
     const second = await start(['0']);
-    expect(second).toContain('1. Kiểm tra file CSV');
+    expect(second).toContain('1. Kiểm tra file mới');
     expect(second).toContain('Tạm biệt.');
 
     const third = await start(['L', '1', '0']);
@@ -1657,10 +1625,10 @@ describe('language through main()', () => {
   it('a failed save is not fatal: the switch lasts for the session and no temporary file is left', async () => {
     // A non-empty directory where the file should go: rename cannot replace it.
     mkdirSync(join(langFile(), 'inner'), { recursive: true });
-    const screen = await start(['L', '3', '6', '', '0']);
+    const screen = await start(['L', '3', 'h', '', '0']);
     expect(screen).toContain('Bahasa: Bahasa Indonesia.');
     expect(screen).toContain('Pilihan bahasa tidak dapat disimpan');
-    expect(screen).toContain('PANDUAN DAN PERINGATAN');
+    expect(screen).toContain('Hanya orang yang sudah setuju');
     expect(screen).toContain('Sampai jumpa.');
     expect(readdirSync(appHome()).sort()).toEqual(['checker.config.json', 'data', 'menu-language']);
     // Nothing valid saved, so the next start is English again.

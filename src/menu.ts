@@ -6,7 +6,7 @@ import { t, type MenuContext, type MenuHost, type Screen } from './menu/context.
 import { hostData } from './menu/data.ts';
 import { guideScreen } from './menu/guide.ts';
 import { historyScreen } from './menu/history.ts';
-import { homeScreen, maybeWelcome } from './menu/home.ts';
+import { firstStart, homeScreen } from './menu/home.ts';
 import { loginScreen } from './menu/login.ts';
 import { go, type Nav, type ScreenId, type Target } from './menu/nav.ts';
 import { languageScreen } from './menu/language.ts';
@@ -43,7 +43,7 @@ const open = <K extends ScreenId>(menu: MenuContext, { to, params }: Target<K>):
  * The interactive menu: this loop alone moves between the screens. Resolves with the process exit code (0) when the user
  * quits or the input ends (Ctrl+C / Ctrl+D). Every action runs a normal CLI command that takes and releases its own
  * lifecycle registration and run lock; the menu holds none between actions. The language comes from `--lang`, then
- * `PHONE_APP_CHECKER_LANG`, then the saved choice, then English.
+ * `PHONE_APP_CHECKER_LANG`, then the saved choice, then the question of the first start, then English.
  */
 export async function runMenu(host: MenuHost): Promise<number> {
   const lang = resolveLang({ flag: host.langFlag, env: host.env, stored: host.readLanguage?.() });
@@ -52,7 +52,7 @@ export async function runMenu(host: MenuHost): Promise<number> {
   try {
     cfg = host.loadConfig();
   } catch {
-    // The banner's accounts strip and the welcome are the only users; both just stay absent.
+    // The home screen explains it.
   }
   const themeMode: ThemeMode = host.themeFlag ?? cfg?.theme ?? 'auto';
   const menu: MenuContext = {
@@ -66,10 +66,9 @@ export async function runMenu(host: MenuHost): Promise<number> {
     themeMode,
     themeOverride: host.themeFlag !== undefined,
   };
-  maybeWelcome(menu, cfg);
   try {
     // The screens the user came through, the one on show last. The home screen always stays at the bottom.
-    const path: Target[] = [go('home')];
+    const path: Target[] = [go('home'), ...(await firstStart(menu, cfg))];
     for (;;) {
       const nav = await open(menu, path[path.length - 1] as Target);
       if (nav.to === 'quit') {

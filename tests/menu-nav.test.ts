@@ -20,7 +20,7 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-const HOME = '=== Phone App Checker';
+const HOME = 'Phone App Checker v9.9.9';
 
 /** Answer the menu's questions until it ends; a login that succeeds leaves a session behind, as the real one does. */
 async function walk(answers: string[], options: { loginWorks?: boolean } = {}) {
@@ -97,6 +97,6 @@ describe('back', () => {
   });
 
   it('from the language opened on the main menu leads straight there', async () => {
-    expect((await walk(['l', '', '0'])).count(HOME)).toBe(2);
+    expect((await walk(['l', 'b', '0'])).count(HOME)).toBe(2);
   });
 });

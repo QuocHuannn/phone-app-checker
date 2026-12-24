@@ -2,20 +2,14 @@ import type { Catalog } from './index.ts';
 
 /** Bahasa Indonesia: first draft, needs review by a native speaker. */
 export const id = {
-  menuCheck: 'Periksa file CSV',
-  menuLogin: 'Masuk ke akun aplikasi',
-  menuAccounts: 'Lihat akun yang sudah masuk',
-  menuReport: 'Buat ulang laporan terakhir',
-  menuHistory: 'Lihat riwayat pemeriksaan',
-  menuGuide: 'Panduan / peringatan',
-  menuSettings: 'Pengaturan',
+  menuCheck: 'Periksa file baru (Excel atau CSV)',
+  menuAccounts: 'Akun',
+  menuHistory: 'Hasil tersimpan dan riwayat',
+  menuGuide: 'Panduan',
+  menuSettings: 'Pengaturan: app, batas, bahasa, warna',
   menuQuit: 'Keluar',
-  menuPrompt: 'Pilih 0-7 atau L, lalu Enter: ',
-  menuInvalid: ({ choice }) => `Pilihan tidak valid: "${choice}". Ketik angka dari 0 sampai 7, atau L, lalu tekan Enter.`,
   goodbye: 'Sampai jumpa.',
 
-  languageHeader: 'Pilih bahasa:',
-  languagePrompt: ({ max }) => `Bahasa (angka 1-${max} atau kode, Enter untuk kembali): `,
   languageUnknown: ({ input }) => `Tidak dipahami: "${input}". Ketik angka dari daftar, atau kode seperti en atau vi.`,
   languageChanged: ({ language }) => `Bahasa: ${language}.`,
   languageSaveFailed: 'Pilihan bahasa tidak dapat disimpan; hanya berlaku untuk sesi ini.',
@@ -224,7 +218,6 @@ export const id = {
   durationDays: ({ count }) => `${count} hari`,
   durationAbout: ({ time }) => `sekitar ${time}`,
   dayAndTime: ({ day, month, time }) => `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')} ${time}`,
-  bannerAccounts: 'Akun siap:',
   emptyAccounts: 'Belum ada akun yang masuk. Pilih "Masuk ke akun aplikasi" dulu, lalu kembali ke sini.',
   loginPickApp: 'Masuk ke aplikasi mana?',
   reportSavedTo: ({ path }) => `Laporan disimpan di ${path}`,
@@ -294,12 +287,6 @@ export const id = {
   settingsConfigFile: ({ path }) => `File konfigurasi: ${path}`,
   settingsPrompt: ({ max }) => `Pengaturan yang diubah (1-${max}, Enter = kembali): `,
 
-  welcomeTitle: 'SELAMAT DATANG',
-  welcomeBody: 'Selamat datang di Phone App Checker. Belum ada akun yang masuk; pemeriksaan memerlukan setidaknya satu akun.',
-  welcomeLogin: 'Tekan 2 untuk masuk ke akun aplikasi.',
-  welcomeGuide: 'Tekan 6 untuk membaca panduan dan peringatan dulu.',
-
-
   historyTitle: 'RIWAYAT PEMERIKSAAN',
   historyRow: ({ when, csv, appCount, rows, report }) =>
     `${when} · ${csv} · ${appCount} aplikasi · ${rows} baris · ${report}`,
@@ -307,18 +294,9 @@ export const id = {
   historyReportMissing: 'File laporan sudah tidak ada atau tidak dapat dibaca.',
   historyLogMissing: 'Tidak ada log tersisa untuk pemeriksaan ini.',
   historyEmpty: 'Belum ada pemeriksaan yang dijalankan. Riwayat menampilkan 20 pemeriksaan terakhir.',
-  guideTitle: 'PANDUAN DAN PERINGATAN',
-  guideConsent: '- Hanya periksa nomor orang yang setuju untuk dihubungi. Alat ini tidak memeriksa persetujuan untuk Anda.',
-  guideNotFound: '- "not_found" belum tentu berarti tidak punya akun: pengguna bisa menyembunyikan nomor teleponnya dari pencarian (privasi).',
-  guideLine: '- LINE hanya bermakna untuk nomor HK / JP / KR / TW / TH; untuk negara lain hampir tidak memberi informasi.',
-  guideZalo: '- Zalo hanya memeriksa nomor Vietnam (+84).',
-  guideBan: '- Gunakan SIM / akun khusus milik perusahaan yang boleh hilang: akun dapat dibatasi atau diblokir (ban).',
-  guideEvidence: '- Hasil hanyalah pengamatan pada saat pemeriksaan, bukan bukti.',
-  guideDetails: '- Rincian: README.md dan docs/install-macos.md.',
 
   // v0.2.0: file terbaru, pratinjau CSV, checklist, gerbang QR, aksi akun, halaman panduan.
   accountsWord: ({ count }) => (count === 1 ? '1 akun' : `${count} akun`),
-  accountsNone: 'belum ada',
   pickCsvTitle: 'Pilih daftar nomor telepon (CSV)',
   pickCsvDrag: 'Seret file CSV dari Finder ke jendela ini, atau pilih file yang pernah dipakai.',
   pickCsvType: 'Ketik atau tempel path',
@@ -341,8 +319,6 @@ export const id = {
   appsPickNone: 'Centang minimal satu aplikasi dengan tombol spasi.',
   accountsTitle: 'Akun',
   pressEnterForMenu: 'Tekan Enter untuk menu.',
-  guidePage: ({ n, m }) => `Panduan dan peringatan · halaman ${n} dari ${m}`,
-  guideNext: 'Enter = halaman berikutnya · b kembali',
   qrGateTooSmall: ({ cols, rows, needCols, needRows }) =>
     `Jendela ini ${cols} x ${rows}; kode butuh ${needCols} x ${needRows}.`,
   qrGateEnlarge: 'Perbesar jendela (seret salah satu sudut), atau tekan Cmd+minus satu kali untuk memperkecil teks.',
@@ -500,9 +476,6 @@ export const id = {
   themeHighContrast: 'Kontras tinggi',
 
   // v0.4.0: report updates, column choice, history counts, account states.
-  homeRestingCount: ({ count }) => `${count} istirahat`,
-  homeDisabledCount: ({ count }) => `${count} nonaktif`,
-  homeConfigProblem: ({ reason }) => `File konfigurasi tidak dapat dipakai, jadi pemeriksaan dan login belum bisa dijalankan: ${reason}`,
   previewColumns: ({ list }) => `Kolom: ${list} (ketik angka untuk memakai kolom lain)`,
   previewPromptNone: 'Tidak ada nomor telepon yang dapat dipakai di kolom ini. Ketik angka kolom lain, atau b = pilih file lain: ',
   appsOff: 'dimatikan di konfigurasi',
@@ -542,7 +515,83 @@ export const id = {
   previewPromptPick: 'Ketik angka kolom yang akan diperiksa, atau b = pilih file lain: ',
 
   // #region home
+  menuSingle: 'Periksa satu nomor',
+  menuTrial: 'Uji coba dengan nomor yang jawabannya sudah diketahui',
+  menuPrivacy: 'Data pribadi: hapus satu orang, bersihkan hasil lama',
 
+  homeAttention: ({ count }) => `${count} perlu ditangani`,
+  homeLeftToday: ({ left, cap }) => `sisa ${left} dari ${cap} nomor hari ini`,
+  homeUsedUp: ({ time }) => `batas hari ini habis, bisa lagi mulai ${time}`,
+  homeLimited: ({ time }) => `dibatasi sampai ${time}`,
+  homeBlocked: 'diblokir atau keluar, tekan 3 untuk menanganinya',
+  homeLoggedOut: 'login hilang, tekan 3 untuk masuk lagi',
+  homeSomeLimited: ({ count }) => `${count} dibatasi`,
+  homeNotSetUp: ({ apps }) => `belum ada akun: ${apps}`,
+  homeNoAccount: 'Belum ada akun yang masuk, jadi belum ada nomor yang bisa diperiksa.',
+  homeNoAccountNext: 'Tekan 3 untuk masuk ke akun, atau H untuk membaca panduan dulu.',
+  homeContinue: ({ file }) => `Lanjutkan ${file}`,
+  homeJobLeft: ({ count }) => `sisa ${count} pemeriksaan`,
+  homeJobWrite: 'tinggal menulis file hasil',
+  homeJobChanged: 'file berubah',
+  homeJobChangedMore: 'File ini diubah setelah pemeriksaan terakhir. Anda melihat rencananya lagi sebelum ada nomor yang diperiksa.',
+  homeJobReading: 'Lanjutkan pemeriksaan yang belum selesai (membaca daftar...)',
+  homeJobMissing: ({ file, folder, left }) =>
+    `Pemeriksaan ${file} (${left}) belum bisa dilanjutkan: file tidak ada lagi di ${folder}. Kembalikan file ke sana untuk melanjutkan.`,
+  homeConfigProblem: 'File pengaturan tidak dapat dibaca, jadi untuk saat ini belum ada yang bisa diperiksa.',
+  homeConfigFix: ({ file }) => `Cara memperbaiki: buka ${file}, betulkan bagian yang disebut di atas, lalu simpan.`,
+  homeConfigReset: ({ retry }) =>
+    `Atau ganti nama file itu, lalu pilih "${retry}": program membuat file baru. Akun tetap masuk; hanya kunci API Telegram yang harus diketik lagi.`,
+  homeConfigRetry: 'Baca pengaturan lagi',
+  homeConfigShow: 'Tampilkan file di foldernya',
+  homeConfigShowFailed: 'Folder tidak dapat dibuka. Tempat file tertulis di layar ini.',
+
+  languageNow: 'sedang dipakai',
+  languageLater: 'Bisa diganti kapan saja: tekan L di menu utama.',
+  languageKeep: ({ language }) => `Esc tetap ${language}`,
+
+  welcomeTitle: 'Selamat datang di Phone App Checker',
+  welcomeWhat: 'Program ini menunjukkan app pesan mana yang dipakai orang-orang di daftar Anda.',
+  welcomeStepLogin: '1. Masuk dengan akun khusus untuk pekerjaan ini (Telegram, WhatsApp, Zalo, dan lainnya).',
+  welcomeStepFile: '2. Berikan file Excel berisi nomor orang-orang yang sudah setuju.',
+  welcomeStepResult: '3. Terima file Excel baru: semua kolom Anda, ditambah satu kolom untuk setiap app.',
+  welcomeOnlyAsks: 'Program hanya mencari nomor, tanpa mengirim pesan, menelepon, atau meminta pertemanan.',
+  welcomeLogin: 'Masuk ke akun pertama',
+  welcomeGuide: 'Baca panduan dulu',
+  welcomeMenu: 'Ke menu utama',
+  welcomeKeyMenu: 'Esc menu utama',
+
+  guideTitle: 'Panduan',
+  guidePage: ({ n, m }) => `halaman ${n} dari ${m}`,
+  guideNext: 'Halaman berikutnya',
+  guidePrevious: 'Halaman sebelumnya',
+  guideDone: 'Tutup panduan',
+  guideStart: 'Cara memakai',
+  guideStartWhat: 'Anda memberikan file Excel atau CSV dengan kolom nomor telepon. Program bertanya ke setiap app nomor mana yang punya akun.',
+  guideStartLogin: '1. Tekan 3 dan masuk ke setidaknya satu akun.',
+  guideStartCheck: '2. Tekan 1 dan seret file Anda ke jendela ini. Lihat rencananya, lalu mulai.',
+  guideStartResult: '3. Buka hasilnya: file Excel dengan semua baris dan kolom Anda, ditambah satu kolom untuk setiap app. File asli tidak diubah.',
+  guideConsent: 'Hanya orang yang sudah setuju',
+  guideConsentText: 'Periksa hanya nomor orang yang sudah setuju. Program tidak bisa tahu siapa yang setuju.',
+  guideConsentColumn: 'Jika file Anda punya kolom berisi jawaban mereka, pilih kolom itu sebagai kolom persetujuan: hanya baris dengan jawaban ya yang jelas yang diperiksa.',
+  guidePlan: 'Rencana dan batas harian',
+  guidePlanText: 'Rencana menunjukkan berapa nomor yang akan diperiksa dan kapan paling cepat selesai. Tidak ada app yang ditanya sebelum Anda mulai.',
+  guidePlanLimit: 'Setiap akun hanya memeriksa sejumlah nomor per hari dan beristirahat di antaranya, supaya lebih jarang diblokir.',
+  guidePlanContinue: 'Jika batas hari ini habis, program menyimpan hasil lalu berhenti, kecuali Anda memilih menunggu. Tekan C esok harinya untuk melanjutkan.',
+  guideAnswers: 'Arti jawabannya',
+  guideAnswerYes: ({ answer }) => `"${answer}": menurut app, nomor ini punya akun.`,
+  guideAnswerNotFound: ({ answer }) => `"${answer}": app tidak menemukan nomor ini. Orangnya mungkin tetap memakai app itu tetapi menyembunyikan nomornya.`,
+  guideAnswerUnknown: ({ answer }) => `"${answer}": belum ada jawaban. Periksa file yang sama sekali lagi untuk bertanya ulang.`,
+  guideAnswerScope: 'Zalo hanya ditanya tentang nomor Vietnam (+84). LINE hanya berguna untuk nomor Hong Kong, Jepang, Korea Selatan, Taiwan, dan Thailand.',
+  guideAnswerTrial: 'Untuk melihat apakah jawaban app benar, tekan 5 dan coba dengan nomor yang sudah Anda ketahui.',
+  guideAccounts: 'Pakai akun cadangan',
+  guideAccountsText:
+    'Pakai kartu SIM dan akun khusus untuk pekerjaan ini, jangan akun pribadi atau akun yang dihubungi pelanggan. App tidak menyukai pencarian massal: akun bisa dibatasi atau diblokir selamanya.',
+  guideBlocked: 'Jika sebuah akun tidak bisa dipakai',
+  guideBlockedLimited: 'Dibatasi: biarkan saja. Akun bisa dipakai lagi mulai waktu yang tertulis di layar utama.',
+  guideBlockedOut:
+    'Diblokir atau keluar: buka app di ponsel untuk melihat alasannya. Jika akun masih berfungsi di sana, tekan 3 dan masuk lagi. Jika tidak, hapus akun dari sini dan pakai akun cadangan lain.',
+  guideData: 'Data pribadi',
+  guideDataText: 'Hasil dan login hanya disimpan di komputer ini. App tetap menerima nomor yang Anda periksa. Jika seseorang meminta datanya dihapus, tekan 6.',
   // #endregion home
 
   // #region plan

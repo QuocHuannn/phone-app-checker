@@ -29,6 +29,9 @@ export const DEFAULT_LANG: Lang = 'en';
 /** Environment variable that overrides the saved language (and is overridden by `--lang`). */
 export const LANG_ENV = 'PHONE_APP_CHECKER_LANG';
 
+/** Environment variable for the language to start in while none was chosen. A launcher sets it; it is not a choice of the user. */
+export const DEFAULT_LANG_ENV = 'PHONE_APP_CHECKER_DEFAULT_LANG';
+
 /** Each language named in its own script. Never translated, never padded: CJK/Hangul have no fixed width. */
 export const LANGUAGE_NAMES: Record<Lang, string> = {
   en: 'English',
@@ -80,7 +83,7 @@ export function parseLang(value: string | undefined): Lang | undefined {
 
 /**
  * Language for this run. Precedence: `--lang` flag, then `PHONE_APP_CHECKER_LANG`, then the saved
- * choice, then English. A flag or variable that is set but not a supported code gives English
+ * choice, then `PHONE_APP_CHECKER_DEFAULT_LANG`, then English. A flag or variable that is set but not a supported code gives English
  * (silently); an empty one counts as not set. The system locale is deliberately ignored.
  */
 export function resolveLang(sources: { flag?: string; env: NodeJS.ProcessEnv; stored?: string }): Lang {
@@ -88,7 +91,7 @@ export function resolveLang(sources: { flag?: string; env: NodeJS.ProcessEnv; st
   if (flag !== undefined && flag !== '') return parseLang(flag) ?? DEFAULT_LANG;
   const fromEnv = sources.env[LANG_ENV]?.trim();
   if (fromEnv !== undefined && fromEnv !== '') return parseLang(fromEnv) ?? DEFAULT_LANG;
-  return parseLang(sources.stored) ?? DEFAULT_LANG;
+  return parseLang(sources.stored) ?? parseLang(sources.env[DEFAULT_LANG_ENV]) ?? DEFAULT_LANG;
 }
 
 /** Look a message up in `lang`'s catalog and fill in its parameters. */

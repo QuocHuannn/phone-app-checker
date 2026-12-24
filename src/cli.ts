@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { closeSync, constants, existsSync, openSync, readdirSync, rmSync, unlinkSync, writeSync } from 'node:fs';
+import { closeSync, constants, existsSync, openSync, readdirSync, unlinkSync, writeSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { Command, InvalidArgumentError, Option } from 'commander';
 import { loadAdapter as defaultLoadAdapter } from './adapters/index.ts';
-import { finishAccountRemovals } from './accounts.ts';
+import { clearDiscardedLogins, discardLogin, finishAccountRemovals } from './accounts.ts';
 import { listDevices } from './android/adb.ts';
 import { registerCommands } from './commands/index.ts';
 import {
@@ -36,6 +36,7 @@ import { notifyCheckEnded, watchDisabledAccounts, type CheckOutcome } from './no
 import { canOpenFiles, openFile, openUrl, revealPath } from './open-url.ts';
 import { checkOutcome, rebuildOutcome, type RunOutcome } from './outcome.ts';
 import { planRun, storedWithoutConsent, withEmptyStore } from './plan.ts';
+import { limitAfterWindowClosed } from './platform.ts';
 import { ProgressRenderer, type ProgressEvent } from './progress.ts';
 import { PromptCancelled, type PromptIo } from './prompt.ts';
 import { isOpenInSpreadsheet } from './replace-file.ts';
@@ -221,7 +222,9 @@ export function resolveApps(config: Config, flag: string | undefined): App[] {
  */
 function lockDataDir(dataDir: string): RunLock {
   ensureDataDirectory(dataDir);
-  return acquireRunLock(dataDir);
+  const lock = acquireRunLock(dataDir);
+  clearDiscardedLogins(dataDir);
+  return lock;
 }
 
 /**
@@ -555,7 +558,7 @@ export function createProgram(deps: CliDeps = {}): Command {
         ensureAccountDir(cfg, app, options.account);
         // A half-created directory would otherwise show up as an account that cannot open.
         const discardNewDir = () => {
-          if (isNew) rmSync(accountDir, { recursive: true, force: true });
+          if (isNew) discardLogin(accountDir);
         };
         const onInterrupt = () => {
           discardNewDir();
@@ -685,7 +688,13 @@ export function createProgram(deps: CliDeps = {}): Command {
         stopGently();
       };
       // Closing the window can send SIGHUP more than once (zsh passes it on again), so it never counts as a second Ctrl-C.
-      const handlers = { SIGINT: onInterrupt, SIGTERM: onInterrupt, SIGHUP: stopGently };
+      const onWindowClosed = () => {
+        stopGently();
+        // Every answer is stored as it comes, the lock goes with the process, and the record still says `running`: the menu
+        // offers to go on with such a run.
+        callOff ??= limitAfterWindowClosed(() => exit(129));
+      };
+      const handlers = { SIGINT: onInterrupt, SIGTERM: onInterrupt, SIGHUP: onWindowClosed };
       const accountsUsed = new Map<App, Set<string>>();
       const recordAccounts = (event: ProgressEvent): void => {
         for (const row of event.accounts ?? []) {
@@ -699,6 +708,7 @@ export function createProgram(deps: CliDeps = {}): Command {
       const letSleep = deps.services?.keepAwake();
       const history = openRunHistory(cfg.dataDir);
       let entry: RunEntry | undefined;
+      let callOff: (() => void) | undefined;
       try {
         mentionWithheldAnswers(store, input, tr);
         const covered = reportApps(store, input, apps, options.out);
@@ -830,6 +840,7 @@ export function createProgram(deps: CliDeps = {}): Command {
         if (entry?.state === 'running') history?.add({ ...entry, at: now(), state: 'stopped' });
         throw error;
       } finally {
+        callOff?.();
         letSleep?.();
         progress?.finish();
         runLog?.close();

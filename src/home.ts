@@ -1,11 +1,9 @@
-import { closeSync, constants, existsSync, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, unlinkSync, writeSync } from 'node:fs';
+import { closeSync, constants, existsSync, fchmodSync, lstatSync, mkdirSync, readFileSync, unlinkSync, writeSync, type Stats } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_CONFIG_FILE } from './config.ts';
 import { assertSafeAppRoot } from './paths.ts';
-
-/** Open flag that refuses to follow a symlink in the last path component (POSIX only). */
-const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
+import { hardenDirectory, openNoFollow } from './platform.ts';
 
 /**
  * Directory that holds the package files (`package.json`, `checker.config.example.json`,
@@ -97,22 +95,17 @@ export function ensureHomeDirectory(dir: string): void {
   // overlapping the installation tree, on physical paths.
   assertSafeAppRoot(dir, 'app home');
   if (existing === undefined) mkdirSync(dir, { recursive: true, mode: 0o700 });
-  let fd: number;
-  try {
-    fd = openSync(dir, constants.O_RDONLY | (constants.O_DIRECTORY ?? 0) | NOFOLLOW);
-  } catch (error) {
-    throw new Error(`Cannot use ${dir} as the app home: ${(error as Error).message}`, { cause: error });
-  }
-  try {
-    const stat = fstatSync(fd);
-    if (!stat.isDirectory()) throw new Error(`${dir} is not a directory`);
+  let refusal: Error | undefined;
+  const refuseOthers = (stat: Stats): void => {
     const uid = process.getuid?.();
-    if (uid !== undefined && stat.uid !== uid) {
-      throw new Error(`${dir} is owned by uid ${stat.uid}, not by the current user (${uid}); refusing to use it as the app home.`);
-    }
-    if ((stat.mode & 0o777) !== 0o700) fchmodSync(fd, 0o700);
-  } finally {
-    closeSync(fd);
+    if (uid === undefined || stat.uid === uid) return;
+    refusal = new Error(`${dir} is owned by uid ${stat.uid}, not by the current user (${uid}); refusing to use it as the app home.`);
+    throw refusal;
+  };
+  try {
+    hardenDirectory(dir, refuseOthers);
+  } catch (error) {
+    throw refusal ?? new Error(`Cannot use ${dir} as the app home: ${(error as Error).message}`, { cause: error });
   }
 }
 
@@ -128,7 +121,7 @@ export function bootstrapHome(home: string, log: (message: string) => void): boo
   const example = readFileSync(exampleConfigPath());
   let fd: number;
   try {
-    fd = openSync(file, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | NOFOLLOW, 0o600);
+    fd = openNoFollow(file, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false;
     throw new Error(`Cannot create ${file}: ${(error as Error).message}`, { cause: error });

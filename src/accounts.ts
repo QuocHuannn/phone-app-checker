@@ -1,10 +1,10 @@
 import { randomBytes } from 'node:crypto';
-import { lstatSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
-import { accountDirPath, type Config } from './config.ts';
+import { accountDirPath, DISCARDED_LOGIN, type Config } from './config.ts';
 import { refreshDay, type Store } from './store.ts';
-import type { App } from './types.ts';
+import { APPS, type App } from './types.ts';
 import { UserError } from './user-error.ts';
 
 /** Where a login waits for its deletion: beside the apps, under a name no app and no account can have. */
@@ -33,6 +33,35 @@ export function finishAccountRemovals(dataDir: string): boolean {
     return true;
   } catch {
     return false;
+  }
+}
+
+/**
+ * Delete the directory of a login that was given up. Windows does not delete files that are open, and an interrupted login
+ * still has its session database open: the directory is then marked, so that it counts as no account from now on, and
+ * `clearDiscardedLogins` deletes it. Called while the process is ending, so it never throws.
+ */
+export function discardLogin(accountDir: string): void {
+  try {
+    rmSync(accountDir, { recursive: true, force: true });
+  } catch {
+    try {
+      writeFileSync(join(accountDir, DISCARDED_LOGIN), '', { mode: 0o600 });
+    } catch {
+      // Not even that is possible. What is left shows as an account that cannot open, and can be removed as one.
+    }
+  }
+}
+
+/** Delete what `discardLogin` could only mark. The caller holds the run lock, so no login is using these directories. */
+export function clearDiscardedLogins(dataDir: string): void {
+  for (const app of APPS) {
+    const root = join(dataDir, 'sessions', app);
+    if (!existsSync(root)) continue;
+    for (const name of readdirSync(root)) {
+      const dir = join(root, name);
+      if (existsSync(join(dir, DISCARDED_LOGIN))) discardLogin(dir);
+    }
   }
 }
 

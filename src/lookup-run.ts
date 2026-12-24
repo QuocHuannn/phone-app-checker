@@ -1,5 +1,6 @@
 import { accountDirPath, listAccountNames, type Config } from './config.ts';
 import type { Lang, Translator } from './i18n/index.ts';
+import { limitAfterWindowClosed } from './platform.ts';
 import type { ProgressEvent } from './progress.ts';
 import { isFresh, runChecks, type AppRunSummary, type SchedulerOptions } from './scheduler.ts';
 import type { Store, StoredResult } from './store.ts';
@@ -56,7 +57,13 @@ export async function runLookups(run: LookupRun): Promise<LookupOutcome> {
     stop();
   };
   // As in `check`: a closing window can send SIGHUP more than once, so it never counts as a second Ctrl+C.
-  const handlers = { SIGINT: interrupt, SIGTERM: interrupt, SIGHUP: stop };
+  let callOff: (() => void) | undefined;
+  const windowClosed = (): void => {
+    stop();
+    // Every answer is stored as it comes, and the lock goes with the process.
+    callOff ??= limitAfterWindowClosed(() => run.exit(129));
+  };
+  const handlers = { SIGINT: interrupt, SIGTERM: interrupt, SIGHUP: windowClosed };
   const signals = Object.keys(handlers) as (keyof typeof handlers)[];
   for (const signal of signals) process.on(signal, handlers[signal]);
   const startedAt = now();
@@ -69,6 +76,7 @@ export async function runLookups(run: LookupRun): Promise<LookupOutcome> {
     });
     return { summaries, startedAt, stopped: abort.signal.aborted };
   } finally {
+    callOff?.();
     for (const signal of signals) process.off(signal, handlers[signal]);
   }
 }

@@ -1,11 +1,15 @@
-import { statSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { AdbError, type AdbDevice } from './android/adb.ts';
 import { readTelegramCredentials } from './adapters/telegram-credentials.ts';
 import { accountDirPath, listAccountNames, type Config } from './config.ts';
 import { packageVersion, readBuildInfo } from './home.ts';
+import { canonicalPath, isSameOrInside, userHomeDir } from './paths.ts';
+import { hasPrivateMode, IS_WINDOWS, windowsProgram } from './platform.ts';
 import { plural } from './plural.ts';
 import { Store, type AccountState } from './store.ts';
 import { APPS, redactPhones, type Adapter, type App } from './types.ts';
@@ -122,12 +126,52 @@ function configCheck(input: DoctorInput): { check: DoctorCheck; config: Config |
   }
 }
 
+/** Groups that hold other people who use this computer, by the ways Windows writes their security ID. It translates their names. */
+const OTHER_PEOPLE: Record<string, string> = {
+  WD: 'Everyone',
+  'S-1-1-0': 'Everyone',
+  AU: 'Authenticated Users',
+  'S-1-5-11': 'Authenticated Users',
+  BU: 'Users',
+  'S-1-5-32-545': 'Users',
+};
+
+/** Groups of other people that a security descriptor (SDDL) lets in. */
+export function groupsLetIn(sddl: string): string[] {
+  const allowed = [...sddl.matchAll(/\(A;[^;)]*;[^;)]*;[^;)]*;[^;)]*;([^;)]+)\)/g)].map(([, id = '']) => OTHER_PEOPLE[id]);
+  return [...new Set(allowed.filter((name) => name !== undefined))];
+}
+
+/** Who else may open `dir`, as Windows records it; reads only. Nobody when Windows does not say. */
+function sharedWith(dir: string): string[] {
+  const temporary = mkdtempSync(join(tmpdir(), 'phone-app-checker-'));
+  try {
+    const list = join(temporary, 'access.txt');
+    execFileSync(windowsProgram('System32', 'icacls.exe'), [dir, '/save', list, '/q'], { stdio: 'ignore', timeout: 10_000, windowsHide: true });
+    return groupsLetIn(readFileSync(list, 'utf16le'));
+  } catch {
+    return [];
+  } finally {
+    rmSync(temporary, { recursive: true, force: true });
+  }
+}
+
+/**
+ * On Windows privacy comes from the folder: only its user can enter a profile, but a folder on another drive is often open
+ * to everybody who uses the computer.
+ */
+function dataCheckOk(dataDir: string): DoctorCheck {
+  const groups = IS_WINDOWS && !isSameOrInside(canonicalPath(dataDir), canonicalPath(userHomeDir())) ? sharedWith(dataDir) : [];
+  if (groups.length === 0) return { name: 'data', level: 'ok', detail: dataDir };
+  return { name: 'data', level: 'warn', detail: `${dataDir}; other people who use this computer can open this folder (${groups.join(', ')}): use a folder inside your user profile` };
+}
+
 /** Opens the results database; `accounts` is what it recorded about them (none when it does not open). */
 function dataCheck(config: Config, openStore: (dataDir: string) => Store): { check: DoctorCheck; accounts: AccountState[] } {
   try {
     const store = openStore(config.dataDir);
     try {
-      return { check: { name: 'data', level: 'ok', detail: config.dataDir }, accounts: store.listAccounts() };
+      return { check: dataCheckOk(config.dataDir), accounts: store.listAccounts() };
     } finally {
       store.close();
     }
@@ -157,7 +201,7 @@ function credentialFileProblems(config: Config, app: 'threema' | 'matrix'): stri
     const file = join(accountDirPath(config, app, name), 'credentials.json');
     const stat = statSync(file, { throwIfNoEntry: false });
     if (stat === undefined) problems.push(`account "${name}" has no credentials.json: run login ${app} --account ${name}`);
-    else if ((stat.mode & 0o077) !== 0) problems.push(`account "${name}" credentials.json is readable by others (mode ${(stat.mode & 0o777).toString(8)}): run chmod 600 on it`);
+    else if (!hasPrivateMode(stat)) problems.push(`account "${name}" credentials.json is readable by others (mode ${(stat.mode & 0o777).toString(8)}): run chmod 600 on it`);
   }
   return problems;
 }

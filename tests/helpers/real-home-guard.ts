@@ -4,13 +4,14 @@ import { join } from 'node:path';
 
 /**
  * Tests and smoke runs must never touch the user's real `~/Library/Application Support/phone-app-checker*`
- * (the app home and the lifecycle directory). The real home comes from the passwd database, not from
- * `$HOME`, because `$HOME` is exactly what the test setup redirects.
+ * (the app home and the lifecycle directory), or `%LOCALAPPDATA%\phone-app-checker*` on Windows. The real home comes from
+ * the user database, not from the environment, because that is exactly what the test setup redirects.
  */
 export const GUARDED_PREFIX = 'phone-app-checker';
 
 export function realAppSupportDir(): string {
-  return join(userInfo().homedir, 'Library', 'Application Support');
+  const { homedir } = userInfo();
+  return process.platform === 'win32' ? join(homedir, 'AppData', 'Local') : join(homedir, 'Library', 'Application Support');
 }
 
 /** `path -> "<type> <size> <mtimeMs>"` for every guarded entry (and everything below it) under `appSupport`. */

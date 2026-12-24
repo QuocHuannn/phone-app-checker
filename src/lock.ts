@@ -1,7 +1,9 @@
 import { randomBytes } from 'node:crypto';
-import { closeSync, constants, linkSync, mkdirSync, openSync, readFileSync, unlinkSync, writeSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { closeSync, constants, linkSync, mkdirSync, openSync, readFileSync, rmSync, unlinkSync, writeSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
+import { userHomeDir } from './paths.ts';
+import { IS_WINDOWS, localAppData } from './platform.ts';
 
 export const LOCK_FILE = 'check.lock';
 /** Serialises stale-lock recovery; present only for the instant a recovery is in progress. */
@@ -57,12 +59,19 @@ function errorCode(error: unknown): string | undefined {
   return (error as NodeJS.ErrnoException).code;
 }
 
+/** Who wrote a lock. */
+interface Owner {
+  /** -1 when the file names no usable process. */
+  pid: number;
+  /** The file the owner keeps open while it lives (Windows, see `takeHold`). */
+  hold?: string;
+}
+
 /**
- * Owner pid recorded in `path`: undefined = no file, -1 = readable file without a usable owner.
- * Any other read failure (EACCES, EIO, EISDIR, ...) is thrown: a lock that cannot be read must never
- * be mistaken for a stale one.
+ * Owner recorded in `path`: undefined = no file. Any other read failure (EACCES, EIO, EISDIR, ...) is thrown: a lock
+ * that cannot be read must never be mistaken for a stale one.
  */
-function readLockPid(path: string): number | undefined {
+function readOwner(path: string): Owner | undefined {
   let text: string;
   try {
     text = readFileSync(path, 'utf8');
@@ -75,12 +84,66 @@ function readLockPid(path: string): number | undefined {
     );
   }
   try {
-    const parsed = JSON.parse(text) as { pid?: unknown } | null;
+    const parsed = JSON.parse(text) as { pid?: unknown; hold?: unknown } | null;
     const pid = parsed?.pid;
-    return typeof pid === 'number' && Number.isInteger(pid) && pid > 0 ? pid : -1;
+    const hold = parsed?.hold;
+    return {
+      pid: typeof pid === 'number' && Number.isInteger(pid) && pid > 0 ? pid : -1,
+      ...(typeof hold === 'string' && HOLD_NAME.test(basename(hold)) ? { hold } : {}),
+    };
   } catch {
-    return -1;
+    return { pid: -1 };
   }
+}
+
+/** `readOwner` for files that only name a process. */
+const readLockPid = (path: string): number | undefined => readOwner(path)?.pid;
+
+const HOLD_NAME = /^phone-app-checker-[0-9a-f]{16}\.hold$/;
+/** libuv's flag to let nobody else open the file meanwhile. It exists on Windows only, and node:fs has no name for it. */
+const EXCLUSIVE_OPEN = 0x10000000;
+
+/** Whether the process that made the file `hold` still has it open. */
+function isHeld(hold: string): boolean {
+  try {
+    closeSync(openSync(hold, constants.O_RDONLY));
+    return false;
+  } catch (error) {
+    return errorCode(error) !== 'ENOENT';
+  }
+}
+
+interface Hold {
+  path: string;
+  drop: () => void;
+}
+
+/**
+ * Windows soon gives the number of an ended process to another one, so a leftover lock can look alive. There the owner
+ * also keeps a file open that nobody else can open: Windows closes it with the process, however that ends. The file is
+ * not in the data folder, where a search for somebody's number has to be able to read everything.
+ */
+function takeHold(): Hold | undefined {
+  if (!IS_WINDOWS) return undefined;
+  const path = join(tmpdir(), `phone-app-checker-${randomBytes(8).toString('hex')}.hold`);
+  let fd: number;
+  try {
+    fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | EXCLUSIVE_OPEN, 0o600);
+  } catch {
+    return undefined; // No usable temporary folder: the process number alone has to do.
+  }
+  const drop = (): void => {
+    closeSync(fd);
+    try {
+      unlinkSync(path);
+    } catch {
+      // Whoever cleans the temporary folder was faster.
+    }
+  };
+  if (isHeld(path)) return { path, drop };
+  // The flag did nothing: a lock that names this file would look left over while we live.
+  drop();
+  return undefined;
 }
 
 /** Best-effort read for cleanup paths, where "cannot read" simply means "leave it alone". */
@@ -150,6 +213,8 @@ function abandonedGuardError(guard: string, owner: number, path: string): Error 
   );
 }
 
+const ownerLives = ({ pid, hold }: Owner, isAlive: (pid: number) => boolean): boolean => pid > 0 && isAlive(pid) && (hold === undefined || isHeld(hold));
+
 /**
  * Remove the stale lock at `path` (owner `owner` not running) under the exclusive reclaim guard.
  * Returns false when a live process holds the guard (caller retries). While the guard is held the
@@ -157,7 +222,7 @@ function abandonedGuardError(guard: string, owner: number, path: string): Error 
  * reclaimers are locked out, and nobody removes a guard they did not create, so the re-check below
  * and the unlink act on the lock we validated. An abandoned guard throws (see abandonedGuardError).
  */
-function reclaimStale(path: string, owner: number, isAlive: (pid: number) => boolean, pid: number, hooks?: LockTestHooks): boolean {
+function reclaimStale(path: string, owner: Owner, isAlive: (pid: number) => boolean, pid: number, hooks?: LockTestHooks): boolean {
   const guard = join(dirname(path), RECLAIM_FILE);
   const mine = newToken(pid);
   if (!tryPublish(guard, mine)) {
@@ -169,14 +234,15 @@ function reclaimStale(path: string, owner: number, isAlive: (pid: number) => boo
   }
   try {
     hooks?.afterGuardAcquired?.();
-    const current = readLockPid(path);
-    if (current === owner && !(owner > 0 && isAlive(owner))) {
+    const current = readOwner(path);
+    if (current?.pid === owner.pid && current.hold === owner.hold && !ownerLives(owner, isAlive)) {
       hooks?.afterStaleValidated?.();
       try {
         unlinkSync(path);
       } catch (error) {
         if (errorCode(error) !== 'ENOENT') throw error;
       }
+      if (owner.hold !== undefined) rmSync(owner.hold, { force: true });
       hooks?.afterStaleRemoved?.();
     }
   } finally {
@@ -208,10 +274,22 @@ export function acquireRunLock(dataDir: string, options: LockOptions = {}): RunL
   const path = join(dataDir, LOCK_FILE);
   const pid = options.pid ?? process.pid;
   const isAlive = options.isAlive ?? processExists;
-  const hooks = options.testHooks;
+  const hold = takeHold();
+  try {
+    return publishRunLock(path, { pid, isAlive, hold, hooks: options.testHooks });
+  } catch (error) {
+    hold?.drop();
+    throw error;
+  }
+}
 
+function publishRunLock(
+  path: string,
+  { pid, isAlive, hold, hooks }: { pid: number; isAlive: (pid: number) => boolean; hold: Hold | undefined; hooks: LockTestHooks | undefined },
+): RunLock {
+  const content = `${JSON.stringify({ pid, startedAt: new Date().toISOString(), ...(hold === undefined ? {} : { hold: hold.path }) })}\n`;
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-    if (tryPublish(path, `${JSON.stringify({ pid, startedAt: new Date().toISOString() })}\n`, hooks?.beforePublish)) {
+    if (tryPublish(path, content, hooks?.beforePublish)) {
       let released = false;
       const release = () => {
         if (released) return;
@@ -223,22 +301,23 @@ export function acquireRunLock(dataDir: string, options: LockOptions = {}): RunL
         } catch {
           // Already removed by an operator or unreadable; nothing left to clean.
         }
+        hold?.drop();
       };
       process.on('exit', release);
       return { path, release };
     }
 
-    const owner = readLockPid(path);
+    const owner = readOwner(path);
     if (owner === undefined) continue; // vanished between EEXIST and read: retry at once
-    if (owner > 0 && isAlive(owner)) {
+    if (ownerLives(owner, isAlive)) {
       throw new Error(
-        `Another check or login is already running (pid ${owner}, lock ${path}). Wait for it to finish; ` +
+        `Another check or login is already running (pid ${owner.pid}, lock ${path}). Wait for it to finish; ` +
           `if nothing is running, delete ${path} (the pid may have been reused after a crash or power cut).`,
       );
     }
     if (!reclaimStale(path, owner, isAlive, pid, hooks)) sleep(RETRY_DELAY_MS);
   }
-  const guard = join(dataDir, RECLAIM_FILE);
+  const guard = join(dirname(path), RECLAIM_FILE);
   throw new Error(
     `Could not acquire the run lock ${path}: another check is starting at the same time, or the recovery guard ${guard} is held by a live process. ` +
       `Try again. If nothing is running, delete ${guard} (its pid may have been reused after a crash or power cut), then run the command again.`,
@@ -264,8 +343,9 @@ export const LIFECYCLE_DIR_NAME = 'phone-app-checker-lifecycle';
 export const LIFECYCLE_BARRIER = 'maintenance.lock';
 export const LIFECYCLE_SHARED = 'shared';
 
-/** Same location the shell scripts use (`$HOME/Library/Application Support/...` on macOS). */
-export function lifecycleDir(home: string = process.env.HOME || homedir()): string {
+/** Same location the shell scripts use (`$HOME/Library/Application Support/...` on macOS); on Windows it does not depend on `home`. */
+export function lifecycleDir(home: string = userHomeDir()): string {
+  if (IS_WINDOWS) return join(localAppData(), LIFECYCLE_DIR_NAME);
   return process.platform === 'darwin'
     ? join(home, 'Library', 'Application Support', LIFECYCLE_DIR_NAME)
     : join(home, '.local', 'state', LIFECYCLE_DIR_NAME);
@@ -290,15 +370,15 @@ function barrierError(barrier: string, owner: number, alive: boolean): Error {
     return new Error(
       `An install or uninstall of phone-app-checker is in progress (pid ${owner}, ${barrier}); nothing was opened. ` +
         'Wait for it to finish, then run the command again. ' +
-        `If nothing is running, delete ${barrier} (the pid may have been reused after a crash or power cut; check with: ps -p ${owner}) and run the command again.`,
+        `If nothing is running, delete ${barrier} (the pid may have been reused after a crash or power cut; check with: ${IS_WINDOWS ? `tasklist /fi "PID eq ${owner}"` : `ps -p ${owner}`}) and run the command again.`,
     );
   }
   return new Error(
     `An earlier install or uninstall of phone-app-checker was interrupted: ${barrier} was left by ` +
       (owner > 0 ? `pid ${owner}, which is no longer running` : 'a process that cannot be identified') +
       '. Nothing was opened. ' +
-      `Repair: make sure no install.sh / uninstall.sh and no other phone-app-checker command is running; if nothing is running, delete ${barrier}. ` +
-      'If the installation looks incomplete afterwards, run install.sh from the downloaded bundle again.',
+      `Repair: make sure no ${IS_WINDOWS ? 'installation or uninstallation' : 'install.sh / uninstall.sh'} and no other phone-app-checker command is running; if nothing is running, delete ${barrier}. ` +
+      `If the installation looks incomplete afterwards, ${IS_WINDOWS ? 'install it' : 'run install.sh'} from the downloaded bundle again.`,
   );
 }
 

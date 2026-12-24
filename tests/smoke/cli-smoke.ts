@@ -4,11 +4,12 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { homeEnv } from '../helpers/home-env.ts';
 import { runSmokeScenario } from './scenario.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'pac-smoke-'));
 // Never touch the real ~/Library/Application Support/phone-app-checker*: HOME and the lifecycle dir live in `dir`.
-process.env.HOME = dir;
+Object.assign(process.env, homeEnv(dir));
 delete process.env.PHONE_APP_CHECKER_HOME;
 try {
   const result = await runSmokeScenario(dir);

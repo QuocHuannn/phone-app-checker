@@ -1,8 +1,9 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BaseClient } from '@evex/linejs/base';
 import { FileStorage } from '@evex/linejs/storage';
 import { translator, type Translator } from '../i18n/index.ts';
+import { writePrivateFileAtomic } from '../private-file.ts';
 import { askHidden, askVisible } from '../prompt.ts';
 import { QrScreen } from '../qr.ts';
 import {
@@ -138,16 +139,9 @@ function createStorage(accountDir: string): FileStorage {
   return new FileStorage(path);
 }
 
-function writePrivateFile(path: string, content: string): void {
-  // Replaced in one step: a crash half-way must not cost the login that is already there.
-  const tmp = `${path}.tmp`;
-  writeFileSync(tmp, content, { mode: 0o600 });
-  chmodSync(tmp, 0o600);
-  renameSync(tmp, path);
-}
-
 function saveAuth(accountDir: string, auth: SavedAuth): void {
-  writePrivateFile(join(accountDir, AUTH_FILE), JSON.stringify(auth));
+  // Replaced in one step: a crash half-way must not cost the login that is already there.
+  writePrivateFileAtomic(join(accountDir, AUTH_FILE), JSON.stringify(auth));
 }
 
 function loadAuth(ctx: AdapterContext): SavedAuth {
@@ -386,7 +380,7 @@ export const lineAdapter: Adapter = {
       if (!saved) throw new Error('LINE issued no access token');
     } catch (error) {
       if (!saved) {
-        writePrivateFile(storageFile, storageBefore);
+        writePrivateFileAtomic(storageFile, storageBefore);
         throw loginError(error, mode, say);
       }
       // LINE has issued the token and it is on disk. Failing now would make a first login throw it away

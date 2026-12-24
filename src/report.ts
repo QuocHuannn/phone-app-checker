@@ -199,7 +199,8 @@ function realpathLoose(path: string): string {
 }
 
 function inodeKey(path: string): string | undefined {
-  const stat = statSync(path, { throwIfNoEntry: false });
+  // Windows numbers files beyond what a double holds exactly: rounded, two of them can look the same.
+  const stat = statSync(path, { throwIfNoEntry: false, bigint: true });
   return stat === undefined ? undefined : `${stat.dev}:${stat.ino}`;
 }
 

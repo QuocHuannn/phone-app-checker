@@ -1,5 +1,6 @@
-import { closeSync, constants, fchmodSync, fstatSync, mkdirSync, openSync, readFileSync, writeSync } from 'node:fs';
+import { closeSync, constants, fchmodSync, mkdirSync, readFileSync, writeSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { hardenDirectory, openNoFollow } from './platform.ts';
 import { safeStat } from './safe-stat.ts';
 
 /** The remembered CSVs: newest first, at most five. */
@@ -18,8 +19,6 @@ interface RecentFile {
 
 const RECENT_LIMIT = 5;
 const FILE_NAME = 'recent-files.json';
-/** Open flag that refuses to follow a symlink in the last path component (POSIX only). */
-const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
 
 function parseRecent(text: string): RecentFile | undefined {
   try {
@@ -43,13 +42,7 @@ export function openRecentFiles(dataDir: string): RecentFiles | null {
   const dir = resolve(dataDir);
   try {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const fd = openSync(dir, constants.O_RDONLY | (constants.O_DIRECTORY ?? 0) | NOFOLLOW);
-    try {
-      const stat = fstatSync(fd);
-      if (!stat.isDirectory() || (stat.mode & 0o777) !== 0o700) fchmodSync(fd, 0o700);
-    } finally {
-      closeSync(fd);
-    }
+    hardenDirectory(dir);
     return new RecentFiles(dir);
   } catch {
     return null;
@@ -83,7 +76,7 @@ export class RecentFiles {
     this.state = state;
     let fd: number;
     try {
-      fd = openSync(this.file, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | NOFOLLOW, 0o600);
+      fd = openNoFollow(this.file, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC, 0o600);
     } catch {
       return; // Nothing writable here: remembering is best-effort.
     }

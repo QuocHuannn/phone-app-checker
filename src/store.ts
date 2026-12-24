@@ -1,7 +1,8 @@
-import { chmodSync, closeSync, constants, fchmodSync, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statfsSync } from 'node:fs';
+import { chmodSync, closeSync, constants, fsyncSync, linkSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, statfsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { assertSafeAppRoot } from './paths.ts';
+import { hardenDirectory, IS_WINDOWS, openNoFollow } from './platform.ts';
 import type { App, CheckStatus } from './types.ts';
 
 export interface StoredResult {
@@ -136,9 +137,6 @@ function toState(row: AccountRow): AccountState {
   };
 }
 
-/** Open flag that refuses to follow a symlink in the last path component (POSIX only). */
-const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
-
 const linkError = (path: string): Error =>
   new Error(`${path} is a symbolic link or not a directory; refusing to use it. Point dataDir at a real directory.`);
 
@@ -221,19 +219,10 @@ function assertOwnedByUs(path: string, uid: number): void {
 export function ensureDataDirectory(dir: string): void {
   assertSafeAppRoot(dir, 'data directory');
   if (lstatSync(dir, { throwIfNoEntry: false }) === undefined) mkdirSync(dir, { recursive: true, mode: 0o700 });
-  let fd: number;
   try {
-    fd = openSync(dir, constants.O_RDONLY | (constants.O_DIRECTORY ?? 0) | NOFOLLOW);
+    hardenDirectory(dir, ({ uid }) => assertOwnedByUs(dir, uid));
   } catch (error) {
     throw describeOpenError(dir, error);
-  }
-  try {
-    const stat = fstatSync(fd);
-    if (!stat.isDirectory()) throw new Error(`${dir} is not a directory`);
-    assertOwnedByUs(dir, stat.uid);
-    if ((stat.mode & 0o777) !== 0o700) fchmodSync(fd, 0o700);
-  } finally {
-    closeSync(fd);
   }
 }
 
@@ -251,7 +240,7 @@ function ensurePrivateFile(path: string, create: boolean): void {
   if (stat === undefined) {
     if (!create) return;
     try {
-      closeSync(openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | NOFOLLOW, 0o600));
+      closeSync(openNoFollow(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600));
     } catch (error) {
       throw describeOpenError(path, error);
     }
@@ -260,7 +249,7 @@ function ensurePrivateFile(path: string, create: boolean): void {
   if (stat.isSymbolicLink()) throw linkError(path);
   if (!stat.isFile()) throw new Error(`${path} is not a regular file`);
   assertOwnedByUs(path, stat.uid);
-  if ((stat.mode & 0o777) !== 0o600) chmodSync(path, 0o600);
+  if (!IS_WINDOWS && (stat.mode & 0o777) !== 0o600) chmodSync(path, 0o600);
 }
 
 const SIDECAR_SUFFIXES = ['-wal', '-shm', '-journal'] as const;
@@ -305,7 +294,7 @@ function backupDatabase(path: string, version: number): string {
   // Left behind by an upgrade that was killed.
   for (const suffix of ['', ...SIDECAR_SUFFIXES]) rmSync(temporary + suffix, { force: true });
   try {
-    closeSync(openSync(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | NOFOLLOW, 0o600));
+    closeSync(openNoFollow(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600));
     const source = new DatabaseSync(path, { readOnly: true });
     try {
       source.prepare('VACUUM INTO ?').run(temporary);
@@ -313,7 +302,7 @@ function backupDatabase(path: string, version: number): string {
       source.close();
     }
     // SQLite does not flush the copy itself, and the upgrade right after it is flushed.
-    const fd = openSync(temporary, constants.O_RDWR | NOFOLLOW);
+    const fd = openNoFollow(temporary, constants.O_RDWR);
     try {
       fsyncSync(fd);
     } finally {

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_APPS, type AppConfig, type Config } from '../src/config.ts';
 import type { AccountProgress, ProgressEvent } from '../src/progress.ts';
-import { runChecks } from '../src/scheduler.ts';
+import { callLimits, runChecks } from '../src/scheduler.ts';
 import { localDay, Store, type AccountState } from '../src/store.ts';
 import { RateLimited, type CheckStatus, type PhoneNumber } from '../src/types.ts';
 import { VirtualClock } from './helpers/virtual-clock.ts';
@@ -22,6 +22,8 @@ async function waits(given: {
   pacing?: Partial<AppConfig>;
   state?: Partial<AccountState>;
   check?: (call: number) => Error | undefined;
+  /** How long opening a session takes. */
+  openMs?: number;
 }): Promise<{ events: ProgressEvent[]; reasons: string[] }> {
   const store = new Store(':memory:');
   stores.push(store);
@@ -45,6 +47,7 @@ async function waits(given: {
         app: 'telegram',
         async login() {},
         async open() {
+          if (given.openMs !== undefined) await clock.sleep(given.openMs);
           return {
             async check(batch) {
               const failure = given.check?.((calls += 1));
@@ -102,5 +105,13 @@ describe('why an account waits, as the scheduler reports it', () => {
   it('a disabled account has no room and is shown as disabled from the first report on', async () => {
     const { events } = await waits({ count: 2, state: { disabledReason: 'logged out' } });
     expect(events[0]?.accounts?.[0]).toMatchObject({ state: 'disabled', roomToday: 0 });
+  });
+});
+
+describe('how long a run that is stopped has to wait at most', () => {
+  it('is the time limit of the session while it opens, then that of the batch, and nothing when no batch is out', async () => {
+    const { events } = await waits({ count: 2, openMs: MINUTE });
+    const { openMs, checkMs } = callLimits('telegram', DEFAULT_APPS.telegram, 2);
+    expect(events.map(({ batchesEndBy }) => batchesEndBy)).toEqual([undefined, NOON + openMs, NOON + MINUTE + checkMs, undefined]);
   });
 });

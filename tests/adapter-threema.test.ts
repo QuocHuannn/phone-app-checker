@@ -1,10 +1,11 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { inspect } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { phoneHash, threemaAdapter } from '../src/adapters/threema.ts';
 import { PromptCancelled } from '../src/prompt.ts';
-import { AccountBanned, RateLimited, type AdapterContext, type PhoneNumber } from '../src/types.ts';
+import { AccountBanned, LookupFailed, LookupStopped, RateLimited, type AdapterContext, type PhoneNumber } from '../src/types.ts';
 import { expectMode } from './helpers/modes.ts';
 
 // Test doubles for the two hidden/visible prompts only; the adapter, its HTTP mapping and its file writes are real.
@@ -158,6 +159,14 @@ describe('threema check()', () => {
     expect(requests).toHaveLength(2);
   });
 
+  it('asks nobody else once the run was stopped, and says who was not asked', async () => {
+    const stop = new AbortController();
+    vi.stubGlobal('fetch', async () => (stop.abort(), reply(200, 'ABCD1234')));
+    const error = await (await session()).check([A, B], stop.signal).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(LookupStopped);
+    expect(error).toMatchObject({ partial: new Map([[A.e164, 'yes']]), unasked: [B.e164] });
+  });
+
   it.each(['', 'short', 'ABCD12345', 'abcd1234', '<html>error</html>'])('refuses a 200 whose body is not a Threema ID (%j)', async (body) => {
     replies = [reply(200, body)];
     await expect((await session()).check([A])).rejects.toThrow(/not a Threema ID/);
@@ -209,6 +218,19 @@ describe('threema check()', () => {
     expect((failure as Error).message).toContain(String(status));
   });
 
+  it.each([
+    ['an ordinary error', reply(500), LookupFailed],
+    ['a network failure', new Error('connect ECONNREFUSED'), LookupFailed],
+    ['a throttle', reply(429), RateLimited],
+    ['a rejected secret', reply(401), AccountBanned],
+  ])('keeps the answers before %s and names the numbers it did not ask about', async (_name, answer, kind) => {
+    replies = [reply(404), answer];
+    const failure = await (await session()).check([A, B, C]).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(kind);
+    expect(failure).toMatchObject({ partial: new Map([[A.e164, 'not_found']]), unasked: [C.e164] });
+    expect(requests).toHaveLength(2);
+  });
+
   it('leaves malformed numbers out of the answer (they become unknown) without calling the Gateway', async () => {
     replies = [reply(200, 'ABCD1234')];
     const result = await (await session()).check([{ e164: '+0123', country: '' }, { e164: 'not a number', country: '' }, A]);
@@ -226,8 +248,8 @@ describe('threema check()', () => {
     const failure = await (await session()).check([A]).catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(Error);
     expect(failure).not.toBeInstanceOf(RateLimited);
-    expect(String((failure as Error).message)).not.toContain(SECRET);
-    expect((failure as Error).cause).toBeUndefined();
+    // inspect() follows `cause`, as an uncaught-error printout would.
+    expect(inspect(failure)).not.toMatch(new RegExp(`${SECRET}|secret=(?!\\[secret\\])`));
   });
 
   it('never logs the secret, the request URL, a full number or the Threema ID', async () => {
@@ -304,7 +326,7 @@ describe('threema login()', () => {
   it.each([
     ['a refusal', reply(401), 'Threema từ chối Gateway ID hoặc mã bí mật; chưa lưu gì'],
     ['a server error', reply(500), 'Threema Gateway trả về HTTP 500'],
-    ['a network failure', new Error('getaddrinfo ENOTFOUND'), 'Không kết nối được tới Threema Gateway (getaddrinfo ENOTFOUND)'],
+    ['a network failure', new Error('getaddrinfo ENOTFOUND'), 'Không kết nối được tới Threema Gateway (ENOTFOUND)'],
   ])('explains %s in the language of the login', async (_name, answered, wanted) => {
     replies = [answered];
     answer(GATEWAY_ID, SECRET);
@@ -367,4 +389,15 @@ describe('leaving a threema login', () => {
     expect(sent?.aborted).toBe(true);
     expect(existsSync(join(dir, 'credentials.json'))).toBe(false);
   });
+});
+
+it('a network error is shown without control characters', async () => {
+  vi.stubGlobal('fetch', async () => {
+    throw new Error('refused \u001b]0;X\u0007by \u001b[2Jproxy');
+  });
+  prompts.visible.push(GATEWAY_ID);
+  prompts.hidden.push(SECRET);
+  const error = await threemaAdapter.login(ctx()).catch((caught: unknown) => caught);
+  expect((error as Error).message).toMatch(/refused\s+by\s+proxy/);
+  expect((error as Error).message).not.toMatch(/[\u001b\u0007]/);
 });

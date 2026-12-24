@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { tl } from '@mtcute/node';
 import type * as Mtcute from '@mtcute/node';
 import { telegramAdapter } from '../src/adapters/telegram.ts';
+import { LANGS } from '../src/i18n/index.ts';
 import { PromptCancelled } from '../src/prompt.ts';
 import { AccountBanned, LookupFailed, RateLimited, type AdapterContext, type PhoneNumber } from '../src/types.ts';
 
@@ -22,6 +23,10 @@ const fake = vi.hoisted(() => ({
   connect: undefined as undefined | (() => Promise<void>),
   /** Telegram goes silent: at the first request of a login, or once the login code was typed. */
   silentAt: undefined as undefined | 'start' | 'code',
+  /** Called once Telegram has accepted the login and the session file has it, before the library says so. */
+  accepted: undefined as undefined | (() => Promise<void> | void),
+  /** Called when the client is closed. */
+  closing: undefined as undefined | (() => void),
   /** How long the person takes to type the phone number. */
   typingMs: 0,
   startAnswers: [] as string[],
@@ -49,6 +54,7 @@ vi.mock('@mtcute/node', async (importOriginal) => {
     destroyed = false;
     onConnectionState = { add: () => undefined, remove: () => undefined };
     options: Record<string, unknown>;
+    file: undefined | { exec: (sql: string) => void; close: () => void };
     constructor(options: Record<string, unknown>) {
       this.options = options;
       fake.instances.push(this);
@@ -56,7 +62,19 @@ vi.mock('@mtcute/node', async (importOriginal) => {
     async connect() {
       await fake.connect?.();
     }
-    async start(params: {
+    /** Opens the session file for real, with the driver the adapter gave. */
+    async prepare() {
+      const { driver } = this.options.storage as { driver: { _createDatabase: () => FakeTelegramClient['file'] } };
+      this.file = driver._createDatabase();
+      this.file?.exec('CREATE TABLE login (who TEXT)');
+    }
+    async start(params: Parameters<FakeTelegramClient['answer']>[0]) {
+      const user = await this.answer(params);
+      this.file?.exec("INSERT INTO login VALUES ('new')");
+      await fake.accepted?.();
+      return user;
+    }
+    async answer(params: {
       phone: () => Promise<string>;
       code: () => Promise<string>;
       password: () => Promise<string>;
@@ -91,7 +109,10 @@ vi.mock('@mtcute/node', async (importOriginal) => {
       return fake.onCall(params._, params);
     }
     async destroy() {
+      if (this.destroyed) return;
       this.destroyed = true;
+      this.file?.close();
+      fake.closing?.();
     }
   }
   return { ...real, TelegramClient: FakeTelegramClient };
@@ -135,6 +156,8 @@ beforeEach(() => {
   fake.getMe = undefined;
   fake.connect = undefined;
   fake.silentAt = undefined;
+  fake.accepted = undefined;
+  fake.closing = undefined;
   fake.typingMs = 0;
   delete process.env.TELEGRAM_API_ID;
   delete process.env.TELEGRAM_API_HASH;
@@ -289,6 +312,7 @@ describe('telegram login()', () => {
       ['API_ID_INVALID', 400, 'rejected the api_id / api_hash'],
       ['PHONE_NUMBER_BANNED', 400, 'does not let this phone number log in'],
       ['PHONE_NUMBER_FLOOD', 400, 'blocked further login attempts'],
+      ['FROZEN_METHOD_INVALID', 420, 'has frozen this account'],
       ['SOMETHING_NEW', 400, 'refused the request (SOMETHING_NEW)'],
     ])('%s', async (text, code, wanted) => {
       const error = new tl.RpcError(code, text);
@@ -320,6 +344,15 @@ describe('telegram open()', () => {
     expect(error).toBeInstanceOf(AccountBanned);
     expect((error as Error).message).toContain('login telegram --account tg1');
     expect(fake.instances[0]?.destroyed).toBe(true);
+  });
+
+  it('knows a frozen account when Telegram says so before the first lookup', async () => {
+    fake.getMe = async () => {
+      throw new tl.RpcError(420, 'FROZEN_METHOD_INVALID');
+    };
+    const error = await telegramAdapter.open(ctx()).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(AccountBanned);
+    expect((error as Error).message).toContain('appeal');
   });
 
   it('passes unrelated connection errors through unchanged', async () => {
@@ -372,7 +405,9 @@ describe('telegram time limits', () => {
       throw timedOut();
     };
     const session = await telegramAdapter.open(ctx());
-    const error = await session.check([A]).catch((e: unknown) => e);
+    const outcome = session.check([A]).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(3_000);
+    const error = await outcome;
     expect((error as Error).message).toContain('Telegram did not answer within 30 seconds');
     expect(error).toBeInstanceOf(LookupFailed);
     expect(fake.instances[0]!.calls.map((c) => [c.method, c.timeout])).toEqual([['contacts.resolvePhone', 30_000]]);
@@ -380,20 +415,45 @@ describe('telegram time limits', () => {
 });
 
 describe('telegram check()', () => {
+  // The first lookup of a session waits 3 s.
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const failureOf = async (ctx: AdapterContext): Promise<Error> => {
+    const session = await telegramAdapter.open(ctx);
+    const outcome = session.check([A]).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(3_000);
+    return (await outcome) as Error;
+  };
+
   it('gives the reasons in the language of the run when it has one', async () => {
     fake.onCall = () => {
       throw new tl.RpcError(400, 'PEER_FLOOD');
     };
-    const session = await telegramAdapter.open({ ...ctx(), lang: 'vi' });
-    await expect(session.check([A])).rejects.toThrow('Telegram đã hạn chế tài khoản này vì tra cứu quá nhiều người (PEER_FLOOD)');
+    expect((await failureOf({ ...ctx(), lang: 'vi' })).message).toContain('Telegram đã hạn chế tài khoản này vì tra cứu quá nhiều người (PEER_FLOOD)');
+  });
+
+  it('says that the account is frozen and has to appeal, in every language', async () => {
+    fake.onCall = () => {
+      throw new tl.RpcError(420, 'FROZEN_METHOD_INVALID');
+    };
+    const appeal = { en: 'submit the appeal', vi: 'gửi khiếu nại', id: 'ajukan banding', ms: 'hantar rayuan', ko: '이의를 제기하세요', zh: '提交申诉' };
+    for (const lang of LANGS) {
+      const error = await failureOf({ ...ctx(), lang });
+      expect(error).toBeInstanceOf(AccountBanned);
+      expect(error.message).toContain('FROZEN_METHOD_INVALID');
+      expect(error.message).toContain(appeal[lang]);
+    }
   });
 
   it('treats other flood-class errors as RateLimited without a wait hint', async () => {
     fake.onCall = () => {
       throw new tl.RpcError(420, 'SOMETHING_FLOOD');
     };
-    const session = await telegramAdapter.open(ctx());
-    const error = await session.check([A]).catch((e: unknown) => e);
+    const error = await failureOf(ctx());
     expect(error).toBeInstanceOf(RateLimited);
     expect((error as RateLimited).retryAfterMs).toBeUndefined();
   });
@@ -441,6 +501,93 @@ describe('leaving a telegram login', () => {
     stop.abort();
     expect(await left).toBeInstanceOf(PromptCancelled);
     expect(fake.instances[0]).toMatchObject({ destroyed: true, calls: [] });
+  });
+
+  /** What mtcute left of an earlier login: the row is still in the write-ahead log, as after a run that was killed. */
+  function saveOldSession(): void {
+    const file = join(dir, 'made');
+    const db = new DatabaseSync(file);
+    db.exec("PRAGMA journal_mode = WAL; CREATE TABLE login (who TEXT); INSERT INTO login VALUES ('old')");
+    for (const end of ['', '-wal', '-shm']) copyFileSync(`${file}${end}`, join(dir, `session.sqlite${end}`));
+    db.close();
+    rmSync(file);
+  }
+  const savedLogin = (): unknown[] => {
+    const db = new DatabaseSync(join(dir, 'session.sqlite'));
+    try {
+      return db.prepare('SELECT who FROM login').all().map((row) => row.who);
+    } finally {
+      db.close();
+    }
+  };
+  /** Everything but the session itself, with what SQLite keeps beside it. */
+  const others = (): string[] => readdirSync(dir).filter((name) => !name.startsWith('session.sqlite'));
+
+  it('a login that works takes the place of the earlier one, as one private file', async () => {
+    saveOldSession();
+    fake.accepted = () => expect(savedLogin()).toEqual(['old']);
+    await telegramAdapter.login(ctx());
+    expect(readdirSync(dir)).toEqual(['session.sqlite']);
+    if (process.platform !== 'win32') expect(statSync(join(dir, 'session.sqlite')).mode & 0o777).toBe(0o600);
+    expect(savedLogin()).toEqual(['new']);
+  });
+
+  it.each(['before the library says so', 'while the client is closed'])('after Telegram has accepted it, %s, keeps the earlier session and nothing of the new one', async (when) => {
+    for (const isRepeated of [true, false]) {
+      if (isRepeated) saveOldSession();
+      else rmSync(join(dir, 'session.sqlite'));
+      const stop = new AbortController();
+      if (when.startsWith('before')) {
+        fake.accepted = () => {
+          stop.abort();
+          return new Promise(() => {});
+        };
+      } else fake.closing = () => stop.abort();
+      expect(await start(stop)).toBeInstanceOf(PromptCancelled);
+      expect(others()).toEqual([]);
+      if (isRepeated) expect(savedLogin()).toEqual(['old']);
+      else expect(readdirSync(dir)).toEqual([]);
+    }
+  });
+
+  it('a login that fails, or whose file cannot be finished, keeps the earlier session as well', async () => {
+    saveOldSession();
+    fake.startError = new tl.RpcError(400, 'PHONE_CODE_INVALID');
+    await expect(telegramAdapter.login(ctx())).rejects.toThrow('The login code is wrong');
+    fake.startError = undefined;
+    fake.closing = () => {
+      throw new Error('disk I/O error');
+    };
+    await expect(telegramAdapter.login(ctx())).rejects.toMatchObject({ key: 'errLoginNotSaved' });
+    expect(others()).toEqual([]);
+    expect(savedLogin()).toEqual(['old']);
+  });
+
+  it('a program that ends in the middle takes the unfinished file with it', async () => {
+    saveOldSession();
+    const before = process.listeners('exit');
+    const stop = new AbortController();
+    fake.silentAt = 'code';
+    fake.startAnswers.length = 0;
+    const left = start(stop, 'code');
+    await vi.waitFor(() => expect(fake.startAnswers.at(-1)).toMatch(/^code:/));
+    expect(others()).not.toEqual([]);
+    // What `process.exit` runs, as Ctrl+C on the command line does.
+    for (const listener of process.listeners('exit')) if (!before.includes(listener)) (listener as () => void)();
+    expect(others()).toEqual([]);
+    stop.abort();
+    await left;
+    expect(process.listeners('exit')).toEqual(before);
+    expect(savedLogin()).toEqual(['old']);
+  });
+
+  it.each(['open', 'login'] as const)('what a killed program left is removed by the next %s', async (next) => {
+    saveOldSession();
+    for (const end of ['', '-wal', '-shm', '-journal']) writeFileSync(join(dir, `login.sqlite${end}`), 'half');
+    if (next === 'open') await (await telegramAdapter.open(ctx())).close();
+    else await telegramAdapter.login(ctx());
+    expect(others()).toEqual([]);
+    expect(savedLogin()).toEqual([next === 'open' ? 'old' : 'new']);
   });
 
   it('while Telegram is connecting, or checks the login code, does not wait for it', async () => {

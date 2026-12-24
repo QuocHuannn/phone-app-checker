@@ -41,7 +41,7 @@ import { canOpenFiles, openFile, openUrl, revealPath } from './open-url.ts';
 import { checkOutcome, rebuildOutcome, type RunOutcome } from './outcome.ts';
 import { planRun, storedWithoutConsent, withEmptyStore } from './plan.ts';
 import { limitAfterWindowClosed } from './platform.ts';
-import { ProgressRenderer, type ProgressEvent } from './progress.ts';
+import { ProgressRenderer, stopLimit, type ProgressEvent } from './progress.ts';
 import { PromptCancelled, type PromptIo } from './prompt.ts';
 import { prepareConsole } from './raw-mode.ts';
 import { isOpenInSpreadsheet } from './replace-file.ts';
@@ -70,7 +70,7 @@ import {
 } from './report.ts';
 import { describeRun, runChecks, type AppRunSummary, type SchedulerOptions } from './scheduler.ts';
 import type { SingleAnswer } from './single-check.ts';
-import { ensureDataDirectory, refreshDay, Store } from './store.ts';
+import { ensureDataDirectory, roomResetAt, roomToday, settleUsage, Store } from './store.ts';
 import type { TrialRun } from './trial.ts';
 import { APPS, redactPhones, terminalSafe, type Adapter, type App, type LoginMethod } from './types.ts';
 
@@ -731,7 +731,9 @@ export function createProgram(deps: CliDeps = {}): Command {
         const parallel = apps.some((app) => cfg.apps[app].maxParallelAccounts > 1);
         say(parallel ? tr('cliInterruptOnceParallel') : tr('cliInterruptOnce'));
         abort.abort();
-        progress?.stopping();
+        if (progress !== undefined) return progress.stopping();
+        const limit = stopLimit(reported.values(), now(), tr);
+        if (limit !== undefined) say(limit);
       };
       let asked = false;
       const onInterrupt = () => {
@@ -753,7 +755,9 @@ export function createProgram(deps: CliDeps = {}): Command {
       };
       const handlers = { SIGINT: onInterrupt, SIGTERM: onInterrupt, SIGHUP: onWindowClosed };
       const accountsUsed = new Map<App, Set<string>>();
+      const reported = new Map<App, ProgressEvent>();
       const recordAccounts = (event: ProgressEvent): void => {
+        reported.set(event.app, event);
         for (const row of event.accounts ?? []) {
           if (row.done === 0 && row.state !== 'working') continue;
           let names = accountsUsed.get(event.app);
@@ -975,13 +979,17 @@ export function createProgram(deps: CliDeps = {}): Command {
             ...recorded.filter((a) => a.app === app).map((a) => a.name),
           ]);
           for (const name of [...names].sort()) {
-            const state = refreshDay(store.getAccount(app, name), now());
+            const { dailyCap } = cfg.apps[app];
+            const state = settleUsage(store.getAccount(app, name), cfg.apps[app].batchSize, now());
+            // The clock shows a day before the one its usage counts for.
+            const waitsUntil = roomToday(state, now(), dailyCap) <= 0 && state.usedToday < dailyCap ? roomResetAt(state, now(), dailyCap) : 0;
             let status = tr('cliAccountReady');
             if (!withSession.includes(name)) status = tr('cliAccountNoSession');
             else if (state.disabledReason !== null) status = tr('cliAccountDisabled', { reason: terminalSafe(state.disabledReason, 300) });
+            else if (waitsUntil > state.cooldownUntil) status = tr('cliAccountWaits', { time: formatLocalTime(waitsUntil, tr, now()) });
             else if (state.cooldownUntil > now()) status = tr('cliAccountCooling', { time: formatLocalTime(state.cooldownUntil, tr, now()) });
             const took = (ms: number | null) => (ms === null ? '-' : `${(ms / 1000).toFixed(1)}s`);
-            lines.push([app, name, status, `${state.usedToday}/${cfg.apps[app].dailyCap}`, `${took(state.avgBatchMs)} / ${took(state.lastBatchMs)}`]);
+            lines.push([app, name, status, `${state.usedToday}/${dailyCap}`, `${took(state.avgBatchMs)} / ${took(state.lastBatchMs)}`]);
           }
         }
         if (lines.length === 0) {

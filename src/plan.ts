@@ -6,7 +6,7 @@ import { jobMaxAge } from './job.ts';
 import { appsWithResults } from './report.ts';
 import { checkWorkbookSize } from './result-workbook.ts';
 import { isFresh } from './scheduler.ts';
-import { refreshDay, Store } from './store.ts';
+import { roomToday, settleUsage, Store } from './store.ts';
 import { APPS, type App, type PhoneNumber } from './types.ts';
 import { UserError } from './user-error.ts';
 
@@ -101,7 +101,7 @@ function planApp({ config, store, now }: PlanOptions, app: App, numbers: readonl
     else together += 1;
   }
   const accounts = listAccountNames(config, app)
-    .map((name) => ({ state: refreshDay(store.getAccount(app, name), now) }))
+    .map((name) => ({ state: settleUsage(store.getAccount(app, name), pacing.batchSize, now) }))
     .filter(({ state }) => state.disabledReason === null);
   const toAsk = together + alone;
   return {
@@ -111,7 +111,7 @@ function planApp({ config, store, now }: PlanOptions, app: App, numbers: readonl
     outOfScope,
     accounts: accounts.length,
     dailyCap: accounts.length * pacing.dailyCap,
-    roomToday: accounts.reduce((room, { state }) => room + Math.max(0, pacing.dailyCap - state.usedToday), 0),
+    roomToday: accounts.reduce((room, { state }) => room + Math.max(0, roomToday(state, now, pacing.dailyCap)), 0),
     estimate: estimateApp({ app, pacing, together, alone, accounts }, now),
   };
 }

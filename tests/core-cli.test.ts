@@ -7,7 +7,7 @@ import { createProgram, main, type CliDeps } from '../src/cli.ts';
 import { translator } from '../src/i18n/index.ts';
 import { CURRENT_CONFIG_VERSION } from '../src/config.ts';
 import { DOCTOR_FOOTER } from '../src/doctor.ts';
-import { Store } from '../src/store.ts';
+import { localDay, nextLocalMidnight, Store } from '../src/store.ts';
 import { APPS, AccountBanned, type Adapter, type App, type CheckStatus } from '../src/types.ts';
 import { displayWidth, formatLocalTime } from '../src/ui.ts';
 import { COLS, REPORT_HEADER, reportLine } from './helpers/report-rows.ts';
@@ -426,6 +426,21 @@ describe('accounts and account-reset', () => {
     expect(listing).toContain('DISABLED: banned');
     expect(listing).not.toMatch(/[\u001b\u202e\r]/);
     expect(listing).not.toContain('x'.repeat(301));
+  });
+
+  it('says until when an account waits while the clock shows a day before the one it counts, and nothing else', async () => {
+    const store = Store.open(join(env.dir, 'data'));
+    const tomorrow = nextLocalMidnight(NOW);
+    store.saveAccount({ ...store.getAccount('zalo', 'z'), day: localDay(tomorrow), usedToday: 3, cooldownUntil: NOW + 60_000 });
+    store.saveAccount({ ...store.getAccount('telegram', 'a'), day: localDay(tomorrow), usedToday: 3, cooldownUntil: tomorrow + 60_000 });
+    store.close();
+    await run(['accounts']);
+    const listing = env.printed.join('\n');
+    expect(listing).toContain(`waits until ${formatLocalTime(tomorrow, translator(), NOW)}`);
+    expect(listing).toMatch(/zalo\s+z\s+waits until .*3\/30/);
+    // The later of the two counts.
+    expect(listing).toMatch(/telegram\s+a\s+cooling down until /);
+    expect(listing).not.toContain('ready');
   });
 
   it('does not call an account ready whose session is gone', async () => {
@@ -899,6 +914,18 @@ describe('stopping a check by force', () => {
       process.exitCode = undefined;
     }
     expect(env.exits).toEqual(exits);
+    // Two numbers on Telegram.
+    expect(env.logs.filter((line) => line.includes('about 4 min at most'))).toHaveLength(1);
+  });
+});
+
+describe('every app turned off', () => {
+  it.each(['check', 'report'])('%s says so and what to do, and asks nobody', async (command) => {
+    const apps = Object.fromEntries(APPS.map((app) => [app, { enabled: false }]));
+    writeFileSync(env.config, JSON.stringify({ dataDir: join(env.dir, 'data'), apps }));
+    await expect(run([command, env.csv, '--out', env.out])).rejects.toThrow('No apps are enabled. Enable some in checker.config.json or pass --apps.');
+    expect(env.calls).toEqual([]);
+    expect(existsSync(env.out)).toBe(false);
   });
 });
 
@@ -922,6 +949,12 @@ describe('run logs', () => {
     await check(RICH);
     expect(logs()).toHaveLength(5);
     expect(logs().slice(0, 4)).toEqual([4, 5, 6, 7].map((n) => `check-2020-01-0${n}.log`));
+  });
+
+  it('are for the eyes of their owner only', async () => {
+    await check(RICH);
+    const [log = ''] = logs();
+    expectMode(join(env.dir, 'data', log), 0o600);
   });
 
   it('a log that cannot be created leaves neither the run lock nor the database behind', async () => {

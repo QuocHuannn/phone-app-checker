@@ -4,6 +4,7 @@ import type { ProgressEvent } from '../src/progress.ts';
 import { buildReport } from '../src/report.ts';
 import { callLimits, CLOCK_CHECK_MS, isFresh, MAX_CONSECUTIVE_ERRORS, runChecks, type AppRunSummary } from '../src/scheduler.ts';
 import { localDay, nextLocalMidnight, Store, type AccountState } from '../src/store.ts';
+import { askOneByOne } from '../src/adapters/one-by-one.ts';
 import { AccountBanned, APPS, FailedPartway, RateLimited, type App, type CheckStatus, type PhoneNumber, type Session } from '../src/types.ts';
 import { VirtualClock } from './helpers/virtual-clock.ts';
 
@@ -225,6 +226,27 @@ describe('every lookup is charged to the daily cap and paces the account', () =>
     expect(stored).toMatchObject({ answers: 2, usedToday: 2, cooldownUntil: NOON + 7 * HOUR });
     expect(r.logs.join('\n')).toContain('did not close within 30000 ms');
   });
+
+  it('stores the answers of one account while the session of another is still closing', async () => {
+    const late: { stored: number; opens: number }[] = [];
+    const r = rig({
+      accounts: ['a', 'b'],
+      pacing: { maxParallelAccounts: 2, minIntervalMs: SECOND, errorCooldownMs: SECOND },
+      check: async (batch, call, account) => {
+        if (account === 'a' && call <= 2) throw new Error('connection lost');
+        await r.clock.sleep(2 * SECOND);
+        return yes(batch);
+      },
+      close: async () => {
+        // A force-quit 5 s later must find what b was answered in the meantime.
+        await r.clock.sleep(5 * SECOND);
+        late.push({ stored: r.store.allResults('telegram').size, opens: r.opens.filter(({ account }) => account === 'a').length });
+      },
+    });
+    expect(await r.run(4)).toMatchObject({ answered: 4, stopped: 'done' });
+    // And a's next session waits until this one is closed: two at once can cost the account its login.
+    expect(late[0]).toEqual({ stored: 2, opens: 1 });
+  });
 });
 
 describe('throttling', () => {
@@ -297,10 +319,219 @@ describe('throttling', () => {
     expect(later.lookups).toEqual([]);
   });
 
+  it('the full rest is still stored while the lookup after a short one is out, and gone once that is answered', async () => {
+    const full = NOON + 6 * HOUR;
+    let stored: number | undefined;
+    const r = rig({
+      check: (batch, call) => {
+        if (call === 1) return Promise.reject(new RateLimited('FLOOD_WAIT 3s', 3 * SECOND));
+        // Killed here, the program leaves this behind.
+        stored ??= r.account().cooldownUntil;
+        return yes(batch);
+      },
+    });
+    expect(await r.run(4)).toMatchObject({ stopped: 'done', remaining: 0 });
+    expect(stored).toBe(full);
+    expect(r.seconds()).toEqual([0, 120, 240]);
+    expect(r.account().cooldownUntil).toBeLessThan(r.clock.now());
+  });
+
+  it('the full rest stays when Ctrl+C comes before that lookup leaves', async () => {
+    const stop = new AbortController();
+    const r = rig({
+      check: async (batch, call) => {
+        if (call === 1) throw new RateLimited('FLOOD_WAIT 3s', 3 * SECOND);
+        stop.abort();
+        return askOneByOne(batch, { stop: stop.signal, ask: async () => 'yes' });
+      },
+    });
+    expect(await r.run(4, { signal: stop.signal })).toMatchObject({ stopped: 'aborted', resumeAt: NOON + 6 * HOUR });
+    expect(r.account().cooldownUntil).toBe(NOON + 6 * HOUR);
+  });
+
+  it('the full rest also stays when the run ends while the session opens again after a short one', async () => {
+    const stop = new AbortController();
+    const full = NOON + 6 * HOUR;
+    const r = rig({
+      check: () => Promise.reject(new RateLimited('FLOOD_WAIT 3s', 3 * SECOND)),
+      open: async (_account, attempt) => {
+        if (attempt === 1) return;
+        // Killed here, the program leaves this behind.
+        expect(r.account().cooldownUntil).toBe(full);
+        if (attempt === 2) throw new Error('cannot reach the server');
+        stop.abort();
+      },
+    });
+    const summary = await r.run(4, { signal: stop.signal });
+    // The run itself went on after two minutes, and after the rest that follows an error.
+    expect(r.opens.map(({ at }) => (at - NOON) / MINUTE)).toEqual([0, 2, 12]);
+    expect(r.account().cooldownUntil).toBe(full);
+    expect(summary).toMatchObject({ stopped: 'aborted', resumeAt: full });
+  });
+
   it('a failure that hands over answers rests as long as the adapter says, not as after a throttle', async () => {
     const r = rig({ check: (batch) => Promise.reject(new FailedPartway('server error', 10 * MINUTE, yes(batch.slice(0, 1)))) });
     await r.run(4, { wait: false });
     expect(r.account().cooldownUntil).toBe(NOON + 10 * MINUTE);
+  });
+});
+
+describe('a platform that is asked one number at a time', () => {
+  /** `trouble` throws for the numbers that never get an answer. */
+  const asking = (trouble: (index: number) => void, asked: number[]) => (batch: PhoneNumber[]) =>
+    askOneByOne(batch, {
+      ask: async (e164) => {
+        const index = Number(e164.slice(-4));
+        asked.push(index);
+        trouble(index);
+        return 'yes';
+      },
+    });
+  const rejects = (...bad: number[]) => (index: number) => {
+    if (bad.includes(index)) throw new Error('response not understood');
+  };
+  const count = (asked: number[], index: number) => asked.filter((i) => i === index).length;
+
+  it('one bad number in each batch neither drops the account nor keeps the others from their answers', async () => {
+    const asked: number[] = [];
+    const bad = [0, 5, 12, 19, 25];
+    const r = rig({ pacing: { batchSize: 10, dailyCap: 1000 }, check: asking(rejects(...bad), asked) });
+    const summary = await r.run(200);
+    expect(summary).toMatchObject({ answered: 195, remaining: 5 });
+    for (let i = 0; i < 200; i += 1) expect(count(asked, i), `number ${i}`).toBeLessThanOrEqual(bad.includes(i) ? 2 : 1);
+  });
+
+  it.each([1, 2, 3])('a bad number at place %i of the only batch is parked after two tries', async (place) => {
+    const asked: number[] = [];
+    const r = rig({ pacing: { batchSize: 3 }, check: asking(rejects(place - 1), asked) });
+    expect(await r.run(3)).toMatchObject({ answered: 2, parked: 1, stopped: 'done' });
+    expect(count(asked, place - 1)).toBe(2);
+    // The rests its failures caused are lifted.
+    expect(r.account().cooldownUntil).toBe(0);
+  });
+
+  it('a retried batch gives up only on the number that fails again, not on those after it', async () => {
+    const asked: number[] = [];
+    let down = true;
+    const r = rig({
+      pacing: { batchSize: 4 },
+      check: async (batch) => {
+        if (batch.length === 4 && batch[0]!.e164 === numbers(1)[0]!.e164 && down) {
+          down = false;
+          throw new Error('connection lost');
+        }
+        return asking(rejects(1), asked)(batch);
+      },
+    });
+    expect(await r.run(8)).toMatchObject({ answered: 7, parked: 1, stopped: 'done' });
+    for (let i = 0; i < 8; i += 1) expect(count(asked, i), `number ${i}`).toBe(1);
+  });
+
+  it('a number that is always throttled is asked behind the numbers of its batch that were not', async () => {
+    const asked: number[] = [];
+    const stop = new AbortController();
+    const r = rig({
+      pacing: { batchSize: 10 },
+      check: asking((index) => {
+        if (index === 0) throw new RateLimited('slow down', HOUR);
+      }, asked),
+    });
+    const summary = await r.run(20, {
+      signal: stop.signal,
+      sleep: (ms, signal) => {
+        if (r.clock.now() > NOON + 3 * DAY) stop.abort();
+        return r.clock.sleep(ms, signal);
+      },
+    });
+    expect(summary).toMatchObject({ stopped: 'aborted', answered: 19, remaining: 1 });
+    expect(asked.slice(0, 21)).toEqual([0, ...Array.from({ length: 19 }, (_, i) => i + 1), 0]);
+  });
+});
+
+describe('a batch that is out at midnight', () => {
+  const midnight = nextLocalMidnight(NOON);
+  const eve = midnight - MINUTE;
+
+  it('counts for both days, because nobody knows how much of it was asked on which', async () => {
+    const r = rig({
+      pacing: { batchSize: 3, dailyCap: 5 },
+      start: eve,
+      check: async (batch) => {
+        await r.clock.sleep(2 * MINUTE);
+        return yes(batch);
+      },
+    });
+    expect(await r.run(20, { wait: false })).toMatchObject({ answered: 5, stopped: 'blocked', blockedBy: ['daily_cap'] });
+    expect(r.lookups.map(({ e164s }) => e164s.length)).toEqual([3, 2]);
+    expect(r.account()).toMatchObject({ day: localDay(midnight), usedToday: 5 });
+  });
+
+  it('is not taken for one that is still out when the clock was set back while it was', async () => {
+    const r = rig({
+      check: async (batch) => {
+        r.clock.advance(-5 * MINUTE);
+        return yes(batch);
+      },
+    });
+    await r.run(2, { wait: false });
+    expect(r.account()).toMatchObject({ usedToday: 2, lastBatchMs: 0 });
+  });
+
+  it.each([
+    ['fails', () => new Error('connection lost')],
+    ['is throttled', () => new RateLimited('slow down', MINUTE)],
+  ])('counts for both days when it %s', async (_name, error) => {
+    const r = rig({
+      start: eve,
+      check: async () => {
+        await r.clock.sleep(2 * MINUTE);
+        throw error();
+      },
+    });
+    await r.run(2, { wait: false });
+    expect(r.account()).toMatchObject({ day: localDay(midnight), usedToday: 2 });
+  });
+
+  it.each([
+    ['at once', MINUTE],
+    // The computer slept while the batch was out.
+    ['in the morning', 9 * HOUR],
+  ])('counts for the new day when the program was killed and is started again %s', async (_name, later) => {
+    const asked = Promise.withResolvers<void>();
+    const killed = rig({
+      start: eve,
+      check: () => {
+        asked.resolve();
+        return never();
+      },
+    });
+    for (const name of ['a', 'b']) killed.store.saveAccount(accountState({ usedToday: 7, lastBatchMs: SECOND, name }));
+    void killed.start(2);
+    await asked.promise;
+
+    // Stopped before it asks anything, so that only the count of the killed run shows.
+    const stop = new AbortController();
+    stop.abort();
+    const next = (start: number) => rig({ store: killed.store, start, accounts: ['a', 'b'] }).run(2, { signal: stop.signal });
+    await next(midnight + later);
+    expect(killed.account()).toMatchObject({ day: localDay(midnight), usedToday: 2, lastBatchMs: SECOND });
+    // It was not this account's batch.
+    expect(killed.account('b')).toEqual(accountState({ usedToday: 7, lastBatchMs: SECOND, name: 'b' }));
+    // Once: neither the next run of that day nor the one a day later adds anything.
+    await next(midnight + later + HOUR);
+    expect(killed.account().usedToday).toBe(2);
+    const dayAfter = rig({ store: killed.store, start: midnight + later + DAY, pacing: { dailyCap: 2 } });
+    expect(await dayAfter.run(2)).toMatchObject({ answered: 2 });
+    expect(dayAfter.lookups[0]?.at).toBe(midnight + later + DAY);
+  });
+
+  it('counts for its own day only when it ended before midnight, answered or not', async () => {
+    const down = rig({ start: eve - MINUTE, check: () => Promise.reject(new Error('connection lost')) });
+    await down.run(2, { wait: false });
+    expect(down.account()).toMatchObject({ day: localDay(NOON), usedToday: 2 });
+    const next = rig({ store: down.store, start: midnight + HOUR });
+    await next.run(2);
+    expect(next.account()).toMatchObject({ day: localDay(midnight), usedToday: 2 });
   });
 });
 
@@ -430,7 +661,7 @@ describe('time limits on adapter calls', () => {
     expect(r.store.unansweredSince('telegram').size).toBe(0);
   });
 
-  it('a session still opening when Ctrl-C runs out of patience sends nothing afterwards', async () => {
+  it('a session that still does not open after Ctrl-C is given up on, and sends nothing when it opens after all', async () => {
     const stop = new AbortController();
     const slow = Promise.withResolvers<void>();
     const r = rig({
@@ -522,6 +753,42 @@ describe('waiting and a clock that is not steady', () => {
       // The usage belongs to the later day, so it stops counting when that day is over.
       resumeAt: nextLocalMidnight(tomorrow),
     });
+  });
+});
+
+describe('a clock that goes back to the day before', () => {
+  const midnight = nextLocalMidnight(NOON);
+
+  it.each([
+    ['between two runs', false],
+    ['during a batch', true],
+  ])('%s: the account waits for the day it already counts, because the usage of the other one is forgotten', async (_name, during) => {
+    const start = midnight - 80 * MINUTE;
+    const r = rig({
+      pacing: { batchSize: 1, dailyCap: 3, minIntervalMs: 30 * MINUTE },
+      start,
+      check: (batch, call) => {
+        // The fourth lookup is the first one after midnight.
+        if (during && call === 4) r.clock.t -= 3 * HOUR;
+        return yes(batch);
+      },
+    });
+    const stop = new AbortController();
+    await r.run(20, {
+      signal: stop.signal,
+      sleep: (ms, signal) => {
+        if (r.lookups.length === 4) stop.abort();
+        return r.clock.sleep(ms, signal);
+      },
+    });
+    expect(r.lookups).toHaveLength(4);
+    if (!during) r.clock.t -= 3 * HOUR;
+    r.lookups.length = 0;
+    expect(await r.run(20, { wait: false })).toMatchObject({ stopped: 'blocked', blockedBy: ['daily_cap'], resumeAt: midnight, attempted: 0 });
+    // A run that waits goes on at midnight, with what is left of that day.
+    await r.run(6);
+    expect(r.lookups[0]?.at).toBe(midnight);
+    expect(r.lookups.filter(({ at }) => localDay(at) === localDay(midnight))).toHaveLength(2);
   });
 });
 

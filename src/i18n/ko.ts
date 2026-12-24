@@ -88,6 +88,7 @@ export const ko = {
   telegramErrPasswordInvalid: '2단계 인증 비밀번호가 틀렸습니다. 로그인을 다시 실행하고 다시 입력하세요.',
   telegramErrApiId: 'Telegram이 api_id / api_hash를 거부했습니다 (API_ID_INVALID). https://my.telegram.org/apps 에서 두 값을 다시 복사한 다음, docs/telegram-setup.md를 보고 저장된 값을 교체하세요.',
   telegramErrBanned: 'Telegram이 이 전화번호로 로그인하지 못하게 합니다 (금지되었거나 Telegram에 의해 차단됨).',
+  telegramErrBannedNext: '휴대폰에서 Telegram을 열어 안내를 확인하거나 다른 계정을 사용하세요.',
   telegramErrTooMany: '시도 횟수가 너무 많아 Telegram이 이 번호의 로그인 시도를 당분간 차단했습니다. 몇 시간 뒤에 다시 시도하세요.',
   telegramErrGeneric: ({ code }) => `Telegram이 요청을 거부했습니다 (${code}). 몇 분 후 다시 시도하세요. 계속 발생하면 docs/telegram-setup.md를 보세요.`,
   telegramErrTimeout: ({ seconds }) => `Telegram이 ${seconds}초 안에 응답하지 않았습니다. 인터넷 연결을 확인하고 (일부 네트워크는 Telegram을 차단합니다) 다시 시도하세요.`,
@@ -95,6 +96,8 @@ export const ko = {
   telegramErrSession: ({ account, code }) => `Telegram이 이 로그인을 종료했습니다 (${code}). 다시 로그인하세요: login telegram --account ${account}`,
   telegramErrLimited: ({ code }) => `너무 많은 사람을 조회하여 Telegram이 이 계정을 제한했습니다 (${code}). 며칠 동안 쉬게 하거나 다른 계정을 사용하세요`,
   telegramErrThrottled: ({ reason }) => `Telegram이 현재 이 계정의 조회를 제한하고 있습니다 (${reason}).`,
+  telegramErrFrozen: ({ code }) => `Telegram이 이 계정을 동결했습니다 (${code}). 쉬게 해도 풀리지 않으며, 이의 제기가 받아들여지지 않으면 Telegram이 동결된 계정을 삭제합니다. 이 계정으로 Telegram을 열고 이의를 제기하세요`,
+  telegramSpacingRaised: ({ set, seconds }) => `설정 파일의 minIntervalMs 값이 ${set}입니다. Telegram은 조회 사이에 최소 ${seconds}초 간격을 요구하므로 프로그램은 그만큼 기다립니다.`,
   whatsappErrLoggedOut: ({ account }) =>
     `WhatsApp이 이 연결된 기기를 로그아웃시켰습니다. 휴대폰에서 기기가 제거되었거나 계정이 차단되었습니다. 휴대폰의 WhatsApp을 확인한 다음 다시 로그인하세요: login whatsapp --account ${account}`,
   whatsappErrForbidden: 'WhatsApp이 연결을 거부했습니다 (403): 계정이 차단되었거나 제한되었습니다. 다시 사용하기 전에 휴대폰의 WhatsApp을 확인하세요',
@@ -161,6 +164,13 @@ export const ko = {
   matrixErrTerms: ({ account }) => `Matrix ID 서버에 동의해야 할 새 약관이 있습니다. 다시 로그인하여 읽고 동의하세요: login matrix --account ${account}`,
   matrixErrSession: ({ account }) => `Matrix ID 서버가 저장된 로그인을 더 이상 받아들이지 않습니다. 다시 로그인하세요: login matrix --account ${account}`,
   matrixErrLimited: ({ reason }) => `Matrix ID 서버가 현재 이 계정의 조회를 제한하고 있습니다 (${reason}).`,
+  matrixWhyNoTerms: ({ reply }) => `서버가 약관 동의를 요구하지만 약관을 보여 주지 않았습니다: ${reply}`,
+  matrixWhyTermsRefused: ({ reply }) => `서버가 약관 동의를 받지 않았습니다: ${reply}`,
+  matrixWhyNoOpenId: ({ reply }) => `서버가 OpenID 토큰을 주지 않았습니다: ${reply}`,
+  matrixWhyOpenIdRefused: ({ reply }) => `서버가 OpenID 토큰을 받지 않았습니다: ${reply}`,
+  matrixWhyNoHashDetails: ({ reply }) => `서버가 hash_details를 거부했습니다: ${reply}`,
+  matrixWhyNoSha256: '서버가 필요한 sha256 방식을 지원하지 않습니다',
+  errNoDetails: '자세한 정보 없음',
   spinConnecting: 'Telegram에 연결하는 중...',
   spinWaitingScan: '코드를 스캔할 때까지 기다리는 중...',
   spinWaitingLeave: '코드를 스캔할 때까지 기다리는 중 (Esc 또는 b: 중지하고 돌아가기)',
@@ -212,10 +222,11 @@ export const ko = {
   zaloQrSteps: 'Zalo에서 검색창 옆의 QR 스캔 아이콘을 눌러 코드를 스캔한 다음 휴대폰에서 로그인을 확인하세요.',
   zaloQrFile: ({ path }) => `이 창에는 코드를 표시할 수 없습니다. 대신 이 그림을 스캔하세요: ${path}`,
   zaloQrOpened: 'QR 그림을 이 컴퓨터에서 열었습니다.',
+  zaloQrNotSaved: 'QR 코드 그림을 이 컴퓨터에 저장하지 못했습니다. 디스크가 가득 찼는지 확인한 뒤 다시 로그인하세요.',
   zaloQrScanned: 'QR 코드를 스캔했습니다. 휴대폰에서 로그인을 확인하세요.',
   zaloQrExpired: ({ attempt, max }) => `QR 코드가 만료되었습니다. 새 코드를 만듭니다 (${attempt}/${max}).`,
   zaloQrGaveUp: 'QR 코드가 너무 많이 만료되었습니다. 로그인을 다시 실행하세요.',
-  zaloQrDeclined: '휴대폰에서 Zalo 로그인이 거부되었습니다.',
+  zaloQrDeclined: '휴대폰에서 Zalo 로그인이 거부되었습니다. 다시 로그인하고 이번에는 휴대폰에서 확인하세요.',
   threemaIdPrompt: 'Threema Gateway ID (8자, *로 시작, 예: *ABCDEFG · Esc 또는 b 뒤로): ',
   threemaSecretPrompt: 'Threema Gateway API 비밀 키 (입력할 때 표시되지 않음 · Esc 또는 b 뒤로): ',
   threemaIdInvalid: 'Gateway ID는 "*" 뒤에 대문자 또는 숫자 7자가 옵니다. 예: *ABCDEFG. 다시 시도하세요.',
@@ -225,7 +236,7 @@ export const ko = {
   matrixPasswordPrompt: 'Matrix 비밀번호 (입력할 때 표시되지 않음; 한 번만 사용하며 저장되지 않음 · Esc 또는 b 뒤로): ',
   matrixTermsIntro: ({ server }) => `ID 서버 ${server}가 조회에 답하기 전에 약관에 동의하라고 요구합니다. 여기서 읽으세요:`,
   matrixTermsPrompt: '이 약관에 동의하십니까? (y/n · Esc 또는 b 뒤로): ',
-  matrixTermsDeclined: '약관에 동의하지 않아 아무것도 저장되지 않았습니다.',
+  matrixTermsDeclined: '약관에 동의하지 않아 아무것도 저장되지 않았습니다. 동의하지 않으면 이 서버는 조회에 답하지 않습니다. 동의하려면 다시 로그인하세요.',
   telegramPhonePrompt: 'Telegram 전화번호 (국제 형식, 예: +84901234567 · Esc 또는 b 뒤로): ',
   telegramCodePrompt: 'Telegram이 보낸 로그인 코드 (입력할 때 표시되지 않음 · Esc 또는 b 뒤로): ',
   telegramPasswordPrompt: '2단계 인증 비밀번호 (입력할 때 표시되지 않음 · Esc 또는 b 뒤로): ',
@@ -300,6 +311,7 @@ export const ko = {
   dashHintPower: '컴퓨터를 켜 두고 전원을 연결하세요',
   dashStopping: '중지하는 중: 현재 배치가 끝나기를 기다립니다',
   dashStoppingAgain: 'Ctrl+C를 한 번 더 누르면 결과 파일 없이 바로 종료됩니다. 받은 답변은 저장되어 있고 나중에 이어서 할 수 있습니다.',
+  dashStoppingLimit: ({ time }) => `이미 보낸 조회의 답변을 기다립니다: 최대 약 ${time}.`,
   dashDetailsFile: ({ path }) => `로그: ${path}`,
   notifyAccountDisabled: ({ app }) => `${app} 계정 하나를 더 이상 사용할 수 없습니다. 다른 계정과 앱은 계속됩니다. 계정 화면을 확인하세요.`,
   notifyComplete: ({ done, total }) => `확인 완료: ${total}건 중 ${done}건.`,
@@ -347,6 +359,7 @@ export const ko = {
   cliAccountReady: '준비됨',
   cliAccountDisabled: ({ reason }) => `비활성화됨: ${reason}`,
   cliAccountCooling: ({ time }) => `${time}까지 쿨다운 중`,
+  cliAccountWaits: ({ time }) => `${time}까지 대기`,
   cliNoAccounts: '아직 계정이 없습니다. 먼저 로그인하세요 (메뉴 항목 3 또는 실행: phone-app-checker login <app> --account <name>).',
   cliNoResetState: ({ app, account }) =>
     `${app} 계정 "${account}"에 기록된 상태가 없습니다. 초기화할 것이 없습니다.`,
@@ -367,8 +380,6 @@ export const ko = {
     `정상적으로 작동하는 실행에서 ${count === 1 ? '번호' : '번호'} ${count}개가 ${failures}번 실패했습니다. ` +
     '이번 실행에서는 unknown으로 둡니다 (이로 인해 계정이 쿨다운되지 않습니다)',
   schDropped: ({ account }) => `${account}: 반복된 오류로 이번 실행의 나머지에서 제외되었습니다`,
-  schBatchTimeout: ({ account, count }) =>
-    `${account}: ${count === 1 ? '번호' : '번호'} ${count}개 배치가 제시간에 응답하지 않았습니다. 해당 번호는 unknown으로 유지되며 오늘의 한도에 계산됩니다`,
   schNoUsable: ({ count }) =>
     `사용 가능한 계정이 없습니다 (비활성화되었거나 실패함). ${count === 1 ? '번호' : '번호'} ${count}개가 미확인 상태입니다`,
   schAllBlockedNowait: ({ count }) =>
@@ -835,6 +846,7 @@ export const ko = {
   acctBack: '돌아가기',
   acctKeyRemove: '제거',
   acctRestUntil: ({ clock, left }) => `${clock}까지 휴식 (${left} 남음)`,
+  acctWaitUntil: ({ clock, left }) => `${clock}까지 대기 (${left} 남음)`,
   acctStateSignedOut: '로그아웃됨',
   acctStateBlocked: '차단됨',
   acctStateLimited: '제한됨',
@@ -845,6 +857,7 @@ export const ko = {
   acctStateNoLogin: '로그인 정보 없음',
   acctRoomToday: ({ count, time }) => `오늘 번호 ${count}개를 더 조회할 수 있습니다. 하루 한도는 ${time}에 다시 시작됩니다.`,
   acctUsedUp: ({ time }) => `오늘 한도를 모두 썼습니다. ${time}부터 이어서 쓸 수 있습니다.`,
+  acctWaitWhy: '시간대가 바뀌었거나 시계를 고쳐서, 이 컴퓨터의 날짜가 이 계정이 마지막으로 일한 날보다 이릅니다. 일일 한도를 지키기 위해 그날이 될 때까지 조회하지 않습니다. 시계가 틀리면 고치세요.',
   acctRestWhy: '앱이 이 계정에 속도를 늦추라고 했거나 최근 조회가 실패했습니다.',
   acctRestWait: '아무것도 하지 않아도 됩니다. 휴식이 끝나면 다시 쓸 수 있습니다.',
   acctWhySignedOut: ({ app }) => `${app}에서 이 계정을 로그아웃시켰습니다.`,
@@ -1244,5 +1257,8 @@ export const ko = {
   viberErrLoggedOut: '휴대전화의 Viber가 로그아웃된 것 같습니다. 휴대전화에서 Viber를 열어 전화번호를 다시 확인한 뒤 여기에서 다시 로그인하세요.',
   viberErrReset: ({ path }) =>
     `휴대전화에 Viber 데이터가 없습니다 (${path}). Viber가 로그아웃되었거나 다시 설치된 것 같습니다. Viber에서 전화번호를 다시 확인한 뒤 여기에서 다시 로그인하세요.`,
+  viberVersionChanged: ({ from, to }) => `휴대폰의 Viber 버전이 바뀌었습니다 (${from} → ${to}). 데이터를 읽는 방법을 다시 확인합니다.`,
+  viberDbChanged: ({ path }) => `지난번에 찾은 Viber 데이터를 더는 쓸 수 없습니다 (${path}). 다시 찾는 중입니다.`,
+  viberReady: ({ device, version, path, registered, synced }) => `휴대폰 ${device}의 Viber ${version ?? '?'}를 읽었습니다 (${path}): 동기화된 번호 ${synced}개 중 ${registered}개가 Viber를 씁니다.`,
   // #endregion errors
 } satisfies Catalog;

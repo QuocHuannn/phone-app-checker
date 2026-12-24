@@ -68,9 +68,10 @@ export interface Session {
    * Check a batch. Return a status per E.164; numbers missing from the map are
    * treated as `unknown`. Throw RateLimited / AccountBanned to signal account state. An adapter that
    * sends one request per number and stops part-way throws LookupFailed for any other error, and names
-   * the numbers it did not ask for in `unasked`.
+   * the numbers it did not ask for in `unasked`. `stop` is aborted at the first Ctrl+C: such an adapter then sends no
+   * further request and throws LookupStopped. An adapter that asks about the whole batch at once finishes it.
    */
-  check(numbers: PhoneNumber[]): Promise<Map<string, CheckStatus>>;
+  check(numbers: PhoneNumber[], stop?: AbortSignal): Promise<Map<string, CheckStatus>>;
   close(): Promise<void>;
 }
 
@@ -123,6 +124,14 @@ export class LookupFailed extends Error {
     super(message, options);
     this.name = 'LookupFailed';
     this.partial = partial;
+  }
+}
+
+/** The person stopped the run in the middle of the batch. Nothing failed: what is not in `partial` was not asked. */
+export class LookupStopped extends LookupFailed {
+  constructor(partial: Map<string, CheckStatus>) {
+    super('stopped before every number was asked', partial);
+    this.name = 'LookupStopped';
   }
 }
 

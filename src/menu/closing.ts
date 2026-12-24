@@ -241,7 +241,8 @@ export function closingPanel(facts: ClosingFacts, ui: Ui, tr: Translator, now: n
   const [report = asked] = reports;
   const blocked = isCheck ? blockedOf(accounts, apps.map(({ app }) => app)) : [];
   const toLogIn = isCheck ? appToLogIn(accounts, apps) : undefined;
-  const isMissing = apps.some(({ left }) => left > 0);
+  const missing = apps.filter(({ left }) => left > 0);
+  const locked = lockedApps(apps, accounts);
   const path = shown(report);
   return {
     ...closingTitle(facts, tr),
@@ -262,9 +263,11 @@ export function closingPanel(facts: ClosingFacts, ui: Ui, tr: Translator, now: n
         : toLogIn === undefined
           ? []
           : [{ value: 'login' as const, key: '3', label: tr('closeLogIn', { app: toLogIn }) }]),
-      // After a stop nothing has to be waited for.
-      ...(canContinue && state === 'stopped' && laterFrom(apps, accounts, now) === undefined ? [{ value: 'continue' as const, key: 'C', label: tr('closeContinueNow') }] : []),
-      ...(!isCheck && isMissing ? [{ value: 'missing' as const, key: '1', label: tr('closeCheckMissing') }] : []),
+      // After a stop nothing has to be waited for, unless every account that is needed has to be seen to first.
+      ...(canContinue && state === 'stopped' && missing.some(({ app }) => !locked.includes(app)) && laterFrom(apps, accounts, now) === undefined
+        ? [{ value: 'continue' as const, key: 'C', label: tr('closeContinueNow') }]
+        : []),
+      ...(!isCheck && missing.length > 0 ? [{ value: 'missing' as const, key: '1', label: tr('closeCheckMissing') }] : []),
       { value: 'close', key: '0', label: tr(isCheck ? 'closeToMenu' : 'closeBack') },
     ],
   };

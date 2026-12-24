@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
@@ -524,6 +524,19 @@ describe('damaged databases', () => {
 });
 
 describe('filesystem permissions', () => {
+  it.skipIf(process.getuid === undefined)('refuses a data folder that belongs to another user, and leaves it as it is', () => {
+    const dir = tempDir();
+    chmodSync(dir, 0o755);
+    const uid = vi.spyOn(process, 'getuid').mockReturnValue(statSync(dir).uid + 1);
+    try {
+      expect(() => Store.open(dir)).toThrow(/is owned by uid \d+, not by the current user/);
+    } finally {
+      uid.mockRestore();
+    }
+    expectMode(dir, 0o755);
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
   it('repairs loose modes on the directory, the database and its WAL/SHM files', () => {
     const dir = tempDir();
     const first = Store.open(dir);

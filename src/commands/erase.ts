@@ -31,7 +31,7 @@ export function registerErase(program: Command, context: CommandContext): void {
         }
       }
 
-      const outcome = erasePerson(dataDir, phone);
+      const outcome = await erasePerson(dataDir, phone);
       const removed = describeTraces(outcome.removed, tr, { people: false });
       const lines = removed.length === 0 ? [] : [tr('privRemoved'), ...removed];
       if (outcome.databaseProblem !== undefined) lines.push(tr('privDatabaseProblem', { reason: outcome.databaseProblem }));

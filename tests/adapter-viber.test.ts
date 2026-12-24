@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -32,8 +32,10 @@ const device = vi.hoisted(() => ({
   onSync: undefined as undefined | ((numbers: string[], users: Set<string>) => void),
   connectError: undefined as unknown,
   pingError: undefined as unknown,
-  /** The first question to the phone is answered once this is resolved. */
-  answers: undefined as undefined | Promise<void>,
+  /** What the phone answers about the app. */
+  versionName: '25.1.0',
+  /** Called at every copy of the database. */
+  onRead: undefined as undefined | (() => void),
   /** content delete does nothing (contacts provider refuses). */
   stuckDelete: false,
   /** Phone data rows are accepted by the provider but not stored. */
@@ -69,8 +71,7 @@ vi.mock('../src/android/adb.ts', async (importOriginal) => {
       return new FakeAdb();
     }
     async packageInfo() {
-      await device.answers;
-      return { installed: true, versionName: '25.1.0' };
+      return { installed: true, versionName: device.versionName };
     }
     async ensureRoot() {
       return 'adbd';
@@ -83,6 +84,7 @@ vi.mock('../src/android/adb.ts', async (importOriginal) => {
     }
     async readFileSet(dir: string, names: string[]) {
       device.fileSetCalls.push([dir, ...names]);
+      device.onRead?.();
       const out = new Map<string, Buffer>();
       for (const name of names) {
         const host = device.files.get(`${dir}/${name}`);
@@ -204,7 +206,8 @@ beforeEach(() => {
   device.syncs = true;
   device.connectError = undefined;
   device.pingError = undefined;
-  device.answers = undefined;
+  device.versionName = '25.1.0';
+  device.onRead = undefined;
   device.stuckDelete = false;
   device.dropPhoneRows = false;
   device.launched = 0;
@@ -286,6 +289,17 @@ describe('viber login()', () => {
     await expect(viberAdapter.login(ctx())).rejects.toThrow(/Ambiguous/);
     options.dbPath = DB_PATH;
     await viberAdapter.login(ctx());
+  });
+
+  it('names the configured dbPath that cannot be used, and why, instead of looking for another one', async () => {
+    options.dbPath = '/data/data/com.viber.voip/databases/gone';
+    await expect(viberAdapter.login(ctx())).rejects.toThrow('Configured Viber dbPath /data/data/com.viber.voip/databases/gone is unusable: file not found');
+    expect(readdirSync(dir)).toEqual(['host-viber.db']);
+  });
+
+  it('says that the saved setup cannot be read, and that a new login mends it', async () => {
+    writeFileSync(join(dir, 'viber-device.json'), '{ cut off');
+    await expect(viberAdapter.login(ctx())).rejects.toThrow(/viber-device\.json is malformed; delete it and run login again/);
   });
 
   it('rejects queries with the wrong column shape', async () => {
@@ -502,16 +516,23 @@ describe('viber snapshot consistency', () => {
 });
 
 describe('leaving a viber login', () => {
-  it('while the phone is asked saves nothing, whatever the phone answers afterwards', async () => {
+  it('just as the last answer of the phone arrives saves nothing and leaves no copy', async () => {
     const stop = new AbortController();
-    const phone = Promise.withResolvers<void>();
-    device.answers = phone.promise;
-    const left = expect(viberAdapter.login({ ...ctx(), signal: stop.signal })).rejects.toBeInstanceOf(PromptCancelled);
-    stop.abort();
-    stop.abort();
-    await left;
-    phone.resolve();
-    await vi.waitFor(() => expect(device.fileSetCalls.length).toBeGreaterThan(0));
-    await vi.waitFor(() => expect(readdirSync(dir)).toEqual(['host-viber.db']));
+    device.onRead = () => {
+      stop.abort();
+      stop.abort();
+    };
+    await expect(viberAdapter.login({ ...ctx(), signal: stop.signal })).rejects.toBeInstanceOf(PromptCancelled);
+    expect(readdirSync(dir)).toEqual(['host-viber.db']);
   });
+});
+
+it('what the phone says about itself is printed without control characters', async () => {
+  const logs: string[] = [];
+  device.versionName = '25\u001b]0;X\u0007.2';
+  writeFileSync(join(dir, 'viber-device.json'), JSON.stringify({ serial: 'emulator-5554', dbPath: DB_PATH, versionName: '1\u001b[2J' }));
+  await viberAdapter.login({ ...ctx(), log: (message) => logs.push(message) });
+  expect(logs.join('\n')).toContain('app version changed');
+  expect(logs.at(-1)).toContain('numbers visible');
+  expect(logs.join('')).not.toMatch(/[\u001b\u0007]/);
 });

@@ -10,6 +10,7 @@ import { guidePages } from '../src/menu/guide.ts';
 import { homePanel, problemPanel, welcomePanel, type HomeFacts } from '../src/menu/home.ts';
 import { languagePanel, systemLanguage } from '../src/menu/language.ts';
 import { panelLines, type Panel } from '../src/menu/widgets.ts';
+import { Store } from '../src/store.ts';
 import { createUi, displayWidth, stripAnsi, type Ui } from '../src/ui.ts';
 import { fakeTty } from './helpers/fake-tty.ts';
 import { scriptedTerminal } from './helpers/menu-io.ts';
@@ -233,6 +234,16 @@ describe('in the menu', () => {
     const QUESTION = vi('languageLater');
     const WELCOME = vi('welcomeWhat');
 
+    function withStore<T>(use: (store: Store) => T): T {
+      const store = Store.open(join(dir, 'data'));
+      try {
+        return use(store);
+      } finally {
+        store.close();
+      }
+    }
+    const readStore: MenuHost['readStore'] = (_cfg, read) => withStore(read);
+
     it('asks for the language in the one of the computer, saves the answer, then welcomes; the second start does neither', async () => {
       const first = await walk(['1', '0', '0']);
       expect(first).toContain(QUESTION);
@@ -279,7 +290,9 @@ describe('in the menu', () => {
 
     it.each<[string, () => void, Partial<MenuHost>]>([
       ['an account', () => mkdirSync(join(dir, 'data', 'sessions', 'zalo', 'z'), { recursive: true }), {}],
-      ['a results database', () => { mkdirSync(join(dir, 'data')); writeFileSync(join(dir, 'data', 'checker.db'), ''); }, {}],
+      ['an answer in the database', () => withStore((store) => store.saveResults('zalo', new Map([['+84901234567', 'yes']]), NOW)), { readStore }],
+      ['an account in the database', () => withStore((store) => store.saveAccount({ ...store.getAccount('zalo', 'z'), usedToday: 1 })), { readStore }],
+      ['a damaged database', () => { mkdirSync(join(dir, 'data')); writeFileSync(join(dir, 'data', 'checker.db'), 'damaged'); }, { readStore }],
       ['settings that cannot be read', () => {}, { loadConfig: () => { throw new Error('bad json'); } }],
       ['a source checkout', () => {}, { saveLanguage: undefined }],
     ])('%s: straight to the main menu, in English', async (_name, prepare, more) => {
@@ -287,6 +300,13 @@ describe('in the menu', () => {
       const screen = await walk(['0'], more);
       expect(screen).toContain('0. Quit');
       expect(saved).toEqual([]);
+    });
+
+    it('the empty database that the installer leaves behind (its doctor looks into it) is no earlier use', async () => {
+      withStore(() => {});
+      const screen = await walk(['1', '0', '0'], { readStore });
+      expect(screen).toContain(QUESTION);
+      expect(saved).toEqual(['en']);
     });
 
     it('the welcome leads to the login and to the guide, and from there to the main menu', async () => {

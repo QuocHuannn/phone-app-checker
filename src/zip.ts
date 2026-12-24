@@ -47,6 +47,7 @@ export class ZipReader {
   private readonly fd: number;
   private readonly fileSize: number;
   private readonly entries = new Map<string, ZipEntry>();
+  private readonly listed: ZipEntry[] = [];
 
   constructor(fd: number, fileSize: number) {
     this.fd = fd;
@@ -58,9 +59,9 @@ export class ZipReader {
     return this.entries.get(entryKey(name));
   }
 
-  /** Every file in the archive. */
-  all(): ZipEntry[] {
-    return [...this.entries.values()];
+  /** Every file in the archive, also one that another file of the same name hides from `entry`. */
+  all(): readonly ZipEntry[] {
+    return this.listed;
   }
 
   /** The unpacked content, checked against the size and checksum in the directory. The caller has judged `entry.size` first. */
@@ -117,6 +118,7 @@ export class ZipReader {
       };
       readLargeSizes(entry, directory.subarray(nameEnd, extraEnd));
       this.entries.set(entryKey(entry.name), entry);
+      this.listed.push(entry);
       at = next;
     }
   }

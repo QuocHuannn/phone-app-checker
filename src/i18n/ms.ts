@@ -89,6 +89,7 @@ export const ms = {
   telegramErrPasswordInvalid: 'Kata laluan dua langkah salah. Jalankan log masuk semula dan taip semula.',
   telegramErrApiId: 'Telegram menolak api_id / api_hash (API_ID_INVALID). Salin kedua-dua nilai semula dari https://my.telegram.org/apps, kemudian lihat docs/telegram-setup.md untuk menggantikan yang telah disimpan.',
   telegramErrBanned: 'Telegram tidak membenarkan nombor telefon ini log masuk (disekat atau dihalang oleh Telegram).',
+  telegramErrBannedNext: 'Buka Telegram pada telefon untuk melihat mesejnya, atau guna akaun lain.',
   telegramErrTooMany: 'Telegram menyekat cubaan log masuk selanjutnya untuk nombor ini buat sementara waktu (terlalu banyak cubaan). Tunggu beberapa jam, kemudian cuba lagi.',
   telegramErrGeneric: ({ code }) => `Telegram menolak permintaan (${code}). Cuba lagi dalam beberapa minit; jika masih berlaku, lihat docs/telegram-setup.md.`,
   telegramErrTimeout: ({ seconds }) => `Telegram tidak menjawab dalam masa ${seconds} saat. Semak sambungan internet (sesetengah rangkaian menyekat Telegram), kemudian cuba lagi.`,
@@ -96,6 +97,8 @@ export const ms = {
   telegramErrSession: ({ account, code }) => `Telegram menamatkan log masuk ini (${code}). Log masuk semula: login telegram --account ${account}`,
   telegramErrLimited: ({ code }) => `Telegram mengehadkan akaun ini kerana mencari terlalu ramai orang (${code}). Rehatkan akaun beberapa hari, atau gunakan akaun lain`,
   telegramErrThrottled: ({ reason }) => `Telegram sedang mengehadkan carian pada akaun ini (${reason}).`,
+  telegramErrFrozen: ({ code }) => `Telegram telah membekukan akaun ini (${code}). Merehatkan akaun tidak membantu, dan Telegram memadamkan akaun yang dibekukan melainkan rayuan diterima: buka Telegram dengan akaun ini dan hantar rayuan`,
+  telegramSpacingRaised: ({ set, seconds }) => `minIntervalMs dalam fail konfigurasi ialah ${set}. Telegram meminta sekurang-kurangnya ${seconds} saat antara dua carian, jadi program tetap menunggu selama itu.`,
   whatsappErrLoggedOut: ({ account }) =>
     `WhatsApp telah melog keluar peranti dipautkan ini: peranti dibuang pada telefon, atau akaun disekat. Semak WhatsApp pada telefon, kemudian log masuk semula: login whatsapp --account ${account}`,
   whatsappErrForbidden: 'WhatsApp menolak sambungan (403): akaun disekat atau dihadkan. Semak WhatsApp pada telefon sebelum menggunakannya semula',
@@ -163,6 +166,13 @@ export const ms = {
   matrixErrTerms: ({ account }) => `Pelayan identiti Matrix mempunyai syarat baharu yang perlu diterima. Log masuk semula untuk membaca dan menerimanya: login matrix --account ${account}`,
   matrixErrSession: ({ account }) => `Pelayan identiti Matrix tidak lagi menerima log masuk yang disimpan. Log masuk semula: login matrix --account ${account}`,
   matrixErrLimited: ({ reason }) => `Pelayan identiti Matrix sedang mengehadkan carian pada akaun ini (${reason}).`,
+  matrixWhyNoTerms: ({ reply }) => `pelayan meminta syarat diterima tetapi tidak menyenaraikannya: ${reply}`,
+  matrixWhyTermsRefused: ({ reply }) => `pelayan tidak menerima persetujuan syarat: ${reply}`,
+  matrixWhyNoOpenId: ({ reply }) => `pelayan tidak memberikan token OpenID: ${reply}`,
+  matrixWhyOpenIdRefused: ({ reply }) => `pelayan tidak menerima token OpenID: ${reply}`,
+  matrixWhyNoHashDetails: ({ reply }) => `pelayan menolak hash_details: ${reply}`,
+  matrixWhyNoSha256: 'pelayan tidak menyokong sha256 dengan pepper',
+  errNoDetails: 'tiada butiran',
   spinConnecting: 'Menyambung ke Telegram...',
   spinWaitingScan: 'Menunggu anda mengimbas kod...',
   spinWaitingLeave: 'Menunggu anda mengimbas kod (Esc atau b: berhenti dan kembali)',
@@ -214,10 +224,11 @@ export const ms = {
   zaloQrSteps: 'Dalam Zalo ketik ikon pengimbas QR di sebelah bar carian, imbas kod, kemudian sahkan log masuk pada telefon.',
   zaloQrFile: ({ path }) => `Tetingkap ini tidak dapat memaparkan kod; imbas gambar ini: ${path}`,
   zaloQrOpened: 'Gambar QR dibuka pada komputer ini.',
+  zaloQrNotSaved: 'Gambar kod QR tidak dapat disimpan pada komputer ini. Semak sama ada cakera penuh, kemudian log masuk semula.',
   zaloQrScanned: 'Kod QR telah diimbas. Sahkan log masuk pada telefon anda.',
   zaloQrExpired: ({ attempt, max }) => `Kod QR tamat tempoh. Membuat kod baharu (${attempt}/${max}).`,
   zaloQrGaveUp: 'Kod QR terlalu kerap tamat tempoh. Jalankan log masuk sekali lagi.',
-  zaloQrDeclined: 'Log masuk Zalo ditolak pada telefon.',
+  zaloQrDeclined: 'Log masuk Zalo ditolak pada telefon. Log masuk semula, dan kali ini sahkan pada telefon.',
   threemaIdPrompt: 'Gateway ID Threema (8 aksara, bermula dengan *, contoh *ABCDEFG · Esc atau b kembali): ',
   threemaSecretPrompt: 'Rahsia API Threema Gateway (tidak dipaparkan semasa menaip · Esc atau b kembali): ',
   threemaIdInvalid: 'Gateway ID ialah "*" diikuti 7 huruf besar atau digit, contoh *ABCDEFG. Cuba lagi.',
@@ -227,7 +238,7 @@ export const ms = {
   matrixPasswordPrompt: 'Kata laluan Matrix (tidak dipaparkan semasa menaip; digunakan sekali, tidak disimpan · Esc atau b kembali): ',
   matrixTermsIntro: ({ server }) => `Pelayan identiti ${server} meminta anda menerima syaratnya sebelum menjawab carian. Baca di sini:`,
   matrixTermsPrompt: 'Adakah anda menerima syarat ini? (y/t · Esc atau b kembali): ',
-  matrixTermsDeclined: 'Syarat tidak diterima; tiada apa yang disimpan.',
+  matrixTermsDeclined: 'Syarat tidak diterima; tiada apa yang disimpan. Tanpanya pelayan ini tidak menjawab carian: log masuk semula jika anda mahu menerimanya.',
   telegramPhonePrompt: 'Nombor telefon Telegram (format antarabangsa, contoh +84901234567 · Esc atau b kembali): ',
   telegramCodePrompt: 'Kod log masuk yang dihantar Telegram (tidak dipaparkan semasa menaip · Esc atau b kembali): ',
   telegramPasswordPrompt: 'Kata laluan pengesahan dua langkah (tidak dipaparkan semasa menaip · Esc atau b kembali): ',
@@ -302,6 +313,7 @@ export const ms = {
   dashHintPower: 'biarkan komputer hidup dan dicas',
   dashStopping: 'Berhenti: menunggu kumpulan semasa siap',
   dashStoppingAgain: 'Ctrl+C sekali lagi terus menutup program tanpa fail keputusan. Jawapan sedia ada disimpan dan semakan boleh disambung kemudian.',
+  dashStoppingLimit: ({ time }) => `Menunggu jawapan yang masih dalam perjalanan: paling lama kira-kira ${time}.`,
   dashDetailsFile: ({ path }: { path: string }) => `Log terperinci: ${path}`,
   notifyAccountDisabled: ({ app }: { app: string }) => `Satu akaun ${app} tidak boleh digunakan lagi. Akaun dan aplikasi lain diteruskan; lihat skrin Akaun.`,
   notifyComplete: ({ done, total }: { done: number; total: number }) => `Semakan siap: ${done} daripada ${total}.`,
@@ -349,6 +361,7 @@ export const ms = {
   cliAccountReady: 'sedia',
   cliAccountDisabled: ({ reason }: { reason: string }) => `DINYAHAKTIFKAN: ${reason}`,
   cliAccountCooling: ({ time }: { time: string }) => `cooldown sehingga ${time}`,
+  cliAccountWaits: ({ time }) => `menunggu hingga ${time}`,
   cliNoAccounts: 'Belum ada akaun. Log masuk dahulu (item menu 3, atau jalankan: phone-app-checker login <app> --account <name>).',
   cliNoResetState: ({ app, account }: { app: string; account: string }) =>
     `Tiada status direkodkan untuk akaun "${account}" bagi ${app}; tiada apa untuk diset semula.`,
@@ -369,8 +382,6 @@ export const ms = {
     `${count} ${count === 1 ? 'nombor' : 'nombor'} gagal ${failures} kali dalam larian yang sebaliknya berfungsi; ` +
     'dibiarkan unknown untuk larian ini (tiada akaun diletakkan pada cooldown untuknya)',
   schDropped: ({ account }: { account: string }) => `${account}: digugurkan untuk baki larian ini selepas ralat berulang`,
-  schBatchTimeout: ({ account, count }: { account: string; count: number }) =>
-    `${account}: satu kumpulan ${count} ${count === 1 ? 'nombor' : 'nombor'} tidak kembali tepat pada masanya; nombornya kekal unknown dan dikira dalam had hari ini`,
   schNoUsable: ({ count }: { count: number }) =>
     `tiada akaun boleh guna lagi (dinyahaktifkan atau gagal), ${count} ${count === 1 ? 'nombor' : 'nombor'} tidak disemak`,
   schAllBlockedNowait: ({ count }: { count: number }) =>
@@ -846,6 +857,7 @@ export const ms = {
   acctBack: 'Kembali',
   acctKeyRemove: 'buang',
   acctRestUntil: ({ clock, left }) => `berehat sehingga ${clock} (baki ${left})`,
+  acctWaitUntil: ({ clock, left }) => `menunggu hingga ${clock} (baki ${left})`,
   acctStateSignedOut: 'telah dilog keluar',
   acctStateBlocked: 'disekat',
   acctStateLimited: 'dihadkan',
@@ -856,6 +868,7 @@ export const ms = {
   acctStateNoLogin: 'log masuk hilang',
   acctRoomToday: ({ count, time }) => `Hari ini masih boleh menyemak ${count} nombor. Had harian bermula semula pada ${time}.`,
   acctUsedUp: ({ time }) => `Had hari ini sudah habis. Boleh diteruskan mulai ${time}.`,
+  acctWaitWhy: 'Jam komputer ini menunjukkan hari yang lebih awal daripada hari terakhir akaun ini bekerja, selepas bertukar zon waktu atau jam diubah. Akaun tidak menyemak nombor sehingga hari itu tiba, supaya had hariannya terjaga. Jika jam salah, betulkan.',
   acctRestWhy: 'Aplikasi meminta akaun ini perlahan, atau semakan terakhirnya gagal.',
   acctRestWait: 'Anda tidak perlu buat apa-apa: akaun boleh digunakan semula apabila rehat tamat.',
   acctWhySignedOut: ({ app }) => `${app} telah melog keluar akaun ini.`,
@@ -1267,5 +1280,8 @@ export const ms = {
   viberErrLoggedOut: 'Viber pada telefon nampaknya sudah log keluar. Buka Viber di sana, sahkan semula nombor telefon, kemudian log masuk semula di sini.',
   viberErrReset: ({ path }) =>
     `Data Viber pada telefon sudah tiada (${path}): Viber mungkin telah log keluar atau dipasang semula. Sahkan semula nombor telefon dalam Viber, kemudian log masuk semula di sini.`,
+  viberVersionChanged: ({ from, to }) => `Versi Viber pada telefon berubah (${from} → ${to}); cara membaca datanya disemak semula.`,
+  viberDbChanged: ({ path }) => `Data Viber yang ditemui sebelum ini tidak boleh digunakan lagi (${path}); sedang dicari semula.`,
+  viberReady: ({ device, version, path, registered, synced }) => `Viber ${version ?? '?'} pada telefon ${device} dapat dibaca (${path}): ${registered} nombor ada Viber daripada ${synced} nombor yang disegerakkan.`,
   // #endregion errors
 } satisfies Catalog;

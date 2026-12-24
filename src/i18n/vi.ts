@@ -89,6 +89,7 @@ export const vi = {
   telegramErrPasswordInvalid: 'Mật khẩu 2 bước không đúng. Hãy chạy đăng nhập lại và gõ lại.',
   telegramErrApiId: 'Telegram từ chối api_id / api_hash (API_ID_INVALID). Hãy chép lại cả hai giá trị từ https://my.telegram.org/apps, rồi xem docs/telegram-setup.md để thay các giá trị đã lưu.',
   telegramErrBanned: 'Telegram không cho số điện thoại này đăng nhập (bị khóa hoặc chặn bởi Telegram).',
+  telegramErrBannedNext: 'Hãy mở Telegram trên điện thoại để xem thông báo, hoặc dùng tài khoản khác.',
   telegramErrTooMany: 'Telegram tạm chặn các lần đăng nhập tiếp theo cho số này (quá nhiều lần thử). Hãy đợi vài giờ rồi thử lại.',
   telegramErrGeneric: ({ code }) => `Telegram từ chối yêu cầu (${code}). Hãy thử lại sau vài phút; nếu vẫn lặp lại, xem docs/telegram-setup.md.`,
   telegramErrTimeout: ({ seconds }) => `Telegram không trả lời trong ${seconds} giây. Hãy kiểm tra kết nối mạng (một số mạng chặn Telegram) rồi thử lại.`,
@@ -96,6 +97,8 @@ export const vi = {
   telegramErrSession: ({ account, code }) => `Telegram đã kết thúc phiên đăng nhập này (${code}). Hãy đăng nhập lại: login telegram --account ${account}`,
   telegramErrLimited: ({ code }) => `Telegram đã hạn chế tài khoản này vì tra cứu quá nhiều người (${code}). Hãy để tài khoản nghỉ vài ngày hoặc dùng tài khoản khác`,
   telegramErrThrottled: ({ reason }) => `Telegram đang tạm giới hạn việc tra cứu của tài khoản này (${reason}).`,
+  telegramErrFrozen: ({ code }) => `Telegram đã đóng băng tài khoản này (${code}). Để tài khoản nghỉ không có tác dụng, và Telegram sẽ xóa tài khoản bị đóng băng nếu khiếu nại không được chấp nhận: hãy mở Telegram bằng tài khoản này và gửi khiếu nại`,
+  telegramSpacingRaised: ({ set, seconds }) => `minIntervalMs trong file cấu hình là ${set}. Telegram yêu cầu ít nhất ${seconds} giây giữa hai lần tra cứu, nên chương trình vẫn đợi đủ chừng đó.`,
   whatsappErrLoggedOut: ({ account }) =>
     `WhatsApp đã đăng xuất thiết bị liên kết này: thiết bị bị gỡ trên điện thoại, hoặc tài khoản bị cấm. Hãy kiểm tra WhatsApp trên điện thoại rồi đăng nhập lại: login whatsapp --account ${account}`,
   whatsappErrForbidden: 'WhatsApp từ chối kết nối (403): tài khoản bị cấm hoặc bị hạn chế. Hãy kiểm tra WhatsApp trên điện thoại trước khi dùng lại',
@@ -165,6 +168,13 @@ export const vi = {
   matrixErrTerms: ({ account }) => `Máy chủ định danh Matrix có điều khoản mới cần chấp nhận. Hãy đăng nhập lại để đọc và chấp nhận: login matrix --account ${account}`,
   matrixErrSession: ({ account }) => `Máy chủ định danh Matrix không còn chấp nhận phiên đăng nhập đã lưu. Hãy đăng nhập lại: login matrix --account ${account}`,
   matrixErrLimited: ({ reason }) => `Máy chủ định danh Matrix đang tạm giới hạn việc tra cứu của tài khoản này (${reason}).`,
+  matrixWhyNoTerms: ({ reply }) => `máy chủ đòi chấp nhận điều khoản nhưng không đưa ra điều khoản nào: ${reply}`,
+  matrixWhyTermsRefused: ({ reply }) => `máy chủ không nhận việc chấp nhận điều khoản: ${reply}`,
+  matrixWhyNoOpenId: ({ reply }) => `máy chủ không cấp mã OpenID: ${reply}`,
+  matrixWhyOpenIdRefused: ({ reply }) => `máy chủ không chấp nhận mã OpenID: ${reply}`,
+  matrixWhyNoHashDetails: ({ reply }) => `máy chủ từ chối cho biết cách mã hóa số: ${reply}`,
+  matrixWhyNoSha256: 'máy chủ không hỗ trợ cách mã hóa số mà chương trình cần (sha256)',
+  errNoDetails: 'không rõ lý do',
   spinConnecting: 'Đang kết nối tới Telegram...',
   spinWaitingScan: 'Đang chờ bạn quét mã...',
   spinWaitingLeave: 'Đang chờ bạn quét mã (Esc hoặc b: dừng và quay lại)',
@@ -216,10 +226,11 @@ export const vi = {
   zaloQrSteps: 'Trong Zalo bấm biểu tượng quét mã QR cạnh thanh tìm kiếm, quét mã, rồi xác nhận đăng nhập trên điện thoại.',
   zaloQrFile: ({ path }) => `Cửa sổ này không hiện được mã; hãy quét ảnh này: ${path}`,
   zaloQrOpened: 'Đã mở ảnh mã QR trên máy tính này.',
+  zaloQrNotSaved: 'Không lưu được ảnh mã QR trên máy này. Hãy kiểm tra xem ổ đĩa có đầy không rồi đăng nhập lại.',
   zaloQrScanned: 'Đã quét mã QR. Hãy xác nhận đăng nhập trên điện thoại.',
   zaloQrExpired: ({ attempt, max }) => `Mã QR đã hết hạn. Đang tạo mã mới (${attempt}/${max}).`,
   zaloQrGaveUp: 'Mã QR đã hết hạn quá nhiều lần. Hãy đăng nhập lại.',
-  zaloQrDeclined: 'Đăng nhập Zalo đã bị từ chối trên điện thoại.',
+  zaloQrDeclined: 'Đăng nhập Zalo đã bị từ chối trên điện thoại. Hãy đăng nhập lại và lần này bấm xác nhận trên điện thoại.',
   threemaIdPrompt: 'Gateway ID của Threema (8 ký tự, bắt đầu bằng *, ví dụ *ABCDEFG · Esc hoặc b quay lại): ',
   threemaSecretPrompt: 'Mã bí mật API của Threema Gateway (không hiện khi gõ · Esc hoặc b quay lại): ',
   threemaIdInvalid: 'Gateway ID gồm dấu "*" và 7 chữ cái in hoa hoặc chữ số, ví dụ *ABCDEFG. Hãy thử lại.',
@@ -229,7 +240,7 @@ export const vi = {
   matrixPasswordPrompt: 'Mật khẩu Matrix (không hiện khi gõ; chỉ dùng một lần, không được lưu · Esc hoặc b quay lại): ',
   matrixTermsIntro: ({ server }) => `Máy chủ định danh ${server} yêu cầu bạn chấp nhận điều khoản trước khi trả lời tra cứu. Đọc tại đây:`,
   matrixTermsPrompt: 'Bạn có chấp nhận các điều khoản này không? (c/k · Esc hoặc b quay lại): ',
-  matrixTermsDeclined: 'Điều khoản chưa được chấp nhận; chưa lưu gì.',
+  matrixTermsDeclined: 'Điều khoản chưa được chấp nhận; chưa lưu gì. Không chấp nhận thì máy chủ này không trả lời tra cứu: nếu muốn chấp nhận, hãy đăng nhập lại.',
   telegramPhonePrompt: 'Số điện thoại Telegram (dạng quốc tế, ví dụ +84901234567 · Esc hoặc b quay lại): ',
   telegramCodePrompt: 'Mã đăng nhập Telegram gửi đến (không hiện khi gõ · Esc hoặc b quay lại): ',
   telegramPasswordPrompt: 'Mật khẩu xác minh 2 bước (không hiện khi gõ · Esc hoặc b quay lại): ',
@@ -304,6 +315,7 @@ export const vi = {
   dashHintPower: 'giữ máy mở, cắm điện',
   dashStopping: 'Đang dừng, chờ đợt hiện tại xong',
   dashStoppingAgain: 'Bấm Ctrl+C lần nữa sẽ thoát ngay, không ghi file kết quả. Các câu trả lời đã có vẫn được lưu, lần sau làm tiếp được.',
+  dashStoppingLimit: ({ time }) => `Chờ nốt các câu trả lời đang về: tối đa khoảng ${time}.`,
   dashDetailsFile: ({ path }) => `Nhật ký: ${path}`,
   notifyAccountDisabled: ({ app }) => `Một tài khoản ${app} không dùng được nữa. Các tài khoản và app khác vẫn chạy tiếp; xem mục Tài khoản.`,
   notifyComplete: ({ done, total }) => `Đã kiểm tra xong: ${done}/${total} lượt.`,
@@ -351,6 +363,7 @@ export const vi = {
   cliAccountReady: 'sẵn sàng',
   cliAccountDisabled: ({ reason }) => `VÔ HIỆU: ${reason}`,
   cliAccountCooling: ({ time }) => `đang nghỉ đến ${time}`,
+  cliAccountWaits: ({ time }) => `đợi đến ${time}`,
   cliNoAccounts: 'Chưa có tài khoản nào. Hãy đăng nhập trước (mục 3 ở màn hình chính, hoặc chạy: phone-app-checker login <app> --account <name>).',
   cliNoResetState: ({ app, account }) =>
     `Không có trạng thái đã ghi cho tài khoản "${account}" của ${app}; không có gì để đặt lại.`,
@@ -371,8 +384,6 @@ export const vi = {
     `${count} ${count === 1 ? 'số' : 'số'} thất bại ${failures} lần trong một lần chạy vốn bình thường; ` +
     'để chúng ở trạng thái unknown trong lần chạy này (không tài khoản nào bị cooldown vì việc này)',
   schDropped: ({ account }) => `${account}: bị loại khỏi phần còn lại của lần chạy này sau nhiều lỗi lặp lại`,
-  schBatchTimeout: ({ account, count }) =>
-    `${account}: một đợt ${count} ${count === 1 ? 'số' : 'số'} không phản hồi kịp thời; các số đó vẫn ở trạng thái unknown và tính vào hạn mức hôm nay`,
   schNoUsable: ({ count }) =>
     `không còn tài khoản dùng được (bị disabled hoặc lỗi), ${count} ${count === 1 ? 'số' : 'số'} chưa kiểm tra`,
   schAllBlockedNowait: ({ count }) =>
@@ -845,6 +856,7 @@ export const vi = {
   acctBack: 'Quay lại',
   acctKeyRemove: 'gỡ',
   acctRestUntil: ({ clock, left }) => `nghỉ đến ${clock} (còn ${left})`,
+  acctWaitUntil: ({ clock, left }) => `đợi đến ${clock} (còn ${left})`,
   acctStateSignedOut: 'đã bị đăng xuất',
   acctStateBlocked: 'bị khóa',
   acctStateLimited: 'bị hạn chế',
@@ -855,6 +867,7 @@ export const vi = {
   acctStateNoLogin: 'mất đăng nhập',
   acctRoomToday: ({ count, time }) => `Hôm nay còn tra được ${count} số. Hạn mức tính lại từ đầu lúc ${time}.`,
   acctUsedUp: ({ time }) => `Đã dùng hết hạn mức hôm nay. Tra tiếp được từ ${time}.`,
+  acctWaitWhy: 'Đồng hồ máy này đang chỉ một ngày sớm hơn ngày tài khoản làm việc gần nhất, do đổi múi giờ hoặc chỉnh giờ. Tài khoản chưa tra số nào cho đến ngày đó, để không vượt hạn mức mỗi ngày. Nếu đồng hồ sai, hãy chỉnh lại.',
   acctRestWhy: 'App đã yêu cầu tài khoản này chậm lại, hoặc các lượt tra gần nhất bị lỗi.',
   acctRestWait: 'Bạn không cần làm gì: hết giờ nghỉ, tài khoản tự dùng lại được.',
   acctWhySignedOut: ({ app }) => `${app} đã đăng xuất tài khoản này.`,
@@ -1265,5 +1278,8 @@ export const vi = {
   viberErrLoggedOut: 'Có vẻ Viber trên điện thoại đã đăng xuất. Hãy mở Viber trên đó, xác nhận lại số điện thoại rồi đăng nhập lại ở đây.',
   viberErrReset: ({ path }) =>
     `Không còn dữ liệu của Viber trên điện thoại (${path}): có thể Viber đã bị đăng xuất hoặc cài lại. Hãy xác nhận lại số điện thoại trong Viber rồi đăng nhập lại ở đây.`,
+  viberVersionChanged: ({ from, to }) => `Viber trên điện thoại đã đổi phiên bản (${from} → ${to}); đang kiểm tra lại cách đọc dữ liệu.`,
+  viberDbChanged: ({ path }) => `Dữ liệu Viber tìm thấy lần trước không còn dùng được (${path}); đang tìm lại.`,
+  viberReady: ({ device, version, path, registered, synced }) => `Đã đọc được Viber ${version ?? '?'} trên điện thoại ${device} (${path}): ${registered} số có Viber trong ${synced} số đã đồng bộ.`,
   // #endregion errors
 } satisfies Catalog;

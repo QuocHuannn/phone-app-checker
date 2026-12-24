@@ -65,6 +65,7 @@ Install over 0.3.0 with the new `install.sh`; config, sessions and results are k
 
 - **Telegram** is asked about one number at a time, at least 3 seconds apart, without touching your contacts (see Fixed). A batch of 10 takes about 30 seconds.
 - **Every lookup is paced and counted, even when it fails.** Numbers count against the daily cap as soon as they are sent. Errors, throttles, timeouts, a crash and a forced quit used to be free, and a failed lookup could be followed by the next one without the usual pause.
+- **A daily cap holds for every calendar day.** A batch that is still out at midnight counts for both days, also when the program is killed during it. While the computer's clock shows an earlier day than the one already counted (after a flight west, or when it was set back), the account waits until that day begins.
 - **Rests are not cut short.** After a throttle an account rests for at least `rateLimitCooldownMs`, also when the app names a shorter time. Only a run that goes on waiting tries again earlier, after a very short wait. Logging in again no longer ends a rest; `account-reset` does, or ending the rest in the menu, after a warning.
 - **Numbers not tried yet go first**, then the ones tried longest ago. Numbers that never get an answer, failed before or were throttled can no longer use up every day's cap on a long list.
 - **Zalo.** Zalo's own "too many requests" and "too many searches" answers now rest the account for 24 hours instead of counting as ordinary errors. The default cap is 30 numbers a day. That is an estimate from one user's report of a search lock; Zalo publishes no limit.
@@ -87,7 +88,7 @@ Install over 0.3.0 with the new `install.sh`; config, sessions and results are k
 - Durations and dates follow the menu language. Colours can be read on light windows and on windows whose background is unknown.
 - Logging in offers a ready-made name, says what each app needs, warns against using a main account, and ends with what the account can do today. You can leave a waiting login with `Esc` or `b`.
 - The two Telegram codes are saved only once a login worked with them, are asked again when Telegram refuses them, and can be changed in the menu.
-- **Ctrl+C is a stop, not a failure**, and the check can go on at once. An account that is still connecting when you stop sends nothing more. Cancelling a login question exits with code 130 and no error.
+- **Ctrl+C is a stop, not a failure**, and the check can go on at once. The program waits for every batch it has sent, also with several accounts at work, says how long that can take at most, and keeps the answers. An account that is still connecting when you stop sends nothing more. Cancelling a login question exits with code 130 and no error.
 - Apps turned off in the settings are not ticked for a check.
 - Long digit runs that are hidden in titles and names are shown as `*****` instead of `<digits hidden>`, also by the commands.
 
@@ -97,8 +98,10 @@ Install over 0.3.0 with the new `install.sh`; config, sessions and results are k
 
 ### Fixed
 
-- **Telegram could rename and delete your own contacts.** Up to 0.3.0 each number was added as a temporary contact and deleted afterwards. If a number in your list was already in that account's Telegram contacts, your contact could be renamed to `chk…` and then deleted. Lookups no longer touch contacts at all. Saved Telegram answers stay valid. The program cannot bring lost contacts back: [what to look for in your account](docs/telegram-setup.md#contacts-left-or-changed-by-version-030-and-earlier).
-- **A batch that ends with an error keeps its answers.** On Telegram, numbers that were not asked yet no longer count as failed, and a dropped connection or a server error no longer sends the same lookup again.
+- **Telegram could rename and delete your own contacts.** Up to 0.3.0 each number was added as a temporary contact and deleted afterwards. If a number in your list was already in that account's Telegram contacts, your contact could be renamed to `chk…` and then deleted. Lookups no longer touch contacts at all; they go one number at a time, at least 3 seconds apart whatever the config says. Saved Telegram answers stay valid. The program cannot bring lost contacts back: [what to look for in your account](docs/telegram-setup.md#contacts-left-or-changed-by-version-030-and-earlier).
+- **A batch that ends with an error keeps its answers** (Telegram, Zalo, LINE, Threema). Numbers that were not asked yet no longer count as failed, and on Telegram a dropped connection or a server error no longer sends the same lookup again.
+- **One bad number no longer stops an account.** A batch that brought answers before an error counts as a success, so an account that works is not dropped, and the number that failed is given up on after two tries. A number that is always throttled no longer holds up the others of its batch.
+- **Frozen Telegram accounts.** When Telegram has frozen the account, the program says so, stops using it and tells you to appeal. It used to call this a temporary limit and try again after every rest.
 - **Hung connections.** Opening an account and checking a batch have time limits, so an app that stops answering can no longer hold up a run for ever.
 - **A second window next to a running check.** Opening the menu, `accounts` or `report` while a check runs in another window can no longer damage the results database.
 - **The menu stays open** after it has shown a file in Finder or opened the Telegram page.
@@ -108,7 +111,12 @@ Install over 0.3.0 with the new `install.sh`; config, sessions and results are k
 - **Report file.** A missing or read-only folder is refused before the check starts. If the file is replaced by something else during a check, the report goes beside it (`report-2.csv`) and the program says so. A full disk no longer leaves a cut-off report.
 - Unticking every app no longer ticks them all again, and pasted text no longer triggers keys.
 - Reports written by 0.1.0, or saved again as UTF-8 by a spreadsheet, are recognised and updated without `--force`.
-- An account that cannot connect no longer makes its numbers look faulty, and results are saved before the connection is closed.
+- An account that cannot connect no longer makes its numbers look faulty, and results are saved before the connection is closed, also those other accounts bring in while it closes.
+- **Ctrl+C stops sooner.** Telegram, Zalo, LINE and Threema are asked about no further number; the rest of the batch stays unfinished and does not count as failed. Up to nine more Telegram numbers used to be asked.
+- **Logins in your language.** Viber, Matrix and Zalo logins showed some English sentences in the other languages, and a few failures did not say what to do next.
+- `accounts` and the accounts screen say until when an account waits when the clock shows a day before the one it last worked on. They used to call it ready, or its limit used up.
+- A program that is ended by force right after a short wait for the app no longer forgets the full rest.
+- When 99 backups of the config file are in the way of an upgrade, the message says so.
 - Closing the Terminal window during a check stops it gently: it saves the current batch and writes the report. Only a second Ctrl-C (or SIGTERM) quits at once.
 - A full disk or a folder that cannot be written is no longer reported as a damaged database: the message names the problem and says that the saved results are intact. This also holds during the upgrade.
 - Long waits follow the clock after sleep or a clock change, and flying west no longer resets the daily usage.

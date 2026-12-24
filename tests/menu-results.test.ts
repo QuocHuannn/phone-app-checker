@@ -167,6 +167,9 @@ describe('the closing screen', () => {
     const locked = app('telegram', { left: 115, unknown: 115, reasons: [{ kind: 'no_accounts' }] });
     const accounts = [account('telegram', 'disabled'), account('zalo', 'ready')];
     expect(textOf(panelOf(outcomeOf([locked, CAPPED], 'stopped'), { canContinue: true, accounts }))).toContain('Từ 25/12 00:00, bấm C');
+    const alone = textOf(panelOf(outcomeOf([locked], 'stopped'), { canContinue: true, accounts }));
+    expect(alone).toContain('Hãy bấm 3');
+    expect(alone).not.toContain('Làm tiếp ngay bây giờ');
   });
 
   it('a finished run is a plain success: how long it took, no reasons, nothing left to do', () => {

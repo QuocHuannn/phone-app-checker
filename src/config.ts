@@ -420,7 +420,7 @@ export function loadConfig(path?: string, home?: string, onUpgrade: (backup: str
       backup = writeConfigBackup(file, upgrade.version, upgrade.text);
       writePrivateFileAtomic(file, `${JSON.stringify(raw, null, 2)}\n`);
     } catch (error) {
-      fail(`${file}: cannot save the upgraded config (${(error as NodeJS.ErrnoException).code ?? 'write error'})`, 'errCfgNotUpgraded');
+      fail(`${file}: cannot save the upgraded config (${(error as NodeJS.ErrnoException).code ?? (error as Error).message})`, 'errCfgNotUpgraded');
     }
     onUpgrade(backup);
   }

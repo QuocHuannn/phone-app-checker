@@ -9,6 +9,7 @@ import type { Lang } from '../src/i18n/index.ts';
 import { SheetError } from '../src/input.ts';
 import { acquireRunLock } from '../src/lock.ts';
 import { hostData, type HostData } from '../src/menu/data.ts';
+import { appChoice } from '../src/menu/lookup.ts';
 import { localDay, nextLocalMidnight, Store, type AccountState } from '../src/store.ts';
 import type { Adapter, App, CheckStatus } from '../src/types.ts';
 import { scriptedTerminal } from './helpers/menu-io.ts';
@@ -124,6 +125,25 @@ describe('accountViews', () => {
     record('zalo', 'z', { usedToday: 30, cooldownUntil: NOW + HOUR });
     time = NOW + 24 * HOUR;
     expect(data().accountViews()).toMatchObject([{ state: 'ready', usedToday: 0 }]);
+  });
+
+  it('counts what a killed run may have asked after midnight, as the next check will', () => {
+    configure({ dailyCap: 30, batchSize: 10 });
+    session('zalo', 'z');
+    record('zalo', 'z', { usedToday: 25, batchOut: true });
+    time = NOW + 24 * HOUR;
+    expect(data().accountViews()).toMatchObject([{ usedToday: 10, roomToday: 20, usageResetsAt: nextLocalMidnight(time) }]);
+  });
+
+  it('gives an account no room while the clock shows a day before the one it counts, and says when it has some', () => {
+    configure({ dailyCap: 30 });
+    session('zalo', 'z');
+    record('zalo', 'z', { usedToday: 12 });
+    time = NOW - 24 * HOUR;
+    const views = data().accountViews();
+    expect(views).toMatchObject([{ state: 'ready', usedToday: 12, roomToday: 0, usageResetsAt: nextLocalMidnight(time) }]);
+    // The screens that offer a check go by that.
+    expect(appChoice('zalo', true, views)).toMatchObject({ state: 'used_up', again: nextLocalMidnight(time) });
   });
 
   it('looking never creates the database', () => {

@@ -143,7 +143,7 @@ export function registerTrial(program: Command, context: CommandContext): void {
             watchAccounts?.(event);
             progress?.update(event);
           },
-          onStopping: () => progress?.stopping(),
+          ...(progress === undefined ? {} : { onStopping: () => progress.stopping() }),
         });
         progress?.finish();
         const finished = now();

@@ -2,14 +2,16 @@ import { chmod, mkdir, readFile, rm, stat } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
 import { LoginQRCallbackEventType, Zalo, ZaloApiError } from 'zca-js';
 import type { API, Credentials, LoginQRCallbackEvent } from 'zca-js';
-import { translator, type Translator } from '../i18n/index.ts';
+import { DEFAULT_LANG, translate, translator, type Lang } from '../i18n/index.ts';
 import { openPicture } from '../open-url.ts';
 import { hasPrivateMode } from '../platform.ts';
 import { writePrivateFileAtomic } from '../private-file.ts';
 import { qrMatrixFromPng } from '../qr-png.ts';
 import { QrScreen } from '../qr.ts';
-import { UserError } from '../user-error.ts';
+import { systemMessage, UserError } from '../user-error.ts';
 import { assertNotStopped, untilStopped } from './login-stop.ts';
+import { askOneByOne } from './one-by-one.ts';
+import { reasonIn } from './reason.ts';
 import {
   AccountBanned,
   RateLimited,
@@ -143,26 +145,29 @@ function isThrottled(err: ZaloApiError): boolean {
 }
 
 /** A Zalo failure in terms of the scheduler and in the person's language; anything not recognised is returned as it is. */
-function translateError(err: unknown, say: Translator, account: string, partial?: Map<string, CheckStatus>): unknown {
+function translateError(err: unknown, lang: Lang | undefined, account: string, partial?: Map<string, CheckStatus>): unknown {
+  const say = translator(lang);
   // What `AbortSignal.timeout` rejects with.
   if (err instanceof Error && err.name === 'TimeoutError') {
     return new Error(say('zaloErrTimeout', { seconds: REQUEST_TIMEOUT_MS / 1000 }), { cause: err });
   }
   if (!(err instanceof ZaloApiError)) return err;
-  if (isThrottled(err)) return new RateLimited(say('zaloErrThrottled', { reason: describe(err) }), undefined, partial);
+  if (isThrottled(err)) return new RateLimited(say('zaloErrThrottled', { reason: reasonIn(lang, err, describe(err)) }), undefined, partial);
   const status = httpStatus(err);
   if (status === 401 || status === 403 || Object.hasOwn(LOGIN_REJECTED_MESSAGES, err.message)) {
-    return new AccountBanned(say('zaloErrSession', { account, reason: describe(err) }), partial);
+    return new AccountBanned(say('zaloErrSession', { account, reason: reasonIn(lang, err, describe(err)) }), partial);
   }
   return err;
 }
 
 /** Why a QR login failed, with what to do next. */
-function loginError(err: unknown, say: Translator): Error {
-  const known = translateError(err, say, '');
+function loginError(err: unknown, lang: Lang = DEFAULT_LANG): Error {
+  const known = translateError(err, lang, '');
   // A rejection here is about the new login, not about a saved session, so it gets the login wording.
   if (known !== err && !(known instanceof AccountBanned)) return known as Error;
-  return new Error(say('zaloErrLogin', { reason: describe(err) }), { cause: err });
+  // Without a connection there is nothing to look at on the phone.
+  const refused = err instanceof Error && !(err instanceof ZaloApiError) ? systemMessage(err, lang) : undefined;
+  return new Error(refused ?? translate(lang, 'zaloErrLogin', { reason: reasonIn(lang, err, describe(err)) }), { cause: err });
 }
 
 class ZaloSession implements Session {
@@ -174,20 +179,17 @@ class ZaloSession implements Session {
     this.#ctx = ctx;
   }
 
-  async check(numbers: PhoneNumber[]): Promise<Map<string, CheckStatus>> {
-    const results = new Map<string, CheckStatus>();
-    for (const number of numbers) {
-      // Out-of-scope or malformed numbers are left out and reported as `unknown`.
-      if (!VN_E164.test(number.e164)) continue;
-      try {
-        results.set(number.e164, await this.#lookup(number.e164));
-      } catch (err) {
-        const known = translateError(err, translator(this.#ctx.lang), this.#ctx.account, results);
-        if (known === err) this.#ctx.log(`zalo lookup failed for ${maskPhone(number.e164)}: ${describe(err)}`);
-        throw known;
-      }
-    }
-    return results;
+  async check(numbers: PhoneNumber[], stop?: AbortSignal): Promise<Map<string, CheckStatus>> {
+    return askOneByOne(numbers, {
+      stop,
+      valid: VN_E164,
+      ask: (e164) => this.#lookup(e164),
+      explain: (err, e164, answers) => {
+        const known = translateError(err, this.#ctx.lang, this.#ctx.account, answers);
+        if (known === err) this.#ctx.log(`zalo lookup failed for ${maskPhone(e164)}: ${describe(err)}`);
+        return known;
+      },
+    });
   }
 
   async #lookup(e164: string): Promise<CheckStatus> {
@@ -219,7 +221,7 @@ function describe(err: unknown): string {
  * Open the QR picture in the default viewer, only when it is safe to: a terminal on stdout, and a private
  * regular file inside this account's own directory. Never throws; false when not opened.
  */
-async function openQrPicture(path: string, accountDir: string): Promise<boolean> {
+export async function openQrPicture(path: string, accountDir: string): Promise<boolean> {
   try {
     const info = await stat(path);
     const inside = resolve(path).startsWith(`${resolve(accountDir)}${sep}`);
@@ -238,7 +240,7 @@ export const zaloAdapter: Adapter = {
     const say = translator(ctx.lang);
     const screen = new QrScreen({ lang: ctx.lang, write: ctx.log, ...(ctx.signal === undefined ? {} : { waiting: say('spinWaitingLeave') }) });
     let shown = 0;
-    const state: { captured?: StoredCredentials; declined: boolean; gaveUp: boolean; retries: number } = {
+    const state: { captured?: StoredCredentials; declined: boolean; gaveUp: boolean; notSaved?: unknown; retries: number } = {
       declined: false,
       gaveUp: false,
       retries: 0,
@@ -271,7 +273,7 @@ export const zaloAdapter: Adapter = {
           if (await openQrPicture(qrPath, ctx.accountDir)) ctx.log(say('zaloQrOpened'));
         })
         .catch((err: unknown) => {
-          ctx.log(`Could not write the QR image: ${describe(err)}`);
+          state.notSaved = err;
           event.actions.abort();
         });
     };
@@ -321,7 +323,8 @@ export const zaloAdapter: Adapter = {
       assertNotStopped(ctx.signal);
       if (state.declined) throw new Error(say('zaloQrDeclined'));
       if (state.gaveUp) throw new Error(say('zaloQrGaveUp'));
-      throw loginError(err, say);
+      if (state.notSaved !== undefined) throw new Error(say('zaloQrNotSaved'), { cause: state.notSaved });
+      throw loginError(err, ctx.lang);
     } finally {
       screen.clear();
       await rm(qrPath, { force: true });
@@ -338,7 +341,7 @@ export const zaloAdapter: Adapter = {
     try {
       api = await createClient().login(credentials);
     } catch (err) {
-      throw translateError(err, translator(ctx.lang), ctx.account);
+      throw translateError(err, ctx.lang, ctx.account);
     }
     return new ZaloSession(api, ctx);
   },

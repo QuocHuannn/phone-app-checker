@@ -50,6 +50,18 @@ export interface ProgressEvent {
   work?: AppWork;
   /** False when the run stops as soon as every account rests or is at its cap (`--no-wait`). */
   waitsWhenBlocked?: boolean;
+  /** When the batches that are out are over at the latest: a run that is stopped waits for them. Absent when none is out. */
+  batchesEndBy?: number;
+}
+
+const MINUTE = 60_000;
+
+/** How long a run that is stopped still waits at most, from the last report of every app; `undefined` when nothing is out. */
+export function stopLimit(events: Iterable<ProgressEvent>, now: number, tr: Translator): string | undefined {
+  let until = now;
+  for (const { batchesEndBy = now } of events) until = Math.max(until, batchesEndBy);
+  if (until === now) return undefined;
+  return tr('dashStoppingLimit', { time: formatDuration(Math.ceil((until - now) / MINUTE) * MINUTE, tr) });
 }
 
 export type ProgressMode = 'bar' | 'lines' | 'plain';
@@ -201,10 +213,16 @@ export class ProgressRenderer {
     }
   }
 
-  /** The user asked to stop: say that the batch still out is waited for, instead of a finish time that no longer holds. */
+  /**
+   * The user asked to stop: say that the batch still out is waited for, and how long at most, instead of a finish time
+   * that no longer holds.
+   */
   stopping(): void {
     this.isStopping = true;
     if (this.timer !== undefined) this.draw();
+    if (this.options.mode === 'bar' || this.finished) return;
+    const limit = stopLimit(this.apps.values(), this.now(), this.tr);
+    if (limit !== undefined) this.options.line(`${this.options.mode === 'plain' ? `${this.clock()} ` : ''}${limit}`);
   }
 
   /**
@@ -488,6 +506,8 @@ export class ProgressRenderer {
     const { ellipsis } = ui.icons;
     const lines = [this.totalsLine(snapshot, width)];
     const finish = this.isStopping ? this.tr('dashStoppingAgain') : this.finishText(snapshot);
+    const limit = this.isStopping ? stopLimit(this.apps.values(), this.now(), this.tr) : undefined;
+    if (limit !== undefined) lines.push(...wrap(limit, width));
     if (finish !== '') lines.push(...wrap(finish, width));
     if (!layout.table) return [...lines, this.totalCounts(snapshot, width)];
 

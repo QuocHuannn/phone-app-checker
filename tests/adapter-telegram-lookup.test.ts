@@ -5,7 +5,7 @@ import { Long, type TelegramClient } from '@mtcute/node';
 import type * as Mtcute from '@mtcute/node';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { telegramAdapter } from '../src/adapters/telegram.ts';
-import { AccountBanned, LookupFailed, RateLimited, type AdapterContext, type PhoneNumber, type Session } from '../src/types.ts';
+import { AccountBanned, LookupFailed, LookupStopped, RateLimited, type AdapterContext, type PhoneNumber, type Session } from '../src/types.ts';
 
 // The real adapter on the real mtcute client. Only the last step, sending a request to Telegram, is replaced: every
 // request counted here has passed mtcute's own layers, which would sleep on a flood wait or repeat a request.
@@ -68,15 +68,16 @@ const nobody = rpcError(400, 'PHONE_NOT_OCCUPIED');
 
 let dir: string;
 let session: Session;
+let logs: string[];
 
-function ctx(): AdapterContext {
+function ctx(minIntervalMs = 0): AdapterContext {
   return {
     app: 'telegram',
     account: 'tg1',
     accountDir: dir,
-    pacing: { enabled: true, batchSize: 10, dailyCap: 200, minIntervalMs: 0, jitterMs: 0, rateLimitCooldownMs: 1000, errorCooldownMs: 1000 },
+    pacing: { enabled: true, batchSize: 10, dailyCap: 200, minIntervalMs, jitterMs: 0, rateLimitCooldownMs: 1000, errorCooldownMs: 1000 },
     options: { apiId: 1, apiHash: 'hash' },
-    log: () => undefined,
+    log: (message) => logs.push(message),
   };
 }
 
@@ -86,6 +87,7 @@ beforeEach(async () => {
   telegram.sent.length = 0;
   telegram.contacts.clear();
   telegram.answer = () => nobody;
+  logs = [];
   session = await telegramAdapter.open(ctx());
   vi.useFakeTimers();
 });
@@ -150,6 +152,28 @@ describe('Telegram requests are spaced and never repeated', () => {
     for (const [i, at] of times.slice(1).entries()) expect(at - (times[i] ?? 0)).toBeGreaterThanOrEqual(3_000);
   });
 
+  it('leaves them between the last request of one session and the first of the next, whatever the config says', async () => {
+    await check([A]);
+    const outcome = session.check([B]);
+    await vi.advanceTimersToNextTimerAsync();
+    await outcome;
+    // As after an error, or when the program is started again.
+    await session.close();
+    session = await telegramAdapter.open(ctx(500));
+    await check([C]);
+    const [, last, next] = telegram.sent.map((r) => r.at);
+    expect(asked()).toEqual([A, B, C].map(digits));
+    expect(next! - last!).toBeGreaterThanOrEqual(3_000);
+  });
+
+  it('says so when the config asks for less, and only then', async () => {
+    logs = [];
+    for (const minIntervalMs of [3_000, 120_000]) await (await telegramAdapter.open(ctx(minIntervalMs))).close();
+    expect(logs).toEqual([]);
+    await (await telegramAdapter.open({ ...ctx(2_999), lang: 'vi' })).close();
+    expect(logs).toEqual([expect.stringMatching(/minIntervalMs trong file cấu hình là 2999.* 3 giây/)]);
+  });
+
   it('stops at the first flood wait, keeps the answers so far and says who was not asked', async () => {
     telegram.answer = (phone) => (phone === digits(A) ? person() : rpcError(420, 'FLOOD_WAIT_2'));
     const error = await check([A, B, C, D]);
@@ -162,6 +186,8 @@ describe('Telegram requests are spaced and never repeated', () => {
     ['a server error', rpcError(500, 'RPC_CALL_FAIL'), LookupFailed],
     ['an answer it does not know', rpcError(400, 'PHONE_NUMBER_INVALID'), LookupFailed],
     ['a limited account', rpcError(400, 'PEER_FLOOD'), AccountBanned],
+    ['a frozen account', rpcError(420, 'FROZEN_METHOD_INVALID'), AccountBanned],
+    ['a frozen account that may not see this person', rpcError(400, 'FROZEN_PARTICIPANT_MISSING'), AccountBanned],
   ])('stops at %s after one request', async (_name, answer, kind) => {
     telegram.answer = (phone) => (phone === digits(A) ? nobody : answer);
     const error = await check([A, B, C]);
@@ -183,11 +209,44 @@ describe('Telegram requests are spaced and never repeated', () => {
   });
 
   it('sends nothing more when the session is closed during the wait', async () => {
+    await check([D]);
+    telegram.sent.length = 0;
     const outcome = session.check([A, B, C]).catch((e: unknown) => e);
     await vi.advanceTimersByTimeAsync(1_000);
     await session.close();
     expect(await outcome).toMatchObject({ partial: new Map([[A.e164, 'not_found']]), unasked: [B.e164, C.e164] });
     await vi.advanceTimersByTimeAsync(60_000);
     expect(asked()).toEqual([digits(A)]);
+  });
+
+  it.each([
+    ['while it waits for its turn', false],
+    ['while a request is out, whose answer still counts', true],
+  ])('asks nobody else after Ctrl+C %s', async (_name, duringRequest) => {
+    await check([D]);
+    telegram.sent.length = 0;
+    const stop = new AbortController();
+    telegram.answer = () => {
+      if (duringRequest) stop.abort();
+      return person();
+    };
+    const outcome = session.check([A, B, C], stop.signal).catch((e: unknown) => e);
+    // The first request leaves at once; the next one would leave 3 s later.
+    await vi.advanceTimersByTimeAsync(1_000);
+    stop.abort();
+    const error = await outcome;
+    expect(error).toBeInstanceOf(LookupStopped);
+    expect(error).toMatchObject({ partial: new Map([[A.e164, 'yes']]), unasked: [B.e164, C.e164] });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(asked()).toEqual([digits(A)]);
+  });
+
+  it('a stop that comes with the last answer changes nothing', async () => {
+    await check([D]);
+    const stop = new AbortController();
+    telegram.answer = () => (stop.abort(), nobody);
+    const outcome = session.check([A], stop.signal);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await outcome).toEqual(new Map([[A.e164, 'not_found']]));
   });
 });

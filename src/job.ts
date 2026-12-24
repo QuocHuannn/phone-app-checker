@@ -80,8 +80,11 @@ function safeTitle(title: string | undefined): string | undefined {
   return text !== '' && safeLabel(text) === text ? text : undefined;
 }
 
-/** A text with this many digits could be a phone number, and there are few enough of those to try them all against a hash. */
-const NUMBER_DIGITS = 7;
+/**
+ * A text with this many digits could be a phone number: the shortest in use have five. There are few enough of them to try
+ * them all against a hash, because its salt stands beside it.
+ */
+const NUMBER_DIGITS = 5;
 const digest = (salt: string, text: string): string => createHash('sha256').update(`${salt}:${text}`).digest('base64url').slice(0, 22);
 
 /**
@@ -195,16 +198,17 @@ export interface UnfinishedRun {
 
 /**
  * The newest job that is not finished, for "continue". A list that was checked again later counts, app by app, by its newest
- * job, whatever columns that one used: who starts over with another phone or consent column has found the first choice to be
- * wrong, and going on with it would ask people who said no. A check of one app does not finish the others. `hasAccount`: whether an app can be asked now; without an account there
- * is nothing to go on with, unless no app of the job has one.
+ * job: a check of one app does not finish the others. One with another phone or consent column replaces the earlier ones for
+ * every app, also for those it left out: who starts over that way has found the first choice to be wrong, and going on with
+ * it would ask people who said no. `hasAccount`: whether an app can be asked now; without an account there is nothing to go
+ * on with, unless no app of the job has one.
  */
 export function unfinishedRun(dataDir: string, hasAccount: (app: App) => boolean = () => true): UnfinishedRun | undefined {
   const runs = openRunHistory(dataDir)?.list() ?? [];
   for (const [n, run] of runs.entries()) {
     if (run.id === undefined || run.state === 'finished' || isRunning(run, dataDir)) continue;
     const newer = runs.slice(0, n).filter((other) => other.csv === run.csv && other.input?.sheet === run.input?.sheet);
-    const own = run.apps.filter((app) => !newer.some((other) => other.apps.includes(app)));
+    const own = run.apps.filter((app) => !newer.some((other) => other.apps.includes(app) || !sameChoices(other.input, run.input)));
     if (own.length === 0) continue;
     const usable = own.filter(hasAccount);
     const interrupted = run.state === 'running';

@@ -172,6 +172,10 @@ describe('the record of a run', () => {
     expect(readFileSync(join(data, 'runs.json'), 'utf8')).not.toMatch(/Hotline|283\D?822|822\D?1234/);
     // Not as a hash either: all the numbers there are could be tried against one.
     expect(runs()[0]?.input).not.toHaveProperty('titleMark');
+    // The shortest numbers in use have five digits.
+    writeFileSync(list, 'Tổng đài 19 001,n\n0912345678,x\n');
+    await check('--column', '1');
+    expect(runs()[0]?.input).not.toHaveProperty('titleMark');
     // Any other title that is not kept as text has a hash, with a salt of its own each time.
     writeFileSync(list, `${'Số điện thoại của khách hàng thân thiết năm nay'},n\n0912345678,x\n`);
     await check('--column', '1');
@@ -239,6 +243,16 @@ describe('the record of a run', () => {
     configure({ dailyCap: 1000 });
     await check('--consent-column', 'agreed');
     expect(runs().map(({ state }) => state)).toEqual(['finished', 'stopped']);
+    expect(unfinishedRun(data)).toBeUndefined();
+  });
+
+  it('is not offered for the apps either that the later check with a consent column left out', async () => {
+    writeFileSync(list, ['phone,agreed', `${phone(1)},yes`, `${phone(2)},no`, `${phone(3)},yes`].join('\n'));
+    mkdirSync(join(data, 'sessions', 'telegram', 'a'), { recursive: true });
+    configure({ dailyCap: 1 });
+    await check('--apps', 'telegram,zalo');
+    expect(unfinishedRun(data)?.apps).toEqual(['telegram', 'zalo']);
+    await check('--apps', 'telegram', '--consent-column', 'agreed');
     expect(unfinishedRun(data)).toBeUndefined();
   });
 

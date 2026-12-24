@@ -13,7 +13,7 @@ The two newest adapters are the best templates: [`src/adapters/threema.ts`](../s
 
 ## The interface
 
-`src/types.ts` defines `Adapter` (`login`, `open`) and `Session` (`check`). A session answers `yes` or `not_found` for the numbers it could check and leaves the rest out (they stay `unknown`). Signal throttling with `RateLimited` (optionally with a wait time) and an unusable account with `AccountBanned`; both may carry the partial answers already obtained. Anything else is a plain `Error`, which the scheduler handles with `errorCooldownMs`. Never convert an error, or a missing answer, into `not_found`. The messages of `RateLimited` and `AccountBanned` are shown to the user: translate them with `ctx.lang`. An error a person can do something about, such as a setting that is missing, is a `UserError` (`src/user-error.ts`): `message` is the English text of the command line, the menu shows the catalog text of `key`.
+`src/types.ts` defines `Adapter` (`login`, `open`) and `Session` (`check`). A session answers `yes` or `not_found` for the numbers it could check and leaves the rest out (they stay `unknown`). Signal throttling with `RateLimited` (optionally with a wait time) and an unusable account with `AccountBanned`; both may carry the partial answers already obtained. An app that is asked number by number uses `askOneByOne` (`src/adapters/one-by-one.ts`) and passes the `stop` signal of `check` on to it, so that no further number is asked after Ctrl-C. Anything else is a plain `Error`, which the scheduler handles with `errorCooldownMs`. Never convert an error, or a missing answer, into `not_found`. The messages of `RateLimited` and `AccountBanned` are shown to the user: translate them with `ctx.lang`. An error a person can do something about, such as a setting that is missing, is a `UserError` (`src/user-error.ts`): `message` is the English text of the command line, the menu shows the catalog text of `key`.
 
 ## Touchpoints
 
@@ -60,7 +60,7 @@ The two newest adapters are the best templates: [`src/adapters/threema.ts`](../s
 
 ## Pacing defaults
 
-Pick conservative defaults and document them as guesses (platforms publish no limits). Start from `batchSize: 1`, a `dailyCap` of 100 or less, a `minIntervalMs` of seconds, and `maxParallelAccounts: 1`. The scheduler charges the whole batch to `dailyCap` and starts the pause before it calls `check`, whatever the outcome, so an adapter must not retry or pace on its own. If the app has a single device or session (Viber), the dispatcher must be forced to 1 and a higher config value rejected.
+Pick conservative defaults and document them as guesses (platforms publish no limits). Start from `batchSize: 1`, a `dailyCap` of 100 or less, a `minIntervalMs` of seconds, and `maxParallelAccounts: 1`. The scheduler charges the whole batch to `dailyCap` and starts the pause before it calls `check`, whatever the outcome, so an adapter must not retry or pace on its own. If the app is asked with one request per number, use `askOneByOne` (`src/adapters/one-by-one.ts`): it ends the batch at the first error, keeps the answers before it and names the numbers that were not asked, which the scheduler then does not blame. If the app has a single device or session (Viber), the dispatcher must be forced to 1 and a higher config value rejected.
 
 ## Tests
 

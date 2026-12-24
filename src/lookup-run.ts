@@ -1,7 +1,7 @@
 import { accountDirPath, listAccountNames, type Config } from './config.ts';
 import type { Lang, Translator } from './i18n/index.ts';
 import { limitAfterWindowClosed } from './platform.ts';
-import type { ProgressEvent } from './progress.ts';
+import { stopLimit, type ProgressEvent } from './progress.ts';
 import { isFresh, runChecks, type AppRunSummary, type SchedulerOptions } from './scheduler.ts';
 import type { Store, StoredResult } from './store.ts';
 import type { Adapter, App, PhoneNumber } from './types.ts';
@@ -23,7 +23,7 @@ export interface LookupRun extends Pick<SchedulerOptions, 'sleep' | 'random' | '
   tr: Translator;
   lang: Lang;
   onProgress?: (event: ProgressEvent) => void;
-  /** The person asked to stop; the batch that is out is still waited for. */
+  /** The person asked to stop; the batch that is out is still waited for. Whoever listens also says how long at most. */
   onStopping?: () => void;
   /** Ends the process at the second Ctrl+C. */
   exit: (code: number) => void;
@@ -42,11 +42,14 @@ export interface LookupOutcome {
 export async function runLookups(run: LookupRun): Promise<LookupOutcome> {
   const { config, tr, say, now } = run;
   const abort = new AbortController();
+  const reported = new Map<App, ProgressEvent>();
   const stop = (): void => {
     if (abort.signal.aborted) return;
     say(tr('lookupStopping'));
     abort.abort();
-    run.onStopping?.();
+    if (run.onStopping !== undefined) return run.onStopping();
+    const limit = stopLimit(reported.values(), now(), tr);
+    if (limit !== undefined) say(limit);
   };
   let asked = false;
   const interrupt = (): void => {
@@ -72,6 +75,10 @@ export async function runLookups(run: LookupRun): Promise<LookupOutcome> {
   try {
     const summaries = await runChecks({
       ...run,
+      onProgress: (event) => {
+        reported.set(event.app, event);
+        run.onProgress?.(event);
+      },
       signal: abort.signal,
       listAccounts: (app) => listAccountNames(config, app),
       accountDir: (app, name) => accountDirPath(config, app, name),

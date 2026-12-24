@@ -2,12 +2,14 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'n
 import { join } from 'node:path';
 import { BaseClient } from '@evex/linejs/base';
 import { FileStorage } from '@evex/linejs/storage';
-import { translator, type Translator } from '../i18n/index.ts';
+import { translator, type Lang } from '../i18n/index.ts';
 import { writePrivateFileAtomic } from '../private-file.ts';
 import { askHidden, askVisible } from '../prompt.ts';
 import { QrScreen } from '../qr.ts';
 import { UserError } from '../user-error.ts';
 import { assertNotStopped, untilStopped } from './login-stop.ts';
+import { askOneByOne } from './one-by-one.ts';
+import { reasonIn } from './reason.ts';
 import {
   AccountBanned,
   RateLimited,
@@ -17,6 +19,7 @@ import {
   type PhoneNumber,
   type Session,
   maskPhone,
+  terminalSafe,
 } from '../types.ts';
 
 const SETUP_DOC = 'docs/line-setup.md';
@@ -175,10 +178,10 @@ async function prompt(ask: (question: string) => Promise<string>, question: stri
 /**
  * Make library or server text safe to show. linejs up to 3.6.5 puts every response header, including the next
  * access token, and the response body into its message, so those parts are cut off; whatever still looks like a
- * token, key or phone number (a long unbroken run) is masked.
+ * token, key or phone number (a long unbroken run) is masked. Control characters go first: they could split such a run.
  */
 function scrub(text: string): string {
-  return text
+  return terminalSafe(text, Number.POSITIVE_INFINITY)
     .replace(/\s*\b(?:headers|body)=[\s\S]*$/i, '')
     .replace(/[A-Za-z0-9+/_=.:-]{24,}/g, '***')
     .replace(/\+?\d{7,}/g, '***');
@@ -229,7 +232,7 @@ function classify(facts: ErrorFacts): ErrorClass {
 }
 
 function describe(facts: ErrorFacts): string {
-  const parts = [facts.code ?? facts.type ?? 'unknown error'];
+  const parts = [terminalSafe(facts.code ?? facts.type ?? 'unknown error', 60)];
   if (facts.reason) parts.push(scrub(facts.reason).slice(0, 120));
   return parts.join(': ');
 }
@@ -261,8 +264,9 @@ function sessionError(error: unknown, ctx: AdapterContext, lookup?: { e164: stri
 }
 
 /** Why a login failed before LINE issued a token, with what to do next. */
-function loginError(error: unknown, mode: LoginMode, say: Translator): Error {
-  const reason = reasonOf(error);
+function loginError(error: unknown, mode: LoginMode, lang: Lang | undefined): Error {
+  const say = translator(lang);
+  const reason = reasonIn(lang, error, reasonOf(error));
   if (isServiceFailure(error)) return new Error(say('lineErrService'));
   const facts = errorFacts(error);
   // linejs reports a code nobody scanned as its own TimeoutError; the last long poll can end the same way.
@@ -313,23 +317,24 @@ class LineSession implements Session {
     this.ctx = ctx;
   }
 
-  async check(numbers: PhoneNumber[]): Promise<Map<string, CheckStatus>> {
-    const results = new Map<string, CheckStatus>();
-    for (const { e164 } of numbers) {
-      try {
-        // Read-only lookup: resolves a contact without adding a friend or sending anything.
-        const contact = await this.client.relation.findContactByPhoneV3({ phone: e164 });
-        // Only the presence of a mid matters; nothing from the contact is kept.
-        results.set(e164, typeof contact?.mid === 'string' && contact.mid !== '' ? 'yes' : 'unknown');
-      } catch (error) {
-        if (classify(errorFacts(error)) === 'not_found') {
-          results.set(e164, 'not_found');
-          continue;
-        }
-        throw sessionError(error, this.ctx, { e164, partial: results });
-      }
+  async check(numbers: PhoneNumber[], stop?: AbortSignal): Promise<Map<string, CheckStatus>> {
+    return askOneByOne(numbers, {
+      stop,
+      ask: (e164) => this.lookUp(e164),
+      explain: (error, e164, partial) => sessionError(error, this.ctx, { e164, partial }),
+    });
+  }
+
+  private async lookUp(e164: string): Promise<CheckStatus> {
+    try {
+      // Read-only lookup: resolves a contact without adding a friend or sending anything.
+      const contact = await this.client.relation.findContactByPhoneV3({ phone: e164 });
+      // Only the presence of a mid matters; nothing from the contact is kept.
+      return typeof contact?.mid === 'string' && contact.mid !== '' ? 'yes' : 'unknown';
+    } catch (error) {
+      if (classify(errorFacts(error)) === 'not_found') return 'not_found';
+      throw error;
     }
-    return results;
   }
 
   async close(): Promise<void> {
@@ -365,12 +370,12 @@ export const lineAdapter: Adapter = {
       qrCount += 1;
       if (qrCount === 1) ctx.log(say('lineQrTitle'));
       // The link is part of the block the screen redraws, so rotating or removing the code removes it too.
-      const link = say('lineQrUrl', { url });
+      const link = say('lineQrUrl', { url: terminalSafe(url, Number.POSITIVE_INFINITY) });
       screen.show(url, qrCount > 1 ? `${say('qrRefreshed', { count: qrCount })}\n${link}` : link);
     });
     client.on('pincall', (pin) => {
       screen.clear();
-      ctx.log(say('linePin', { pin }));
+      ctx.log(say('linePin', { pin: terminalSafe(pin, 40) }));
     });
 
     // The saved login keeps its refresh token in this file; a login that fails must leave it as it was.
@@ -391,11 +396,11 @@ export const lineAdapter: Adapter = {
       if (!saved) {
         writePrivateFileAtomic(storageFile, storageBefore);
         assertNotStopped(ctx.signal);
-        throw loginError(error, mode, say);
+        throw loginError(error, mode, ctx.lang);
       }
       // LINE has issued the token and it is on disk. Failing now would make a first login throw it away
       // and send the person back to the QR code, which ends this very session.
-      if (ctx.signal?.aborted !== true) ctx.log(say('lineSavedUnchecked', { reason: reasonOf(error) }));
+      if (ctx.signal?.aborted !== true) ctx.log(say('lineSavedUnchecked', { reason: reasonIn(ctx.lang, error, reasonOf(error)) }));
     } finally {
       screen.clear();
       console.log = consoleLog;

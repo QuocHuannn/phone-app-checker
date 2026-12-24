@@ -2,11 +2,9 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { translator } from '../../src/i18n/index.ts';
 import { homeEnv } from '../helpers/home-env.ts';
 import { HOME, offlineProgram, openTerminal, systemPty, type Step, type Terminal } from '../helpers/pty.ts';
 
-const vi = translator('vi');
 let dir: string;
 let terminal: Terminal | undefined;
 

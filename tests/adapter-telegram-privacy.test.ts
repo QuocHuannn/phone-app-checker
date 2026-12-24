@@ -62,7 +62,7 @@ const peerRows = (file: string) => {
   }
 };
 
-const wholeStore = (file: string) =>
+const wholeStore = () =>
   readdirSync(dir)
     .filter((name) => name.startsWith('session.sqlite'))
     .map((name) => readFileSync(join(dir, name)).toString('latin1'))
@@ -79,7 +79,7 @@ describe('telegram session storage keeps no customer profiles', () => {
     const file = join(dir, 'session.sqlite');
     await lookupThrough(createSessionStorage(file));
     expect(peerRows(file)).toEqual([]);
-    const bytes = wholeStore(file);
+    const bytes = wholeStore();
     for (const needle of ['CustomerFirstName', 'CustomerLastName', 'customer_handle', '84901234567']) {
       expect(bytes).not.toContain(needle);
     }
@@ -90,12 +90,12 @@ describe('scrubPeerCache (migration of sessions written by earlier versions)', (
   it('deletes cached peers, reclaims their bytes and reports how many', async () => {
     const file = join(dir, 'session.sqlite');
     await lookupThrough(stockStorage(file));
-    expect(wholeStore(file)).toContain('CustomerFirstName');
+    expect(wholeStore()).toContain('CustomerFirstName');
 
     expect(scrubPeerCache(file)).toBe(1);
     expect(peerRows(file)).toEqual([]);
-    expect(wholeStore(file)).not.toContain('CustomerFirstName');
-    expect(wholeStore(file)).not.toContain('84901234567');
+    expect(wholeStore()).not.toContain('CustomerFirstName');
+    expect(wholeStore()).not.toContain('84901234567');
     expect(scrubPeerCache(file)).toBe(0);
 
     // The session itself (auth keys, state) is untouched.

@@ -184,15 +184,13 @@ describe('catalogs', () => {
   });
 
   it('has no message that nothing uses', () => {
-    // Keys of screens that are being rebuilt in another branch: remove the entry together with the key, or with its new use.
-    const pending = ['tgBackHint'];
     const src = fileURLToPath(new URL('../src/', import.meta.url));
     const code = readdirSync(src, { recursive: true, encoding: 'utf8' })
       .filter((name) => name.endsWith('.ts') && !LANGS.some((lang) => name === join('i18n', `${lang}.ts`)))
       .map((name) => readFileSync(join(src, name), 'utf8'))
       .join('\n');
     // A key is always written out in the code, so its name in quotes is a use.
-    const unused = EN_KEYS.filter((key) => !code.includes(`'${key}'`) && !pending.includes(key));
+    const unused = EN_KEYS.filter((key) => !code.includes(`'${key}'`));
     expect(unused).toEqual([]);
   });
 

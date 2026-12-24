@@ -42,7 +42,7 @@ No extra HTTP/2 setup is needed. `@evex/linejs` creates its own `undici` dispatc
 npm run cli -- login line --account <name>
 ```
 
-The QR code is drawn by the same renderer as the other apps (explicit black-on-white colours, readable on dark and light terminal themes; a too-small window gets an "enlarge the window / Cmd+minus" message instead of a broken code). The link behind it is printed above the code, and the instructions follow the menu language.
+The QR code is drawn by the same renderer as the other apps (explicit black-on-white colours, readable on dark and light terminal themes; a too-small window is told how big it has to be instead of getting a broken code). The link behind it is printed above the code, and the instructions follow the menu language.
 
 Two login modes are supported. Pick one in `checker.config.json`:
 

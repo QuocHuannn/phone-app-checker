@@ -252,6 +252,15 @@ describe('lastJob', () => {
     expect(await data().lastJob()).toBeUndefined();
   });
 
+  it('counts what has no answer, asked or not, as the closing screen does', async () => {
+    configure({ dailyCap: 1 });
+    session('zalo', 'z');
+    answer = () => 'unknown';
+    const closing = await check('--apps', 'zalo', '--no-wait');
+    expect(closing.outcome?.apps).toMatchObject([{ app: 'zalo', left: 3 }]);
+    expect(await data().lastJob()).toMatchObject({ left: 3 });
+  });
+
   it('says when the list was changed since, or is gone', async () => {
     configure({ dailyCap: 1 });
     session('zalo', 'z');

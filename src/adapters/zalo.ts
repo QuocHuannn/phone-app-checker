@@ -7,6 +7,7 @@ import type { API, Credentials, LoginQRCallbackEvent } from 'zca-js';
 import { translator, type Translator } from '../i18n/index.ts';
 import { qrMatrixFromPng } from '../qr-png.ts';
 import { QrScreen } from '../qr.ts';
+import { askOneByOne } from './one-by-one.ts';
 import {
   AccountBanned,
   RateLimited,
@@ -178,19 +179,15 @@ class ZaloSession implements Session {
   }
 
   async check(numbers: PhoneNumber[]): Promise<Map<string, CheckStatus>> {
-    const results = new Map<string, CheckStatus>();
-    for (const number of numbers) {
-      // Out-of-scope or malformed numbers are left out and reported as `unknown`.
-      if (!VN_E164.test(number.e164)) continue;
-      try {
-        results.set(number.e164, await this.#lookup(number.e164));
-      } catch (err) {
-        const known = translateError(err, translator(this.#ctx.lang), this.#ctx.account, results);
-        if (known === err) this.#ctx.log(`zalo lookup failed for ${maskPhone(number.e164)}: ${describe(err)}`);
-        throw known;
-      }
-    }
-    return results;
+    return askOneByOne(numbers, {
+      valid: VN_E164,
+      ask: (e164) => this.#lookup(e164),
+      explain: (err, e164, answers) => {
+        const known = translateError(err, translator(this.#ctx.lang), this.#ctx.account, answers);
+        if (known === err) this.#ctx.log(`zalo lookup failed for ${maskPhone(e164)}: ${describe(err)}`);
+        return known;
+      },
+    });
   }
 
   async #lookup(e164: string): Promise<CheckStatus> {

@@ -132,6 +132,8 @@ export const ms = {
   telegramErrSession: ({ account, code }) => `Telegram menamatkan log masuk ini (${code}). Log masuk semula: login telegram --account ${account}`,
   telegramErrLimited: ({ code }) => `Telegram mengehadkan akaun ini kerana mencari terlalu ramai orang (${code}). Rehatkan akaun beberapa hari, atau gunakan akaun lain`,
   telegramErrThrottled: ({ reason }) => `Telegram sedang mengehadkan carian pada akaun ini (${reason}).`,
+  telegramErrFrozen: ({ code }) => `Telegram telah membekukan akaun ini (${code}). Merehatkan akaun tidak membantu, dan Telegram memadamkan akaun yang dibekukan melainkan rayuan diterima: buka Telegram dengan akaun ini dan hantar rayuan`,
+  telegramSpacingRaised: ({ set, seconds }) => `minIntervalMs dalam fail konfigurasi ialah ${set}. Telegram meminta sekurang-kurangnya ${seconds} saat antara dua carian, jadi program tetap menunggu selama itu.`,
   whatsappErrLoggedOut: ({ account }) =>
     `WhatsApp telah melog keluar peranti dipautkan ini: peranti dibuang pada telefon, atau akaun disekat. Semak WhatsApp pada telefon, kemudian log masuk semula: login whatsapp --account ${account}`,
   whatsappErrForbidden: 'WhatsApp menolak sambungan (403): akaun disekat atau dihadkan. Semak WhatsApp pada telefon sebelum menggunakannya semula',
@@ -424,8 +426,6 @@ export const ms = {
     `${count} ${count === 1 ? 'nombor' : 'nombor'} gagal ${failures} kali dalam larian yang sebaliknya berfungsi; ` +
     'dibiarkan unknown untuk larian ini (tiada akaun diletakkan pada cooldown untuknya)',
   schDropped: ({ account }: { account: string }) => `${account}: digugurkan untuk baki larian ini selepas ralat berulang`,
-  schBatchTimeout: ({ account, count }: { account: string; count: number }) =>
-    `${account}: satu kumpulan ${count} ${count === 1 ? 'nombor' : 'nombor'} tidak kembali tepat pada masanya; nombornya kekal unknown dan dikira dalam had hari ini`,
   schNoUsable: ({ count }: { count: number }) =>
     `tiada akaun boleh guna lagi (dinyahaktifkan atau gagal), ${count} ${count === 1 ? 'nombor' : 'nombor'} tidak disemak`,
   schAllBlockedNowait: ({ count }: { count: number }) =>

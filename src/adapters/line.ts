@@ -6,6 +6,7 @@ import { BaseClient } from '@evex/linejs/base';
 import { FileStorage } from '@evex/linejs/storage';
 import { translator, type Translator } from '../i18n/index.ts';
 import { QrScreen } from '../qr.ts';
+import { askOneByOne } from './one-by-one.ts';
 import {
   AccountBanned,
   RateLimited,
@@ -328,22 +329,22 @@ class LineSession implements Session {
   }
 
   async check(numbers: PhoneNumber[]): Promise<Map<string, CheckStatus>> {
-    const results = new Map<string, CheckStatus>();
-    for (const { e164 } of numbers) {
-      try {
-        // Read-only lookup: resolves a contact without adding a friend or sending anything.
-        const contact = await this.client.relation.findContactByPhoneV3({ phone: e164 });
-        // Only the presence of a mid matters; nothing from the contact is kept.
-        results.set(e164, typeof contact?.mid === 'string' && contact.mid !== '' ? 'yes' : 'unknown');
-      } catch (error) {
-        if (classify(errorFacts(error)) === 'not_found') {
-          results.set(e164, 'not_found');
-          continue;
-        }
-        throw sessionError(error, this.ctx, { e164, partial: results });
-      }
+    return askOneByOne(numbers, {
+      ask: (e164) => this.lookUp(e164),
+      explain: (error, e164, partial) => sessionError(error, this.ctx, { e164, partial }),
+    });
+  }
+
+  private async lookUp(e164: string): Promise<CheckStatus> {
+    try {
+      // Read-only lookup: resolves a contact without adding a friend or sending anything.
+      const contact = await this.client.relation.findContactByPhoneV3({ phone: e164 });
+      // Only the presence of a mid matters; nothing from the contact is kept.
+      return typeof contact?.mid === 'string' && contact.mid !== '' ? 'yes' : 'unknown';
+    } catch (error) {
+      if (classify(errorFacts(error)) === 'not_found') return 'not_found';
+      throw error;
     }
-    return results;
   }
 
   async close(): Promise<void> {

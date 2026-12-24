@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { tl } from '@mtcute/node';
 import type * as Mtcute from '@mtcute/node';
 import { telegramAdapter } from '../src/adapters/telegram.ts';
+import { LANGS } from '../src/i18n/index.ts';
 import { AccountBanned, LookupFailed, RateLimited, type AdapterContext, type PhoneNumber } from '../src/types.ts';
 
 // Test double for the mtcute client only; the adapter and mtcute's tl/RpcError are real. The lookup itself is
@@ -287,6 +288,7 @@ describe('telegram login()', () => {
       ['API_ID_INVALID', 400, 'rejected the api_id / api_hash'],
       ['PHONE_NUMBER_BANNED', 400, 'does not let this phone number log in'],
       ['PHONE_NUMBER_FLOOD', 400, 'blocked further login attempts'],
+      ['FROZEN_METHOD_INVALID', 420, 'has frozen this account'],
       ['SOMETHING_NEW', 400, 'refused the request (SOMETHING_NEW)'],
     ])('%s', async (text, code, wanted) => {
       const error = new tl.RpcError(code, text);
@@ -318,6 +320,15 @@ describe('telegram open()', () => {
     expect(error).toBeInstanceOf(AccountBanned);
     expect((error as Error).message).toContain('login telegram --account tg1');
     expect(fake.instances[0]?.destroyed).toBe(true);
+  });
+
+  it('knows a frozen account when Telegram says so before the first lookup', async () => {
+    fake.getMe = async () => {
+      throw new tl.RpcError(420, 'FROZEN_METHOD_INVALID');
+    };
+    const error = await telegramAdapter.open(ctx()).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(AccountBanned);
+    expect((error as Error).message).toContain('appeal');
   });
 
   it('passes unrelated connection errors through unchanged', async () => {
@@ -370,7 +381,9 @@ describe('telegram time limits', () => {
       throw timedOut();
     };
     const session = await telegramAdapter.open(ctx());
-    const error = await session.check([A]).catch((e: unknown) => e);
+    const outcome = session.check([A]).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(3_000);
+    const error = await outcome;
     expect((error as Error).message).toContain('Telegram did not answer within 30 seconds');
     expect(error).toBeInstanceOf(LookupFailed);
     expect(fake.instances[0]!.calls.map((c) => [c.method, c.timeout])).toEqual([['contacts.resolvePhone', 30_000]]);
@@ -378,20 +391,45 @@ describe('telegram time limits', () => {
 });
 
 describe('telegram check()', () => {
+  // The first lookup of a session waits 3 s.
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const failureOf = async (ctx: AdapterContext): Promise<Error> => {
+    const session = await telegramAdapter.open(ctx);
+    const outcome = session.check([A]).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(3_000);
+    return (await outcome) as Error;
+  };
+
   it('gives the reasons in the language of the run when it has one', async () => {
     fake.onCall = () => {
       throw new tl.RpcError(400, 'PEER_FLOOD');
     };
-    const session = await telegramAdapter.open({ ...ctx(), lang: 'vi' });
-    await expect(session.check([A])).rejects.toThrow('Telegram đã hạn chế tài khoản này vì tra cứu quá nhiều người (PEER_FLOOD)');
+    expect((await failureOf({ ...ctx(), lang: 'vi' })).message).toContain('Telegram đã hạn chế tài khoản này vì tra cứu quá nhiều người (PEER_FLOOD)');
+  });
+
+  it('says that the account is frozen and has to appeal, in every language', async () => {
+    fake.onCall = () => {
+      throw new tl.RpcError(420, 'FROZEN_METHOD_INVALID');
+    };
+    const appeal = { en: 'submit the appeal', vi: 'gửi khiếu nại', id: 'ajukan banding', ms: 'hantar rayuan', ko: '이의를 제기하세요', zh: '提交申诉' };
+    for (const lang of LANGS) {
+      const error = await failureOf({ ...ctx(), lang });
+      expect(error).toBeInstanceOf(AccountBanned);
+      expect(error.message).toContain('FROZEN_METHOD_INVALID');
+      expect(error.message).toContain(appeal[lang]);
+    }
   });
 
   it('treats other flood-class errors as RateLimited without a wait hint', async () => {
     fake.onCall = () => {
       throw new tl.RpcError(420, 'SOMETHING_FLOOD');
     };
-    const session = await telegramAdapter.open(ctx());
-    const error = await session.check([A]).catch((e: unknown) => e);
+    const error = await failureOf(ctx());
     expect(error).toBeInstanceOf(RateLimited);
     expect((error as RateLimited).retryAfterMs).toBeUndefined();
   });

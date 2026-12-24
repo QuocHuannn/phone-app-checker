@@ -132,6 +132,8 @@ export const ko = {
   telegramErrSession: ({ account, code }) => `Telegram이 이 로그인을 종료했습니다 (${code}). 다시 로그인하세요: login telegram --account ${account}`,
   telegramErrLimited: ({ code }) => `너무 많은 사람을 조회하여 Telegram이 이 계정을 제한했습니다 (${code}). 며칠 동안 쉬게 하거나 다른 계정을 사용하세요`,
   telegramErrThrottled: ({ reason }) => `Telegram이 현재 이 계정의 조회를 제한하고 있습니다 (${reason}).`,
+  telegramErrFrozen: ({ code }) => `Telegram이 이 계정을 동결했습니다 (${code}). 쉬게 해도 풀리지 않으며, 이의 제기가 받아들여지지 않으면 Telegram이 동결된 계정을 삭제합니다. 이 계정으로 Telegram을 열고 이의를 제기하세요`,
+  telegramSpacingRaised: ({ set, seconds }) => `설정 파일의 minIntervalMs 값이 ${set}입니다. Telegram은 조회 사이에 최소 ${seconds}초 간격을 요구하므로 프로그램은 그만큼 기다립니다.`,
   whatsappErrLoggedOut: ({ account }) =>
     `WhatsApp이 이 연결된 기기를 로그아웃시켰습니다. 휴대폰에서 기기가 제거되었거나 계정이 차단되었습니다. 휴대폰의 WhatsApp을 확인한 다음 다시 로그인하세요: login whatsapp --account ${account}`,
   whatsappErrForbidden: 'WhatsApp이 연결을 거부했습니다 (403): 계정이 차단되었거나 제한되었습니다. 다시 사용하기 전에 휴대폰의 WhatsApp을 확인하세요',
@@ -423,8 +425,6 @@ export const ko = {
     `정상적으로 작동하는 실행에서 ${count === 1 ? '번호' : '번호'} ${count}개가 ${failures}번 실패했습니다. ` +
     '이번 실행에서는 unknown으로 둡니다 (이로 인해 계정이 쿨다운되지 않습니다)',
   schDropped: ({ account }) => `${account}: 반복된 오류로 이번 실행의 나머지에서 제외되었습니다`,
-  schBatchTimeout: ({ account, count }) =>
-    `${account}: ${count === 1 ? '번호' : '번호'} ${count}개 배치가 제시간에 응답하지 않았습니다. 해당 번호는 unknown으로 유지되며 오늘의 한도에 계산됩니다`,
   schNoUsable: ({ count }) =>
     `사용 가능한 계정이 없습니다 (비활성화되었거나 실패함). ${count === 1 ? '번호' : '번호'} ${count}개가 미확인 상태입니다`,
   schAllBlockedNowait: ({ count }) =>

@@ -8,7 +8,7 @@ import { qrMatrix } from '../src/qr.ts';
 import { qrPng } from './helpers/png.ts';
 import type * as ZcaJs from 'zca-js';
 import { zaloAdapter } from '../src/adapters/zalo.ts';
-import { AccountBanned, RateLimited, type AdapterContext, type PhoneNumber } from '../src/types.ts';
+import { AccountBanned, LookupFailed, RateLimited, type AdapterContext, type PhoneNumber } from '../src/types.ts';
 
 // Test double for the zca-js client only; ZaloApiError and the QR event enum are real.
 const fake = vi.hoisted(() => ({
@@ -40,6 +40,7 @@ vi.mock('zca-js', async (importOriginal) => {
 
 const A: PhoneNumber = { e164: '+84901234567', country: 'VN' };
 const B: PhoneNumber = { e164: '+84912345678', country: 'VN' };
+const C: PhoneNumber = { e164: '+84923456789', country: 'VN' };
 const SG: PhoneNumber = { e164: '+6591234567', country: 'SG' };
 
 const CREDENTIALS = { imei: 'imei-1', userAgent: 'UA/1.0', cookie: [{ key: 'a', value: 'b' }], language: 'vi' };
@@ -203,6 +204,23 @@ describe('zalo check()', () => {
     await expect((await session()).check([A])).rejects.toThrow(/status code 500/);
     expect(logs.join('\n')).not.toContain(A.e164);
     expect(logs.join('\n')).toContain('+8490****567');
+  });
+
+  it.each([
+    ['an ordinary error', 'Request failed with status code 500', LookupFailed],
+    ['a throttle', 'Request failed with status code 429', RateLimited],
+    ['a rejected session', 'Request failed with status code 401', AccountBanned],
+  ])('keeps the answers before %s and names the numbers it did not ask about', async (_name, message, kind) => {
+    const queried: string[] = [];
+    fake.findUser = async (phone) => {
+      queried.push(phone);
+      if (phone === '84901234567') return { uid: '1' };
+      throw new ZaloApiError(message);
+    };
+    const error = await (await session()).check([A, SG, B, C]).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(kind);
+    expect(error).toMatchObject({ partial: new Map([[A.e164, 'yes']]), unasked: [SG.e164, C.e164] });
+    expect(queried).toEqual(['84901234567', '84912345678']);
   });
 
   it('does not guess when the response has neither error nor uid', async () => {

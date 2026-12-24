@@ -131,6 +131,8 @@ export const zh = {
   telegramErrSession: ({ account, code }) => `Telegram 已结束此次登录 (${code})。请重新登录: login telegram --account ${account}`,
   telegramErrLimited: ({ code }) => `由于查询的人数过多，Telegram 已限制此账号 (${code})。请让账号休息几天，或改用其他账号`,
   telegramErrThrottled: ({ reason }) => `Telegram 目前正在限制此账号的查询 (${reason})。`,
+  telegramErrFrozen: ({ code }) => `Telegram 已冻结此账号 (${code})。让账号休息没有用; 除非申诉被接受，Telegram 会删除被冻结的账号: 请用此账号打开 Telegram 并提交申诉`,
+  telegramSpacingRaised: ({ set, seconds }) => `配置文件中的 minIntervalMs 为 ${set}。Telegram 要求两次查询之间至少间隔 ${seconds} 秒，因此程序仍会等待这么久。`,
   whatsappErrLoggedOut: ({ account }) =>
     `WhatsApp 已让此关联设备退出登录: 设备在手机上被移除，或账号被封禁。请在手机上检查 WhatsApp，然后重新登录: login whatsapp --account ${account}`,
   whatsappErrForbidden: 'WhatsApp 拒绝了连接 (403): 账号被封禁或受限。再次使用前请先在手机上检查 WhatsApp',
@@ -415,8 +417,6 @@ export const zh = {
     `${count} ${count === 1 ? '个号码' : '个号码'}在一次正常的运行中失败了 ${failures} 次；` +
     '本次运行将它们留为 unknown (不会因此让任何账号进入冷却)',
   schDropped: ({ account }) => `${account}: 因反复出错，本次运行剩余时间不再使用`,
-  schBatchTimeout: ({ account, count }) =>
-    `${account}: 一批 ${count} ${count === 1 ? '个号码' : '个号码'}未及时返回；这些号码保持 unknown 且计入今日上限`,
   schNoUsable: ({ count }) =>
     `没有可用账号 (已禁用或出错)，${count} ${count === 1 ? '个号码' : '个号码'}未检查`,
   schAllBlockedNowait: ({ count }) =>

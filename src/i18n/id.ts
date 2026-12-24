@@ -132,6 +132,8 @@ export const id = {
   telegramErrSession: ({ account, code }) => `Telegram mengakhiri login ini (${code}). Login lagi: login telegram --account ${account}`,
   telegramErrLimited: ({ code }) => `Telegram membatasi akun ini karena mencari terlalu banyak orang (${code}). Istirahatkan akun beberapa hari, atau pakai akun lain`,
   telegramErrThrottled: ({ reason }) => `Telegram sedang membatasi pencarian pada akun ini (${reason}).`,
+  telegramErrFrozen: ({ code }) => `Telegram membekukan akun ini (${code}). Mengistirahatkan akun tidak membantu, dan Telegram menghapus akun yang dibekukan kecuali bandingnya diterima: buka Telegram dengan akun ini dan ajukan banding`,
+  telegramSpacingRaised: ({ set, seconds }) => `minIntervalMs di file konfigurasi adalah ${set}. Telegram meminta jeda minimal ${seconds} detik di antara dua pencarian, jadi program tetap menunggu selama itu.`,
   whatsappErrLoggedOut: ({ account }) =>
     `WhatsApp mengeluarkan perangkat tertaut ini: perangkat dihapus di ponsel, atau akun diblokir. Periksa WhatsApp di ponsel, lalu login lagi: login whatsapp --account ${account}`,
   whatsappErrForbidden: 'WhatsApp menolak koneksi (403): akun diblokir atau dibatasi. Periksa WhatsApp di ponsel sebelum memakainya lagi',
@@ -424,8 +426,6 @@ export const id = {
     `${count} ${count === 1 ? 'nomor' : 'nomor'} gagal ${failures} kali di run yang selain itu berjalan normal; ` +
     'dibiarkan unknown untuk run ini (tidak ada akun yang kena cooldown karenanya)',
   schDropped: ({ account }) => `${account}: dikeluarkan untuk sisa run ini setelah error berulang`,
-  schBatchTimeout: ({ account, count }) =>
-    `${account}: satu batch berisi ${count} ${count === 1 ? 'nomor' : 'nomor'} tidak kembali tepat waktu; nomornya tetap unknown dan dihitung terhadap batas harian`,
   schNoUsable: ({ count }) =>
     `tidak ada akun yang bisa dipakai (nonaktif atau bermasalah), ${count} ${count === 1 ? 'nomor' : 'nomor'} tidak diperiksa`,
   schAllBlockedNowait: ({ count }) =>

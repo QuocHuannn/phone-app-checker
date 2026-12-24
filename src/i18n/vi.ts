@@ -132,6 +132,8 @@ export const vi = {
   telegramErrSession: ({ account, code }) => `Telegram đã kết thúc phiên đăng nhập này (${code}). Hãy đăng nhập lại: login telegram --account ${account}`,
   telegramErrLimited: ({ code }) => `Telegram đã hạn chế tài khoản này vì tra cứu quá nhiều người (${code}). Hãy để tài khoản nghỉ vài ngày hoặc dùng tài khoản khác`,
   telegramErrThrottled: ({ reason }) => `Telegram đang tạm giới hạn việc tra cứu của tài khoản này (${reason}).`,
+  telegramErrFrozen: ({ code }) => `Telegram đã đóng băng tài khoản này (${code}). Để tài khoản nghỉ không có tác dụng, và Telegram sẽ xóa tài khoản bị đóng băng nếu khiếu nại không được chấp nhận: hãy mở Telegram bằng tài khoản này và gửi khiếu nại`,
+  telegramSpacingRaised: ({ set, seconds }) => `minIntervalMs trong file cấu hình là ${set}. Telegram yêu cầu ít nhất ${seconds} giây giữa hai lần tra cứu, nên chương trình vẫn đợi đủ chừng đó.`,
   whatsappErrLoggedOut: ({ account }) =>
     `WhatsApp đã đăng xuất thiết bị liên kết này: thiết bị bị gỡ trên điện thoại, hoặc tài khoản bị cấm. Hãy kiểm tra WhatsApp trên điện thoại rồi đăng nhập lại: login whatsapp --account ${account}`,
   whatsappErrForbidden: 'WhatsApp từ chối kết nối (403): tài khoản bị cấm hoặc bị hạn chế. Hãy kiểm tra WhatsApp trên điện thoại trước khi dùng lại',
@@ -423,8 +425,6 @@ export const vi = {
     `${count} ${count === 1 ? 'số' : 'số'} thất bại ${failures} lần trong một lần chạy vốn bình thường; ` +
     'để chúng ở trạng thái unknown trong lần chạy này (không tài khoản nào bị cooldown vì việc này)',
   schDropped: ({ account }) => `${account}: bị loại khỏi phần còn lại của lần chạy này sau nhiều lỗi lặp lại`,
-  schBatchTimeout: ({ account, count }) =>
-    `${account}: một đợt ${count} ${count === 1 ? 'số' : 'số'} không phản hồi kịp thời; các số đó vẫn ở trạng thái unknown và tính vào hạn mức hôm nay`,
   schNoUsable: ({ count }) =>
     `không còn tài khoản dùng được (bị disabled hoặc lỗi), ${count} ${count === 1 ? 'số' : 'số'} chưa kiểm tra`,
   schAllBlockedNowait: ({ count }) =>

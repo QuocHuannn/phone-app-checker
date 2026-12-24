@@ -168,6 +168,10 @@ export const en = {
   telegramErrLimited: ({ code }: { code: string }) =>
     `Telegram has limited this account for looking up too many people (${code}). Let it rest for some days, or use another account`,
   telegramErrThrottled: ({ reason }: { reason: string }) => `Telegram is limiting lookups on this account for now (${reason}).`,
+  telegramErrFrozen: ({ code }: { code: string }) =>
+    `Telegram has frozen this account (${code}). Resting does not help, and Telegram deletes a frozen account unless an appeal is accepted: open Telegram on this account and submit the appeal`,
+  telegramSpacingRaised: ({ set, seconds }: { set: number; seconds: number }) =>
+    `minIntervalMs is ${set} in the config. Telegram asks for at least ${seconds} seconds between two lookups, so the program waits that long.`,
   whatsappErrLoggedOut: ({ account }: { account: string }) =>
     `WhatsApp logged this linked device out: it was removed on the phone, or the account is banned. Check WhatsApp on the phone, then log in again: login whatsapp --account ${account}`,
   whatsappErrForbidden: 'WhatsApp refused the connection (403): the account is banned or restricted. Check WhatsApp on the phone before using it again',
@@ -482,8 +486,6 @@ export const en = {
     `${count} ${count === 1 ? 'number' : 'numbers'} failed ${failures} times in a run that otherwise works; ` +
     'leaving them unknown for this run (no account is put on cooldown for it)',
   schDropped: ({ account }: { account: string }) => `${account}: dropped for the rest of this run after repeated errors`,
-  schBatchTimeout: ({ account, count }: { account: string; count: number }) =>
-    `${account}: a batch of ${count} ${count === 1 ? 'number' : 'numbers'} did not return in time; its numbers stay unknown and count against today's cap`,
   schNoUsable: ({ count }: { count: number }) =>
     `no usable account left (disabled or failing), ${count} ${count === 1 ? 'number' : 'numbers'} unchecked`,
   schAllBlockedNowait: ({ count }: { count: number }) =>

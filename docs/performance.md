@@ -79,7 +79,7 @@ Re-measure after `npm run build` with `npm run bench:startup`.
 - So parallelism pays only when the batch time is large compared with the pacing pause. The `accounts` command shows each account's average and last batch time (stored per account from 0.2.0 on): measure first, then raise `maxParallelAccounts` one step at a time.
 - More simultaneous sessions mean more ban exposure: see [responsible-use.md](responsible-use.md).
 
-Invariants proven by tests on a virtual clock: one batch in flight per account, per-account pacing, every batch charged to the daily cap before it is sent (never exceeded with batches in flight), Viber forced to one, and Ctrl-C. With K = 1 Ctrl-C waits for the batch in flight up to its time limit; with K > 1 batches get 30 s to return and commit, and any that do not are abandoned, their numbers stay `unknown` and are charged to the cap, so a rerun repeats at most K batches.
+Invariants proven by tests on a virtual clock: one batch in flight per account, per-account pacing, every batch charged to the daily cap before it is sent (never exceeded with batches in flight), Viber forced to one, and Ctrl-C. Ctrl-C waits for every batch in flight up to its own time limit; the numbers of one that does not return stay `unknown` and are charged to the cap, so a rerun repeats at most K batches.
 
 ## Not measured
 

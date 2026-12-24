@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import { MtTimeoutError, NodePlatform, TelegramClient, tl, type ConnectionState, type User } from '@mtcute/node';
 import {
   AccountBanned,
-  LookupFailed,
   RateLimited,
   maskPhone,
   terminalSafe,
@@ -17,6 +16,7 @@ import { askHidden, askVisible } from '../prompt.ts';
 import { translator, type Translator } from '../i18n/index.ts';
 import { QrScreen } from '../qr.ts';
 import { createUi, formatDuration, Spinner } from '../ui.ts';
+import { askOneByOne } from './one-by-one.ts';
 import { readTelegramCredentials } from './telegram-credentials.ts';
 import { createSessionStorage, scrubPeerCache } from './telegram-storage.ts';
 
@@ -27,7 +27,7 @@ const QR_LOGIN_TIMEOUT_MS = 300_000;
 const ANSWER_TIMEOUT_MS = 30_000;
 /** Shorter: whatever closing a client that is being discarded brings, nobody needs to wait for it. */
 const CLEANUP_TIMEOUT_MS = 10_000;
-/** Telegram asks for at most one `contacts.resolvePhone` in 3 seconds. */
+/** Telegram asks for at most one `contacts.resolvePhone` in 3 seconds. No setting makes the wait shorter. */
 const LOOKUP_SPACING_MS = 3_000;
 
 /**
@@ -58,6 +58,12 @@ const BANNED_ERRORS: Record<string, 'limited' | 'session' | 'closed' | undefined
   USER_DEACTIVATED: 'closed',
   USER_DEACTIVATED_BAN: 'closed',
 };
+
+/**
+ * Telegram froze the account for breaking its rules: it can only read, and it is deleted unless an appeal is accepted.
+ * Documented are FROZEN_METHOD_INVALID and FROZEN_PARTICIPANT_MISSING (https://core.telegram.org/api/auth#frozen-accounts).
+ */
+const FROZEN_ERROR = /^FROZEN_/;
 
 /** The connection to Telegram went away while a lookup was waiting for its answer. */
 class ConnectionDropped extends Error {
@@ -178,6 +184,8 @@ function translateError(err: unknown, ctx: AdapterContext, partial?: Map<string,
   }
   const text: string = err.text;
   const code = terminalSafe(text, 60);
+  // Before the flood errors: FROZEN_METHOD_INVALID has their number (420), and no rest ends it.
+  if (FROZEN_ERROR.test(text)) return new AccountBanned(say('telegramErrFrozen', { code }), partial);
   const banned = Object.hasOwn(BANNED_ERRORS, text) ? BANNED_ERRORS[text] : undefined;
   if (banned === 'limited') return new AccountBanned(say('telegramErrLimited', { code }), partial);
   if (banned === 'closed') return new AccountBanned(say('telegramErrBanned'), partial);
@@ -201,6 +209,7 @@ export function friendlyLoginError(err: unknown, say: Translator): unknown {
   const text: string = err.text;
   if (err.is('FLOOD_WAIT_%d') || err.is('FLOOD_PREMIUM_WAIT_%d')) return fail(say('telegramErrFlood', { wait: formatDuration(err.seconds * 1000) }));
   if (/^(PHONE|NETWORK|USER)_MIGRATE_\d+$/.test(text)) return fail(say('telegramErrMigrate'));
+  if (FROZEN_ERROR.test(text)) return fail(say('telegramErrFrozen', { code: terminalSafe(text, 60) }));
   switch (text) {
     case 'SESSION_PASSWORD_NEEDED':
       return fail(say('telegramErrPasswordNeeded'));
@@ -249,34 +258,22 @@ class TelegramSession implements Session {
   /** Aborted by `close()`: ends a wait or a request at once. */
   private readonly closing = new AbortController();
   /** Earliest time (monotonic clock) of the next lookup; it outlives a batch, so the spacing holds between batches too. */
-  private nextLookupAt = 0;
+  private nextLookupAt: number;
 
-  constructor(client: TelegramClient, ctx: AdapterContext) {
+  /** `openedAt`: when opening the session began. The account's last request, in whichever session or process, was before that. */
+  constructor(client: TelegramClient, ctx: AdapterContext, openedAt: number) {
     this.client = client;
     this.ctx = ctx;
+    this.nextLookupAt = openedAt + LOOKUP_SPACING_MS;
   }
 
-  /** One request per number, one after another. The first error ends the batch: the numbers after it are not asked. */
   async check(numbers: PhoneNumber[]): Promise<Map<string, CheckStatus>> {
-    const results = new Map<string, CheckStatus>();
-    const queue = [...new Set(numbers.map((n) => n.e164).filter((e164) => E164.test(e164)))];
-    for (const [index, e164] of queue.entries()) {
-      let sent = false;
-      try {
-        await this.waitForTurn();
-        sent = true;
-        results.set(e164, await this.lookUp(e164));
-      } catch (err) {
-        const reason = translateError(err, this.ctx, results);
-        const failure =
-          reason instanceof RateLimited || reason instanceof AccountBanned
-            ? reason
-            : new LookupFailed(reason instanceof Error ? reason.message : String(reason), results, { cause: err });
-        failure.unasked = queue.slice(sent ? index + 1 : index);
-        throw failure;
-      }
-    }
-    return results;
+    return askOneByOne(numbers, {
+      valid: E164,
+      turn: () => this.waitForTurn(),
+      ask: (e164) => this.lookUp(e164),
+      explain: (error, _e164, answers) => translateError(error, this.ctx, answers),
+    });
   }
 
   private async waitForTurn(): Promise<void> {
@@ -432,6 +429,11 @@ export const telegramAdapter: Adapter = {
   },
 
   async open(ctx) {
+    const { minIntervalMs } = ctx.pacing;
+    if (minIntervalMs < LOOKUP_SPACING_MS) {
+      ctx.log(translator(ctx.lang)('telegramSpacingRaised', { set: minIntervalMs, seconds: LOOKUP_SPACING_MS / 1000 }));
+    }
+    const openedAt = performance.now();
     const client = createClient(ctx);
     try {
       await withinLimit(client.connect(), ANSWER_TIMEOUT_MS);
@@ -443,6 +445,6 @@ export const telegramAdapter: Adapter = {
       throw translateError(err, ctx);
     }
     await restrictSessionFiles(ctx.accountDir);
-    return new TelegramSession(client, ctx);
+    return new TelegramSession(client, ctx, openedAt);
   },
 };

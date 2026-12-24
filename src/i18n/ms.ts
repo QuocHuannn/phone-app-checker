@@ -709,6 +709,9 @@ export const ms = {
   xlsxNoteOld: 'Jawapan lama datang daripada semakan terdahulu dan mungkin sudah berubah.',
 
   resultSuffix: 'keputusan',
+  reportKept: ({ path, moved }) => `${path} ialah keputusan daripada senarai atau lajur lain, atau telah diubah oleh seseorang, jadi ia dibiarkan. Keputusan berada di ${moved}`,
+  listEncoding:
+    'Huruf dalam fail ini disimpan dengan cara lama, jadi nama akan menjadi salah. Buka dalam Excel, simpan sebagai "Excel Workbook (.xlsx)" atau "CSV UTF-8", kemudian gunakan fail itu.',
   // #endregion excel
 
   // #region consent

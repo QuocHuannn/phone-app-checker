@@ -598,7 +598,7 @@ export function parsePhoneCsv(text: string, options: ParseOptions): ParsedInput 
 
 /**
  * Decode the bytes of a CSV file. Excel's "Unicode Text" export is UTF-16 (little endian) with a
- * byte order mark; everything else is read as UTF-8 (a UTF-8 BOM is dropped by the CSV parser). A
+ * byte order mark; everything else has to be UTF-8 (a UTF-8 BOM is dropped by the CSV parser). A
  * NUL byte never occurs in a text CSV: it means a binary file (an .xlsx workbook, a PDF) or UTF-16
  * without a byte order mark, and decoding it as UTF-8 would only produce garbage columns.
  */
@@ -608,7 +608,21 @@ export function decodeCsvBytes(bytes: Buffer, label = 'The file'): string {
   if (bytes.includes(0)) {
     throw notText(label);
   }
-  return bytes.toString('utf8');
+  return orEncodingError(() => utf8Decoder().decode(bytes));
+}
+
+const utf8Decoder = (): TextDecoder => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+
+/**
+ * Bytes that are no UTF-8 are refused. Which older encoding they are cannot be told safely: Windows-1252, Windows-1258 and
+ * others give nearly every byte a letter each, so a wrong guess would quietly put wrong names into the result.
+ */
+function orEncodingError(decode: () => string): string {
+  try {
+    return decode();
+  } catch (error) {
+    throw new UserError('listEncoding', [], { cause: error });
+  }
 }
 
 const notText = (label: string): UserError =>
@@ -667,7 +681,9 @@ export function readPhoneCsv(path: string, options: ParseOptions): ParsedInput {
   };
   // Set at the first chunk, once the byte-order mark (or its absence) names the encoding.
   let utf16: 'le' | 'be' | undefined;
-  let decoder: StringDecoder | undefined;
+  let started = false;
+  const utf8 = utf8Decoder();
+  const utf16Decoder = new StringDecoder('utf16le');
   // Leftover odd byte of a UTF-16 stream carried into the next chunk; a UTF-16 unit is two bytes.
   let carry = Buffer.alloc(0);
   // Decoded text waiting for the delimiter sniff; cleared as soon as the parser takes over.
@@ -689,11 +705,11 @@ export function readPhoneCsv(path: string, options: ParseOptions): ParsedInput {
       }
       const eof = bytesRead === 0;
       let chunk = buf.subarray(0, bytesRead);
-      if (decoder === undefined) {
+      if (!started) {
+        started = true;
         // First chunk (or an empty file): name the encoding the way decodeCsvBytes does.
         if (chunk.length >= 2 && chunk[0] === 0xff && chunk[1] === 0xfe) utf16 = 'le';
         else if (chunk.length >= 2 && chunk[0] === 0xfe && chunk[1] === 0xff) utf16 = 'be';
-        decoder = new StringDecoder(utf16 === undefined ? 'utf8' : 'utf16le');
         chunk = chunk.subarray(utf16 === undefined ? 0 : 2);
       }
       let text: string;
@@ -701,13 +717,14 @@ export function readPhoneCsv(path: string, options: ParseOptions): ParsedInput {
         // A NUL byte never occurs in a text CSV: it means a binary file (an .xlsx workbook, a PDF)
         // or UTF-16 without a byte order mark, and decoding it as UTF-8 would produce garbage.
         if (chunk.includes(0)) throw notText(path);
-        text = decoder.write(chunk);
+        // At the end nothing may be left of a character.
+        text = orEncodingError(() => (eof ? utf8.decode() : utf8.decode(chunk, { stream: true })));
       } else {
         const pair = Buffer.concat([carry, chunk]);
         const even = pair.length - (pair.length % 2);
         // `pair` is fresh per chunk; keep the odd tail byte for the next pair (BE is swapped into LE).
         carry = Buffer.from(pair.subarray(even));
-        text = decoder.write(utf16 === 'be' ? Buffer.from(pair.subarray(0, even)).swap16() : pair.subarray(0, even));
+        text = utf16Decoder.write(utf16 === 'be' ? Buffer.from(pair.subarray(0, even)).swap16() : pair.subarray(0, even));
       }
       if (parser === undefined) {
         sniffed += text;
@@ -722,9 +739,8 @@ export function readPhoneCsv(path: string, options: ParseOptions): ParsedInput {
       }
       if (eof) break;
     }
-    // Flush the decoder tail (a unit split across chunks, or the odd byte of a truncated UTF-16
-    // stream), then the parser's end-of-input state; records reach the builder all along.
-    const tail = (decoder as StringDecoder).end(carry);
+    // Flush the odd byte of a truncated UTF-16 stream, then the parser's end-of-input state; records reach the builder all along.
+    const tail = utf16 === undefined ? '' : utf16Decoder.end(carry);
     if (tail !== '') feed(Buffer.from(tail, 'utf8'), false);
     feed(undefined, true);
   } finally {

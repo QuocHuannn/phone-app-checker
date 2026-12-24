@@ -702,6 +702,8 @@ export const ko = {
   xlsxNoteOld: '오래된 답변은 이전 확인에서 나온 것이며 그 뒤 바뀌었을 수 있습니다.',
 
   resultSuffix: '결과',
+  reportKept: ({ path, moved }) => `${path} 파일은 다른 목록이나 열의 결과이거나 누군가 수정한 것이어서 그대로 두었습니다. 결과 위치: ${moved}`,
+  listEncoding: '이 파일은 글자가 옛 방식으로 저장되어 있어 이름이 깨집니다. Excel에서 열어 "Excel 통합 문서(.xlsx)" 또는 "CSV UTF-8"로 저장한 뒤 그 파일을 사용하세요.',
   // #endregion excel
 
   // #region consent

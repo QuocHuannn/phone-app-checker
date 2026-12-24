@@ -689,6 +689,8 @@ export const zh = {
   xlsxNoteOld: '旧答案来自以前的检查，此后可能已有变化。',
 
   resultSuffix: '结果',
+  reportKept: ({ path, moved }) => `${path} 是其他列表或其他列的结果，或已被人修改，因此保持原样。结果位于 ${moved}`,
+  listEncoding: '此文件的文字以旧方式保存，姓名会变成乱码。请用 Excel 打开，另存为“Excel 工作簿 (.xlsx)”或“CSV UTF-8”，然后使用该文件。',
   // #endregion excel
 
   // #region consent

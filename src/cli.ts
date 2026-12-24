@@ -40,6 +40,7 @@ import { planRun, storedWithoutConsent, withEmptyStore } from './plan.ts';
 import { ProgressRenderer, type ProgressEvent } from './progress.ts';
 import { PromptCancelled, type PromptIo } from './prompt.ts';
 import { isOpenInSpreadsheet } from './replace-file.ts';
+import { placeResult } from './result-target.ts';
 import { checkWorkbookSize, writeResultWorkbook } from './result-workbook.ts';
 import { createUi, displayWidth, formatLocalTime, PLAIN_ENV, PLAIN_UI, resolveTheme, THEME_MODES, type DrawStream, type ResolvedTheme, type ThemeMode, type Ui, type UiStream } from './ui.ts';
 import { UserError, userMessage } from './user-error.ts';
@@ -282,7 +283,7 @@ function openRunLog(command: 'check' | 'trial', dataDir: string, csv: string, co
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const path = join(dataDir, `check-${stamp}.log`);
   const fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
-  writeSync(fd, `# phone-app-checker ${command} — ${new Date().toISOString()} — ${count} numbers — ${basename(csv)}\n`);
+  writeSync(fd, `# phone-app-checker ${command} — ${new Date().toISOString()} — ${count} numbers — ${terminalSafe(basename(csv), DISPLAY_PATH_MAX)}\n`);
   try {
     const logs = readdirSync(dataDir)
       .filter((name) => /^check-.+\.log$/.test(name))
@@ -464,8 +465,18 @@ export function createProgram(deps: CliDeps = {}): Command {
     csv: string;
   }
 
-  /** Write the report and return where it went: another program that has the file open gets to keep it. */
-  function writeResult(out: string, { input, rows, summary, apps, csv }: Result, target: ReportTarget, tr: Translator): string {
+  /** So that the file can be replaced next time, and named when a person is erased. */
+  function recordResult(dataDir: string, path: string, { csv, input }: Pick<Result, 'csv' | 'input'>): void {
+    openRunHistory(dataDir)?.wrote({ path, at: now(), csv, column: input.columnNumber, ...(input.sheet === undefined ? {} : { sheet: input.sheet.index }) });
+  }
+
+  /**
+   * Write the report and return where it went. A result of another list, or one that somebody changed, is left alone unless
+   * --force says otherwise, and so is a file that another program has open: the report then goes beside it.
+   */
+  function writeResult(asked: string, { input, rows, summary, apps, csv }: Result, target: ReportTarget, dataDir: string, tr: Translator): string {
+    const out = target.force === true ? asked : placeResult(asked, { path: csv, input, dataDir });
+    if (out !== asked) log(tr('reportKept', { path: shownPath(resolve(asked)), moved: shownPath(out) }));
     let cutCells = 0;
     const written = isWorkbookPath(out)
       ? writeReportFile(
@@ -478,6 +489,7 @@ export function createProgram(deps: CliDeps = {}): Command {
       : writeReport(out, rows, target);
     if (cutCells > 0) log(tr('excelCutCells', { count: cutCells }));
     if (written !== resolve(out)) log(tr('excelOpenMoved', { path: shownPath(resolve(out)), moved: shownPath(written) }));
+    recordResult(dataDir, written, { csv, input });
     return written;
   }
 
@@ -486,13 +498,13 @@ export function createProgram(deps: CliDeps = {}): Command {
    * when the check started, so a file that changed since is left alone and the report goes beside it. Any other failure
    * says that the answers themselves are safe.
    */
-  function writeCheckedReport(out: string, result: Result, target: ReportTarget, tr: Translator): string {
+  function writeCheckedReport(out: string, result: Result, target: ReportTarget, dataDir: string, tr: Translator): string {
     try {
       try {
-        return writeResult(out, result, target, tr);
+        return writeResult(out, result, target, dataDir, tr);
       } catch (error) {
         if (!(error instanceof ReportTargetError)) throw error;
-        const moved = writeResult(freeSibling(out), result, { ...target, force: false }, tr);
+        const moved = writeResult(freeSibling(out), result, { ...target, force: false }, dataDir, tr);
         log(tr('cliReportMoved', { path: shownPath(resolve(out)), moved: shownPath(resolve(moved)) }));
         return moved;
       }
@@ -502,15 +514,20 @@ export function createProgram(deps: CliDeps = {}): Command {
   }
 
   /** The same answers as a CSV beside the workbook, for other programs. The workbook is the result, so a failure here is only said. */
-  function writeCompanion(workbook: string, rows: ReportRow[], target: ReportTarget, tr: Translator): string | undefined {
+  function writeCompanion(workbook: string, { input, rows, csv }: Pick<Result, 'input' | 'rows' | 'csv'>, target: ReportTarget, dataDir: string, tr: Translator): string | undefined {
     const path = `${workbook.slice(0, -'.xlsx'.length)}.csv`;
     try {
+      let written: string;
       try {
-        return writeReport(path, rows, { ...target, force: false });
+        // Even with --force: that was about the workbook.
+        written = writeReport(placeResult(path, { path: csv, input, dataDir }), rows, { ...target, force: false });
       } catch (error) {
         if (!(error instanceof ReportTargetError)) throw error;
-        return writeReport(freeSibling(path), rows, { ...target, force: false });
+        written = writeReport(freeSibling(path), rows, { ...target, force: false });
       }
+      if (written !== path) log(tr('reportKept', { path: shownPath(path), moved: shownPath(written) }));
+      recordResult(dataDir, written, { csv, input });
+      return written;
     } catch (error) {
       log(tr('excelCompanionFailed', { path: shownPath(path), reason: terminalSafe(reasonOf(error), 300) }));
       return undefined;
@@ -732,7 +749,7 @@ export function createProgram(deps: CliDeps = {}): Command {
                   line: log,
                   now,
                   tr,
-                  title: tr('dashTitle', { file: basename(csv), numbers: numbers.length }),
+                  title: tr('dashTitle', { file: shownPath(basename(csv)), numbers: numbers.length }),
                   ...(runLog === undefined ? {} : { logPath: runLog.path }),
                 })
               : display !== undefined && display.isTTY === true
@@ -798,8 +815,8 @@ export function createProgram(deps: CliDeps = {}): Command {
           input.withheld,
         );
         const summary = summarize(rows);
-        const report = resolve(writeCheckedReport(options.out, { input, rows, summary, apps: covered, csv }, target, tr));
-        const companion = options.withCsv === true && isWorkbookPath(report) ? writeCompanion(report, rows, target, tr) : undefined;
+        const report = resolve(writeCheckedReport(options.out, { input, rows, summary, apps: covered, csv }, target, cfg.dataDir, tr));
+        const companion = options.withCsv === true && isWorkbookPath(report) ? writeCompanion(report, { input, rows, csv }, target, cfg.dataDir, tr) : undefined;
         const kept = covered.filter((app) => !apps.includes(app));
         if (kept.length > 0) say(tr('cliKeptApps', { apps: kept.join(', ') }));
         printSummary(cfg, summary, {
@@ -883,8 +900,8 @@ export function createProgram(deps: CliDeps = {}): Command {
         if (isWorkbookPath(options.out)) checkWorkbookSize(input, covered);
         const rows = buildReport(store, input.entries, covered, { now: now(), maxAgeMs }, undefined, input.withheld);
         const summary = summarize(rows);
-        const report = writeResult(options.out, { input, rows, summary, apps: covered, csv }, target, tr);
-        const companion = options.withCsv === true && isWorkbookPath(report) ? writeCompanion(report, rows, target, tr) : undefined;
+        const report = writeResult(options.out, { input, rows, summary, apps: covered, csv }, target, cfg.dataDir, tr);
+        const companion = options.withCsv === true && isWorkbookPath(report) ? writeCompanion(report, { input, rows, csv }, target, cfg.dataDir, tr) : undefined;
         printSummary(cfg, summary, { apps: covered });
         deps.onOutcome?.(rebuildOutcome(summary, covered, companion === undefined ? [report] : [report, companion]));
         announceReport(cfg, {

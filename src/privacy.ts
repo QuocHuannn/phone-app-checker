@@ -5,9 +5,11 @@ import { acquireRunLock } from './lock.ts';
 import { NumberTrace } from './number-trace.ts';
 import { isSameOrInside } from './paths.ts';
 import { writePrivateFileAtomic } from './private-file.ts';
+import { isPriorReport, isWorkbookPath } from './report.ts';
 import { safeStat } from './safe-stat.ts';
 import { databaseTrouble, ensureDataDirectory, Store, upgradeBackups, type DatabaseTrouble, type StoredSelection, type StoredTraces } from './store.ts';
 import { APPS, type App, type PhoneNumber } from './types.ts';
+import { workbookText } from './xlsx-read.ts';
 
 /** What the data folder holds, or what was removed from it. */
 export interface Traces extends StoredTraces {
@@ -15,7 +17,7 @@ export interface Traces extends StoredTraces {
   backups: number;
   /** Run logs, and temporary files that a killed command left behind. */
   logs: number;
-  /** Entries of the run history, and of the recent files. */
+  /** Entries of the run history (of its results, when only those are left of a run), and of the recent files. */
   runs: number;
   recentFiles: number;
 }
@@ -44,7 +46,7 @@ interface Cleaned extends DatabaseCleaning {
 /** A list or report of the user that the program knows about. */
 export interface UserFile {
   path: string;
-  /** `undefined`: it cannot be searched (a workbook is compressed) or not be read. */
+  /** `undefined`: it cannot be read, is damaged or too large, or is in a form this program does not know. */
   contains: boolean | undefined;
 }
 
@@ -81,6 +83,8 @@ interface Target {
 const LISTS = [
   { file: 'runs.json', key: 'runs' },
   { file: 'recent-files.json', key: 'files' },
+  // The results that were written, also those no run is remembered for any more.
+  { file: 'runs.json', key: 'outputs' },
 ] as const;
 
 const isEntry = (value: unknown): value is Entry => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -103,9 +107,12 @@ function texts(value: unknown): string[] {
   return typeof value === 'object' && value !== null ? Object.values(value).flatMap(texts) : [];
 }
 
-/** The user's own files that these entries name and that still exist. */
+/** The user's own files that these entries name and that still exist. They are only ever read and named. */
 function existingFiles(dataDir: string, entries: readonly Entry[]): string[] {
-  const paths = new Set(entries.flatMap(texts).filter((text) => isAbsolute(text) && !isSameOrInside(text, resolve(dataDir))));
+  const named = entries.flatMap(texts).filter((text) => isAbsolute(text) && !isSameOrInside(text, resolve(dataDir)));
+  // Earlier runs did not record the CSV that was written beside their workbook.
+  const beside = named.filter(isWorkbookPath).map((path) => `${path.slice(0, -'.xlsx'.length)}.csv`).filter(isPriorReport);
+  const paths = new Set([...named, ...beside]);
   return [...paths].filter((path) => safeStat(path)?.isFile() === true);
 }
 
@@ -138,8 +145,8 @@ function survey(dataDir: string, target: Target, openStore: (dataDir: string) =>
   } finally {
     store.close();
   }
-  const [runs = 0, recentFiles = 0] = LISTS.map(({ file, key }) => readList(join(dataDir, file), key)?.entries.filter(target.entry).length ?? 0);
-  return { ...rows, backups: upgradeBackups(dataDir).length, logs: disposableFiles(dataDir, target).length, runs, recentFiles };
+  const [runs = 0, recentFiles = 0, results = 0] = LISTS.map(({ file, key }) => readList(join(dataDir, file), key)?.entries.filter(target.entry).length ?? 0);
+  return { ...rows, backups: upgradeBackups(dataDir).length, logs: disposableFiles(dataDir, target).length, runs: runs || results, recentFiles };
 }
 
 function deleteAll(paths: readonly string[], notDeleted: string[]): number {
@@ -196,8 +203,8 @@ function clean(dataDir: string, target: Target, { onStep, openStore = Store.open
     writePrivateFileAtomic(path, `${JSON.stringify({ ...list.document, [key]: list.entries.filter((entry) => !gone.includes(entry)) })}\n`);
     return gone;
   });
-  const [runs = 0, recentFiles = 0] = dropped.map((entries) => entries.length);
-  return { removed: { ...rows, backups, logs, runs, recentFiles }, ...database, notDeleted, dropped: dropped.flat() };
+  const [runs = 0, recentFiles = 0, results = 0] = dropped.map((entries) => entries.length);
+  return { removed: { ...rows, backups, logs, runs: runs || results, recentFiles }, ...database, notDeleted, dropped: dropped.flat() };
 }
 
 const STOP_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
@@ -252,7 +259,7 @@ function isArchive(path: string): boolean {
 
 function searchUserFile(path: string, trace: NumberTrace): UserFile {
   try {
-    return { path, contains: isArchive(path) ? undefined : trace.inFile(path) };
+    return { path, contains: isArchive(path) ? trace.inPieces(workbookText(path)) : trace.inTextFile(path) };
   } catch {
     return { path, contains: undefined };
   }

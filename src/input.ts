@@ -10,7 +10,7 @@ import {
   type ParsedInput,
   type ParseOptions,
 } from './csv.ts';
-import { resultColumnTitles } from './result-workbook.ts';
+import { resultTitles } from './result-workbook.ts';
 import { safeStat } from './safe-stat.ts';
 import { cellText, isBlankCell, type Cell, type ColumnFormats, type SourceTable } from './table.ts';
 import { maskPhone } from './types.ts';
@@ -111,15 +111,28 @@ function columnFormats(uses: readonly FormatUse[], rows: Cell[][], headerIndex: 
   return formats;
 }
 
-/** Drop our own columns when a result of this program is the input: they would come back a second time. */
-function sourceRows(rows: Cell[][], sourceColumns: number | undefined): Cell[][] {
-  if (sourceColumns === undefined) return rows;
-  // The customer may have added or removed columns since, so our first title says where ours start.
-  const titles = resultColumnTitles();
-  const isOurs = (cell: Cell | undefined): boolean => typeof cell === 'string' && titles.has(cell);
-  const header = rows.slice(0, SAMPLE_ROWS).find((row) => row.some(isOurs));
-  const width = header === undefined || isOurs(header[sourceColumns]) ? sourceColumns : header.findLastIndex(isOurs);
-  return rows.map((row) => row.slice(0, width));
+/**
+ * Drop our own columns when a result of this program is the input: they would come back a second time. Columns the customer
+ * added stay, also between ours and to the right of them.
+ */
+function withoutOurColumns(sheet: SheetRows, sourceColumns: number | undefined): SheetRows {
+  if (sourceColumns === undefined) return sheet;
+  const titles = resultTitles();
+  const has = (known: ReadonlySet<string>, cell: Cell | undefined): boolean => typeof cell === 'string' && known.has(cell);
+  const header = sheet.rows.slice(0, SAMPLE_ROWS).find((row) => row.some((cell) => has(titles.first, cell)));
+  // Without our titles nothing says which of the other columns are ours.
+  if (header === undefined) return { ...sheet, rows: sheet.rows.map((row) => row.slice(0, sourceColumns)) };
+  // The customer may have added or removed columns since, so our first and last titles say where ours are.
+  const start = has(titles.first, header[sourceColumns]) ? sourceColumns : header.findLastIndex((cell) => has(titles.first, cell));
+  let end = header.findIndex((cell, column) => column > start && has(titles.last, cell));
+  if (end < 0) for (end = start; has(titles.all, header[end + 1]); ) end += 1;
+  const isOurs = (column: number): boolean => column >= start && column <= end && has(titles.all, header[column]);
+  const kept = header.map((_, column) => column).filter((column) => !isOurs(column));
+  return {
+    ...sheet,
+    rows: sheet.rows.map((row) => row.filter((_, column) => !isOurs(column))),
+    formats: sheet.formats.filter(({ column }) => !isOurs(column)).map((use) => ({ ...use, column: use.column < header.length ? kept.indexOf(use.column) : use.column - header.length + kept.length })),
+  };
 }
 
 function parseSheet({ sheet, rows, formats }: SheetRows, options: ReadOptions): ParsedInput {
@@ -163,7 +176,7 @@ function tryCandidates(rows: readonly SheetRows[], options: ReadOptions): SheetR
 }
 
 const readRows = async (workbook: Workbook, sheets: readonly SheetInfo[]): Promise<SheetRows[]> =>
-  (await workbook.readSheets(sheets)).map((sheet) => ({ ...sheet, rows: sourceRows(sheet.rows, workbook.sourceColumns) }));
+  (await workbook.readSheets(sheets)).map((sheet) => withoutOurColumns(sheet, workbook.sourceColumns));
 
 const sheetKey = (name: string): string => name.normalize('NFC').trim().toLowerCase();
 

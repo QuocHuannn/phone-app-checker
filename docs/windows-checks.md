@@ -6,11 +6,12 @@ For maintainers. The Windows version (Windows 10 and 11, x64) is a **beta** unti
 
 This section is the only place that says what has run on Windows. Every other page links here, so only this changes.
 
-| What | State on 2026-12-24 |
+| What | State on 2026-12-25, commit `ab7c51b` |
 | --- | --- |
-| The program from source: unit tests, smoke tests, the menu in a console | Ran green on GitHub's `windows-2025` runner at commit `de92d8b`. **Not run on Windows since then.** |
-| The zip, its launchers, installing and uninstalling, checks W1-W20 | Written, checks prepared, **not run on Windows yet**. On a Mac the zip was put together, and W1, W2, W4 and W5 were checked. |
-| Staying awake during a check, the notification at its end | Written, **not run on Windows yet** |
+| The program from source: unit tests, smoke tests, the menu in a console | Ran green on GitHub's `windows-2025` runner ([run](https://github.com/QuocHuannn/phone-app-checker/actions/runs/51639261133)) |
+| The zip, its launchers, installing and uninstalling, checks W1-W20 | All 20 passed on the same kind of runner ([run](https://github.com/QuocHuannn/phone-app-checker/actions/runs/51639261101)). The apps were played by a stand-in: no real lookup or login. |
+| Staying awake during a check | The runner shows that Windows gets the request and that it ends with the check. Whether a PC stays awake: **not tried** |
+| The notification at the end of a check | Written, **never seen on Windows** |
 | Real Windows 10 and 11 PCs (M-1 to M-13) | **Nothing done** |
 
 The runner is Windows **Server** without the protections of a normal PC, so a green run there does not end the beta.

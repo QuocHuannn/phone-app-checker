@@ -50,7 +50,8 @@ describe.skipIf(!pythonPty.available())('one number in a real terminal, Vietname
     await play([{ see: vi('oneAnother'), press: 'esc' }, { see: '-> back' }]);
     expect(await exited).toBe(0);
     expect(said()).not.toMatch(/Error|undefined/);
-    expect(readdirSync(dir).filter((name) => name !== 'Library')).toEqual(['app']);
+    // The folder of the install lock is the system's own place for program data, and named after it.
+    expect(readdirSync(dir).filter((name) => name !== 'Library' && name !== '.local')).toEqual(['app']);
     expect(existsSync(join(dir, 'app', 'data', 'runs.json'))).toBe(false);
     expect(existsSync(join(dir, 'network.log'))).toBe(false);
   });

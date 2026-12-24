@@ -508,9 +508,14 @@ export const ms = {
   resetConfirm: 'Tetap guna akaun ini semula sekarang?',
   resetNothing: ({ app, account }) => `Akaun ${app} "${account}" tidak berehat atau dinyahaktifkan; tiada apa-apa untuk dipadam.`,
   previewOtherPhones: ({ list }) =>
-    `Lajur lain juga mengandungi nombor telefon: ${list}. Pastikan ini lajur orang yang telah bersetuju; taip nombor untuk menukar.`,
+    `Fail ini mempunyai lajur telefon lain: ${list}. Pastikan ini lajur orang yang telah bersetuju; taip nombor untuk menukar.`,
   cliOtherPhones: ({ list }) =>
-    `lajur lain juga mengandungi nombor telefon: ${list}; pastikan lajurnya betul, atau tukar dengan --column <nombor>`,
+    `fail ini mempunyai lajur telefon lain: ${list}; pastikan lajurnya betul, atau tukar dengan --column <nombor>`,
   reportDiffers: ({ path }) =>
     `Fail ${path} ialah laporan dengan nombor lain, atau dibuat daripada fail atau lajur telefon lain. Timpa`,
+  csvSomeoneElse: ({ name }) =>
+    `Lajur "${name}" kelihatan seperti nombor orang lain, bukan pelanggan. Teruskan hanya jika mereka bersetuju untuk disemak.`,
+  previewUndecided: ({ list }) =>
+    `Tidak jelas lajur mana mengandungi nombor orang yang hendak disemak: ${list}. Satu lajur bertajuk nombor orang lain, lajur yang lain juga mengandungi nombor telefon.`,
+  previewPromptPick: 'Taip nombor lajur yang hendak disemak, atau b = pilih fail lain: ',
 } satisfies Catalog;

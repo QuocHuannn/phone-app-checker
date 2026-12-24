@@ -496,9 +496,14 @@ export const zh = {
   resetConfirm: '仍要立即再次使用这个账号吗?',
   resetNothing: ({ app, account }) => `${app} 账号 "${account}" 既没有休息也没有被禁用; 没有需要清除的内容。`,
   previewOtherPhones: ({ list }) =>
-    `其他列也有电话号码: ${list}。请确认这一列属于已同意的人; 输入编号可切换。`,
+    `此文件还有其他电话号码列: ${list}。请确认这一列属于已同意的人; 输入编号可切换。`,
   cliOtherPhones: ({ list }) =>
-    `其他列也有电话号码: ${list}; 请确认所用的列正确，或用 --column <编号> 切换`,
+    `此文件还有其他电话号码列: ${list}; 请确认所用的列正确，或用 --column <编号> 切换`,
   reportDiffers: ({ path }) =>
     `文件 ${path} 是包含其他号码的报告，或由其他文件或电话号码列生成。是否覆盖`,
+  csvSomeoneElse: ({ name }) =>
+    `列 "${name}" 看起来是其他人的号码，而不是客户的。仅当这些人同意被检查时才继续。`,
+  previewUndecided: ({ list }) =>
+    `无法判断哪一列是要检查的人的号码: ${list}。一列的标题是其他人的号码，另一列也有电话号码。`,
+  previewPromptPick: '请输入要检查的列的编号，或 b = 选择其他文件: ',
 } satisfies Catalog;

@@ -20,8 +20,10 @@ export interface ParsedInput {
   column: string;
   /** 1-based position of that column. */
   columnNumber: number;
-  /** 1-based positions of the other columns that hold phone numbers; empty when the caller named the column. */
+  /** 1-based positions of the other columns that hold phone numbers or are titled so; empty when the caller named the column. */
   otherPhoneColumns: number[];
+  /** The detected column's title names somebody else than the customer (staff, a relative, ...); false when the caller named it. */
+  someoneElse: boolean;
   hasHeader: boolean;
   /** Data rows read, before deduplication. */
   rows: number;
@@ -34,10 +36,13 @@ export interface ParsedInput {
 /** No phone column was found, or the wanted one does not exist; `titles` lets the caller offer the columns there are. */
 export class PhoneColumnError extends Error {
   readonly titles: string[];
-  constructor(message: string, titles: string[]) {
+  /** 1-based columns between which only a person can decide; empty when none was found at all. */
+  readonly choices: number[];
+  constructor(message: string, titles: string[], choices: number[] = []) {
     super(message);
     this.name = 'PhoneColumnError';
     this.titles = titles;
+    this.choices = choices;
   }
 }
 
@@ -49,7 +54,7 @@ export interface ParseOptions {
 
 /** Title words for a phone number, on lower-cased, accent-stripped text (see `titleHint` for the "ĐT" / "DĐ" abbreviations). */
 const PHONE_WORD =
-  '(?:mobile phone|cell phone|phone|mobile|telephone|tel|cellphone|cell|msisdn|gsm|sdt|sodt|so dt|so dd|dtdd|dien thoai di dong|dien thoai|di dong|handphone|hp|telepon|telp|telefon|ponsel)';
+  '(?:mobile phone|cell phone|phone|mobile|telephone|tel|cellphone|cell|msisdn|gsm|sdt|sodt|so dt|so dd|dtdd|dien thoai di dong|dien thoai|di dong|phonenumber|phoneno|mobilenumber|mobileno|sodienthoai|dienthoai|didong|handphone|hp|telepon|telp|telefon|ponsel)';
 /** A phone title with nothing more to it, once the words for "customer" are taken out: the column this tool is for. */
 const PLAIN_PHONE = new RegExp(`^(?:so |no |nomor |nombor )?${PHONE_WORD}(?: no| number)?(?: 1)?$`);
 const ANY_PHONE = new RegExp(`\\b${PHONE_WORD}\\b`);
@@ -59,7 +64,7 @@ const PLAIN_CONTACT = /^(?:so )?(?:lien he|lien lac|contact)(?: no| number)?$/;
 const WEAK_HINT = /\b(?:lien he|lien lac|contact|zalo|whatsapp|viber|threema|matrix)\b/;
 /** Words that make it the number of somebody else than the customer, who may never have agreed to be looked up. */
 const SOMEONE_ELSE =
-  /\b(?:gioi thieu|cua hang|nhan vien|nv|nguoi nhan|nguoi than|nguoi ban|bao lanh|khan|khan cap|tu van|phu trach|quan ly|dai ly|chi nhanh|cong tac vien|ctv|giao hang|cskh|hotline|sales?|reps?|representative|store|shop|refer(?:rer|ral|red|ee|ence)|ref|emergency|guarantor|staff|employee|agent|manager|receiver|recipient|branch|dealer|seller|supplier|relative|spouse|next of kin|support|customer service|shipper|toko|karyawan|darurat|penerima|penjamin|kedai|pekerja|kecemasan)\b/;
+  /\b(?:gioi thieu|cua hang|nhan vien|nv|nguoi nhan|nguoi than|nguoi ban|bao lanh|khan|khan cap|tu van|phu trach|quan ly|dai ly|chi nhanh|cong tac vien|ctv|giao hang|cskh|hotline|sales?|reps?|representative|store|shop|refer(?:rer|ral|red|ee|ence)|ref|emergency|guarantor|staff|employee|agent|manager|receiver|recipient|branch|dealer|seller|supplier|relative|spouse|next of kin|support|customer service|shipper|toko|karyawan|darurat|penerima|penjamin|kedai|pekerja|kecemasan|vo|chong|bo|me|cha|ba|con|phu huynh|giam ho|gia dinh|hang xom|ban be|dong nghiep|doi tac|tai xe|lai xe|parents?|mother|father|mom|dad|wife|husband|son|daughter|child|children|brother|sister|family|friend|neighbou?r|colleague|guardian|partner|driver|courier|carrier|vendor|contractor|teacher|doctor|istri|isteri|suami|orang tua|ibu bapa|wali|sopir|supir|pengemudi|pemandu|mitra)\b/;
 
 /** How promising a title is: a lower `rank` is better. `phone`: it names a phone number outright. `other`: somebody else's. */
 interface TitleHint {
@@ -81,10 +86,18 @@ function normalizeHeader(text: string): string {
     .trim();
 }
 
+/** `CustomerPhone` and `SĐT1` as separate words. A lone first letter (`iPhone`) and the name `WhatsApp` stay whole. */
+function splitWords(title: string): string {
+  return title
+    .normalize('NFC')
+    .replace(/(?<=\p{L}\p{Ll})(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll})/gu, ' ')
+    .replace(/(?<=\p{L})(?=\p{Nd})|(?<=\p{Nd})(?=\p{L})/gu, ' ')
+    .replace(/whats app/gi, 'WhatsApp');
+}
+
 function titleHint(title: string): TitleHint | undefined {
   // "ĐT" is "điện thoại" and "DĐ" is "di động", but without the bar both abbreviate other words too: expand them first.
-  const expanded = title
-    .normalize('NFC')
+  const expanded = splitWords(title)
     .replace(/(?<!\p{L})đt(?!\p{L})/giu, 'dien thoai')
     .replace(/(?<!\p{L})dđ(?!\p{L})/giu, 'di dong');
   const text = normalizeHeader(expanded);
@@ -179,30 +192,46 @@ function filledColumns(counts: number[], rows: number): number[] {
   return counts.flatMap((count, index) => (count > 0 && count * MIN_FILLED >= rows ? [index] : []));
 }
 
+interface ColumnChoice {
+  /** 0-based; -1 when no column can be the phone column. */
+  index: number;
+  /** Other columns with phone numbers, or titled so. */
+  others: number[];
+  someoneElse: boolean;
+  /** Columns between which only a person can decide; the choice above then does not count. */
+  ambiguous: number[];
+}
+
 /**
- * The phone column of a file with a title row, or -1. The title decides and the cells only rule a column out: a customer
- * column with some blanks must never lose to a fuller one with the numbers of referrers or staff, because that looks up
- * people who did not agree to it. So the first column of the best title class that holds numbers wins, and somebody else's
- * column is used only when no other title suggests a phone. A column titled "phone" without a valid cell stays the answer:
- * its bad cells must be reported. Without any promising title the cells alone decide.
+ * The phone column of a file with a title row. The title decides and the cells only choose within one title class: a
+ * customer column that is nearly empty, or empty in the sampled rows, must never lose to a full one with the numbers of
+ * relatives or staff, because that looks up people who did not agree to it. A column titled as a phone number therefore
+ * stays the answer even without a valid cell (its bad cells must be reported); a "contact" or app column has to hold
+ * numbers. Somebody else's column is used only when no other title fits - and not even then when an unmarked column is
+ * full of numbers too, which may well be the customers. Without any promising title the cells alone decide.
  */
-function phoneColumn(titles: string[], counts: number[], rows: number): number {
-  const filled = new Set(filledColumns(counts, rows));
-  const hinted = titles
-    .flatMap((title, index) => {
-      const hint = titleHint(title);
-      return hint === undefined ? [] : [{ index, ...hint }];
-    })
-    .sort((a, b) => a.rank - b.rank || a.index - b.index);
-  for (const other of [false, true]) {
-    const group = hinted.filter((column) => column.other === other);
-    const best =
-      group.find((column) => filled.has(column.index)) ??
-      group.find((column) => (counts[column.index] ?? 0) > 0) ??
-      group.find((column) => column.phone);
-    if (best !== undefined) return best.index;
-  }
-  return bestIndex(counts);
+function choosePhoneColumn(titles: string[], sample: string[][], counts: number[]): ColumnChoice {
+  const filled = new Set(filledColumns(counts, sample.length));
+  const hints = titles.map(titleHint);
+  const holds = (index: number): boolean => (counts[index] ?? 0) > 0;
+  const hinted = hints.flatMap((hint, index) => (hint === undefined ? [] : [{ index, ...hint }])).sort((a, b) => a.rank - b.rank || a.index - b.index);
+  const own = hinted.filter((column) => !column.other);
+  const leader = own.find((column) => column.phone || filled.has(column.index)) ?? own.find((column) => holds(column.index)) ?? hinted.find((column) => column.other);
+  const peers = hinted.filter((column) => column.rank === leader?.rank);
+  const best = leader === undefined ? undefined : (peers.find((column) => filled.has(column.index)) ?? peers.find((column) => holds(column.index)) ?? leader);
+  const index = best?.index ?? bestIndex(counts);
+  const someoneElse = best?.other === true;
+
+  const others = titles.flatMap((_, column) => {
+    if (column === index) return [];
+    // A titled column counts even when nearly empty, or empty so far; one that holds other things ("Phone type") does not.
+    const empty = sample.every((row) => (row[column] ?? '').trim() === '');
+    const titled = hints[column]?.rank === 0 || (hints[column] !== undefined && holds(column)) || (hints[column]?.phone === true && empty);
+    return titled || filled.has(column) ? [column] : [];
+  });
+  const unmarked = titles.flatMap((_, column) => (hints[column] === undefined && holds(column) && (counts[column] ?? 0) * 2 >= sample.length ? [column] : []));
+  const ambiguous = someoneElse && unmarked.length > 0 ? [index, ...unmarked].sort((a, b) => a - b) : [];
+  return { index, others, someoneElse, ambiguous };
 }
 
 /** Digits and separators shaped like a calendar date (`2026-10-01`, `01/10/2026`): a common column title in exports. */
@@ -226,14 +255,14 @@ export function safeLabel(text: string): string {
   return terminalSafe(clean, MAX_DESCRIBED_CELL);
 }
 
-/** `2 "Store phone", 3 "Referrer phone"`: the other phone columns by the number that selects them; '' when there are none. */
-export function describeOtherPhones(input: ParsedInput): string {
+/** `2 "Store phone", 3 "Referrer phone"`: columns by the number that selects them; '' for none. */
+export function describeColumnNumbers(titles: readonly string[], columns: readonly number[]): string {
   const label = (column: number): string => {
-    const title = safeLabel(input.titles[column - 1] ?? '');
+    const title = safeLabel(titles[column - 1] ?? '');
     return title === '' ? `#${column}` : `${column} "${title}"`;
   };
-  const shown = input.otherPhoneColumns.slice(0, MAX_DESCRIBED_COLUMNS).map(label);
-  if (input.otherPhoneColumns.length > MAX_DESCRIBED_COLUMNS) shown.push('...');
+  const shown = columns.slice(0, MAX_DESCRIBED_COLUMNS).map(label);
+  if (columns.length > MAX_DESCRIBED_COLUMNS) shown.push('...');
   return shown.join(', ');
 }
 
@@ -256,6 +285,7 @@ class PhoneColumnBuilder {
   private firstRow: string[] | undefined;
   private col = -1;
   private others: number[] = [];
+  private someoneElse = false;
   private hasHeader = false;
   private decided = false;
   private atEnd = false;
@@ -340,8 +370,20 @@ class PhoneColumnBuilder {
     this.hasHeader = true;
     const sample = this.buffered.slice(1, SAMPLE_ROWS + 1);
     const counts = countPhones(sample, this.defaultRegion);
-    this.col = phoneColumn(first, counts, sample.length);
-    this.others = filledColumns(counts, sample.length).filter((index) => index !== this.col);
+    const choice = choosePhoneColumn(first, sample, counts);
+    this.col = choice.index;
+    this.others = choice.others;
+    this.someoneElse = choice.someoneElse;
+    if (choice.ambiguous.length > 0) {
+      const columns = choice.ambiguous.map((index) => index + 1);
+      this.pendingError = new PhoneColumnError(
+        `Cannot tell which column holds the numbers of the people to check: the one titled as a phone number looks like somebody else's, ` +
+          `and another column holds phone numbers too: ${describeColumnNumbers(first, columns)}. Name the right one with --column <number>.`,
+        first,
+        columns,
+      );
+      return;
+    }
     if (this.col < 0) {
       this.pendingError = new PhoneColumnError(
         `Cannot find a phone column. Name its header "phone" (or use --column). Columns: ${describeColumns(first)}`,
@@ -388,6 +430,7 @@ class PhoneColumnBuilder {
       column: this.hasHeader ? (this.firstRow?.[this.col] ?? '').trim() : `#${this.col + 1}`,
       columnNumber: this.col + 1,
       otherPhoneColumns: this.others.map((index) => index + 1),
+      someoneElse: this.someoneElse,
       hasHeader: this.hasHeader,
       rows: this.rows,
       duplicates: this.duplicates,

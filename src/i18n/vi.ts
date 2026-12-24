@@ -507,9 +507,14 @@ export const vi = {
   resetConfirm: 'Vẫn dùng lại tài khoản này ngay?',
   resetNothing: ({ app, account }) => `Tài khoản "${account}" của ${app} không nghỉ và cũng không bị vô hiệu; không có gì để xóa.`,
   previewOtherPhones: ({ list }) =>
-    `Cột khác cũng có số điện thoại: ${list}. Hãy chắc chắn đây là cột của những người đã đồng ý; gõ số để đổi cột.`,
+    `File này còn có cột số điện thoại khác: ${list}. Hãy chắc chắn đây là cột của những người đã đồng ý; gõ số để đổi cột.`,
   cliOtherPhones: ({ list }) =>
-    `cột khác cũng có số điện thoại: ${list}; hãy chắc chắn đã đúng cột, hoặc đổi bằng --column <số>`,
+    `file này còn có cột số điện thoại khác: ${list}; hãy chắc chắn đã đúng cột, hoặc đổi bằng --column <số>`,
   reportDiffers: ({ path }) =>
     `File ${path} là báo cáo có số khác, hoặc được tạo từ file hay cột số điện thoại khác. Ghi đè`,
+  csvSomeoneElse: ({ name }) =>
+    `Cột "${name}" có vẻ là số của người khác, không phải của khách hàng. Chỉ tiếp tục nếu những người này đã đồng ý cho kiểm tra.`,
+  previewUndecided: ({ list }) =>
+    `Không rõ cột nào chứa số của những người cần kiểm tra: ${list}. Một cột có tên là số của người khác, cột còn lại cũng có số điện thoại.`,
+  previewPromptPick: 'Gõ số của cột cần kiểm tra, hoặc b = chọn file khác: ',
 } satisfies Catalog;

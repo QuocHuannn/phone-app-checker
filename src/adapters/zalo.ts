@@ -8,6 +8,7 @@ import { hasPrivateMode } from '../platform.ts';
 import { writePrivateFileAtomic } from '../private-file.ts';
 import { qrMatrixFromPng } from '../qr-png.ts';
 import { QrScreen } from '../qr.ts';
+import { UserError } from '../user-error.ts';
 import {
   AccountBanned,
   RateLimited,
@@ -314,7 +315,7 @@ export const zaloAdapter: Adapter = {
       await rm(qrPath, { force: true });
     }
 
-    if (!state.captured) throw new Error('Zalo login finished without returning credentials.');
+    if (!state.captured) throw new UserError('errLoginUnfinished', [{ app: 'zalo' }], { message: 'Zalo login finished without returning credentials.' });
     await saveCredentials(ctx, state.captured);
   },
 

@@ -1,51 +1,156 @@
 import { readTelegramCredentials } from '../adapters/telegram-credentials.ts';
-import { assertAccountName, listAccountNames, type Config } from '../config.ts';
+import { assertAccountName, type Config } from '../config.ts';
 import { parseTelegramApiHash, parseTelegramApiId } from '../config-write.ts';
-import type { MessageKey } from '../i18n/index.ts';
+import { translator, type Translator } from '../i18n/index.ts';
 import { TELEGRAM_APPS_URL } from '../open-url.ts';
 import { normalizePhone } from '../phone.ts';
 import { qrWindowNeed, type QrStream } from '../qr.ts';
-import { canSelect, type SelectItem } from '../select.ts';
+import { APP_NAMES } from '../result-workbook.ts';
 import { APPS, type App, type LoginMethod } from '../types.ts';
-import type { UiStream } from '../ui.ts';
-import { configOrReport, errorText, reportCommandResult, runCommand, shown, t, type MenuContext } from './context.ts';
-import { loggedInApps } from './data.ts';
-import { back, replace, type LoginParams, type Nav } from './nav.ts';
-import { askLine, backHint, confirm, isInteractive, pickRow } from './prompts.ts';
-
-const DEFAULT_ACCOUNT = 'default';
+import { formatDuration, formatLocalTime, type Ui, type UiStream } from '../ui.ts';
+import { configOrReport, errorText, runCommand, shown, t, type MenuContext } from './context.ts';
+import type { AccountView } from './data.ts';
+import { back, go, replace, type LoginParams, type Nav } from './nav.ts';
+import { askLine, askText, confirm, isInteractive } from './prompts.ts';
+import { showPanel, type Panel, type PanelAction, type PanelRow } from './widgets.ts';
 
 /**
- * Largest QR side (modules) a login is expected to show, per app: the pre-login window check (r3 §3.4 M10)
- * uses it before any code exists. WhatsApp's documented ceiling is 61 (docs/reference.md); Telegram's
- * deep links are short and LINE's are URLs, so theirs are estimated — being off by a version step changes
- * the announced need by a couple of rows, never the flow. Viber pairs over adb: no QR at all.
+ * Largest QR side (modules) a login is expected to show, per app: the window is checked with it before any code exists.
+ * WhatsApp's documented ceiling is 61 (docs/reference.md); Telegram's deep links are short and LINE's are URLs, so theirs
+ * are estimated: being off by a version step changes the announced need by a couple of rows, never the flow.
  */
-const QR_MAX_MODULES: Record<App, number> = { telegram: 49, whatsapp: 61, zalo: 61, line: 45, viber: 0, threema: 0, matrix: 0 };
+const QR_MAX_MODULES = { telegram: 49, whatsapp: 61, zalo: 61, line: 45 } as const;
+type QrApp = keyof typeof QR_MAX_MODULES;
 
-/** What to tell the user before a login that does not explain itself on screen. */
-const LOGIN_HINTS: Partial<Record<App, MessageKey>> = {
-  telegram: 'hintTelegram',
+/** What a login needs that a phone with the app does not already give. */
+const LOGIN_HINTS: Partial<Record<App, 'hintViber' | 'hintLine' | 'hintThreema' | 'hintMatrix'>> = {
   viber: 'hintViber',
   line: 'hintLine',
   threema: 'hintThreema',
   matrix: 'hintMatrix',
 };
 
-/** The status text of one app in the login list: "not set up" or "logged in: n accounts (names)". */
-function appStatusText(menu: MenuContext, names: string[] | undefined): string {
-  return names === undefined ? t(menu, 'appNotSetUp') : t(menu, 'appLoggedIn', { count: names.length, names: names.map(shown).join(', ') });
+/** What the first free name of an app starts with. */
+const NAME_PREFIXES: Partial<Record<App, string>> = { telegram: 'tg', whatsapp: 'wa' };
+
+/** `wa1`, or the next number that no account of the app has. */
+export function freeName(app: App, taken: readonly string[]): string {
+  let number = 1;
+  while (taken.includes(`${NAME_PREFIXES[app] ?? app}${number}`)) number += 1;
+  return `${NAME_PREFIXES[app] ?? app}${number}`;
 }
 
-/** One line per app: number, app name and status; no padding, since CJK/Hangul text has no fixed width. */
-function appStatusLine(menu: MenuContext, app: App, index: number, names: string[] | undefined): string {
-  return `  ${index + 1}. ${app}: ${appStatusText(menu, names)}`;
+function needOf(app: App, tr: Translator): string {
+  switch (app) {
+    case 'viber':
+      return tr('acctNeedViber');
+    case 'threema':
+      return tr('acctNeedThreema');
+    case 'matrix':
+      return tr('acctNeedMatrix');
+    default:
+      return tr('acctNeedPhone', { app: APP_NAMES[app] });
+  }
 }
 
-/** `Step n/m - title`: the same header on every login screen. */
-function stepHeader(menu: MenuContext, n: number, m: number, title: MessageKey): void {
-  const { ui } = menu;
-  menu.say(`${ui.bold(ui.accent(`${t(menu, 'stepLabel', { n, m })} -`))} ${ui.bold(t(menu, title))}`);
+const spareWarning = (ui: Ui, tr: Translator): string => `${ui.icons.warn} ${tr('acctSpare')}`;
+
+/** Which app: how many accounts each has, and what has to be at hand for another one. */
+export function appsPanel(accounts: readonly AccountView[], ui: Ui, tr: Translator): Panel<App> {
+  return {
+    title: tr('loginPickApp'),
+    body: accounts.length === 0 ? [tr('emptyAccounts')] : [],
+    columns: [{ title: tr('dashColApp') }, { title: tr('acctColHave') }, { title: tr('acctColNeeds') }],
+    rows: APPS.map((app, index): PanelRow<App> => {
+      const count = accounts.filter((account) => account.app === app && account.state !== 'no_session').length;
+      return { value: app, key: String(index + 1), cells: [app, count === 0 ? tr('accountsNone') : tr('accountsWord', { count }), needOf(app, tr)] };
+    }),
+    notes: [{ text: spareWarning(ui, tr), paint: ui.yellow }],
+  };
+}
+
+export interface WindowNeed {
+  columns: number;
+  rows: number;
+  fits: boolean;
+}
+
+/** The two ways to log in to Telegram or WhatsApp; the first one is what Enter takes. */
+export function methodPanel({ app, title, need }: { app: 'telegram' | 'whatsapp'; title: string; need: WindowNeed }, ui: Ui, tr: Translator): Panel<LoginMethod> {
+  const isTelegram = app === 'telegram';
+  const code: PanelAction<LoginMethod> = {
+    value: 'code',
+    label: tr(isTelegram ? 'telegramMethodCode' : 'whatsappMethodCode'),
+    detail: [tr(isTelegram ? 'hintTelegram' : 'whatsappMethodCodeDetail')],
+  };
+  const qr: PanelAction<LoginMethod> = {
+    value: 'qr',
+    label: tr(isTelegram ? 'telegramMethodQr' : 'whatsappMethodQr'),
+    detail: [
+      tr(isTelegram ? 'hintTelegramQr' : 'whatsappQrSteps'),
+      ...(need.fits ? [] : [{ text: `${ui.icons.warn} ${tr('acctQrNeeds', { columns: need.columns, rows: need.rows })}`, paint: ui.yellow }]),
+    ],
+  };
+  // WhatsApp's pairing code linked a real phone on the first try, while a QR link only completes when WhatsApp accepts the
+  // re-drawn code after a scan (see the adapter). A QR code that this window cannot show is never what Enter takes.
+  const order = isTelegram && need.fits ? [qr, code] : [code, qr];
+  return {
+    title,
+    body: [tr(isTelegram ? 'telegramMethodIntro' : 'whatsappMethodIntro')],
+    actions: order.map((action, index) => ({ ...action, key: String(index + 1) })),
+  };
+}
+
+/** The window is too small for the code. `typed`: the label of the way in that needs no QR code, where the app has one. */
+export function qrRoomPanel({ need, columns, rows, typed }: { need: WindowNeed; columns: number; rows: number; typed?: string }, tr: Translator): Panel<LoginMethod> {
+  return {
+    title: tr('acctQrTitle'),
+    tone: 'warn',
+    body: [tr('qrGateTooSmall', { cols: columns, rows, needCols: need.columns, needRows: need.rows }), tr('qrGateEnlarge')],
+    actions: [{ value: 'qr', label: tr('acctQrRetry'), key: '1' }, ...(typed === undefined ? [] : [{ value: 'code' as const, label: typed, key: '2' }])],
+  };
+}
+
+export interface LoginDone {
+  app: App;
+  account: string;
+  /** When the account may work again, if it still rests. */
+  restEndsAt: number | undefined;
+  /** What it can look up today. */
+  roomToday: number;
+  /** The app is turned on in the settings. */
+  enabled: boolean;
+}
+
+/** The end of a login: what the account can do now, and what comes next. */
+export function donePanel({ app, account, restEndsAt, roomToday, enabled }: LoginDone, ui: Ui, tr: Translator, now: number): Panel<'check' | 'add' | 'back'> {
+  const standing =
+    restEndsAt === undefined
+      ? tr('acctDoneRoom', { count: roomToday })
+      : { text: `${ui.icons.waiting} ${tr('acctDoneRests', { time: formatLocalTime(restEndsAt, tr, now), left: formatDuration(restEndsAt - now, tr) })}`, paint: ui.yellow };
+  return {
+    title: tr('acctDoneTitle', { app, account: shown(account) }),
+    tone: 'ok',
+    body: [standing, ...(enabled ? [] : [{ text: `${ui.icons.warn} ${tr('acctDoneOff', { app: APP_NAMES[app] })}`, paint: ui.yellow }])],
+    actions: [
+      { value: 'check', label: tr('acctDoneCheck'), key: '1' },
+      { value: 'add', label: tr('acctAddMore'), key: '2' },
+      { value: 'back', label: tr('acctBack'), key: '0' },
+    ],
+  };
+}
+
+/** A login that did not work: why, and that nothing changed. */
+export function failedPanel({ app, account, error }: { app: App; account: string; error: string | undefined }, tr: Translator): Panel<'retry' | 'back'> {
+  return {
+    title: tr('acctFailTitle', { app, account: shown(account) }),
+    tone: 'error',
+    body: [...(error === undefined ? [] : [error]), tr('acctFailNothing')],
+    actions: [
+      { value: 'retry', label: tr('acctFailRetry'), key: '1' },
+      { value: 'back', label: tr('acctBack'), key: '0' },
+    ],
+  };
 }
 
 /** True when the Telegram api_id / api_hash are already known (config file or environment). */
@@ -83,14 +188,14 @@ function apiHashProblem(menu: MenuContext, answer: string): string {
 }
 
 /**
- * Step 2 of the Telegram login, when the api_id / api_hash are not known yet: ask for them here — the
- * api_id as digits, the api_hash hidden (a mask character per typed character, never the value) — and
- * save them in the config file. True when login may go ahead; an empty answer goes back too.
+ * The step of a Telegram login that is needed only once: where to get the api_id / api_hash, then both of them (the
+ * api_hash hidden, a mask character per typed character) saved in the config file. True when the login may go ahead; an
+ * empty answer goes back too.
  */
 async function telegramKeysAsked(menu: MenuContext): Promise<boolean> {
-  stepHeader(menu, 2, 3, 'tgStepSave');
-  menu.say(`  ${t(menu, 'telegramStep3')}`);
-  menu.say(`  ${t(menu, 'telegramSecretNote')}`);
+  for (const key of ['telegramIntro', 'telegramStep1', 'telegramStep2', 'telegramStep3'] as const) menu.say(t(menu, key));
+  if (!(await offerBrowser(menu))) return false;
+  menu.say(t(menu, 'telegramSecretNote'));
   let apiId: number | undefined;
   while (apiId === undefined) {
     const answer = await askLine(menu, t(menu, 'telegramApiIdPrompt'));
@@ -105,107 +210,17 @@ async function telegramKeysAsked(menu: MenuContext): Promise<boolean> {
     apiHash = parseTelegramApiHash(answer);
     if (apiHash === undefined) menu.say(apiHashProblem(menu, answer));
   }
-  menu.say(t(menu, 'telegramHashAccepted', { count: apiHash.length }));
   try {
     menu.host.saveTelegramCredentials(apiId, apiHash);
   } catch (error) {
     menu.say(t(menu, 'telegramSaveFailed', { reason: errorText(menu, error) }));
     return false;
   }
-  menu.say(t(menu, 'telegramCredentialsSaved', { path: shown(menu.host.configFile()) }));
+  menu.say(t(menu, 'telegramCredentialsSaved'));
   return true;
 }
 
-/** `undefined` when the user goes back; the name (or the default) otherwise. */
-async function askAccountName(menu: MenuContext): Promise<string | undefined> {
-  for (;;) {
-    const answer = await askLine(menu, t(menu, 'askAccountPrompt', { name: DEFAULT_ACCOUNT }));
-    if (answer === undefined) return undefined;
-    const name = answer === '' ? DEFAULT_ACCOUNT : answer;
-    try {
-      assertAccountName(name);
-      return name;
-    } catch {
-      menu.say(t(menu, 'accountNameInvalid'));
-    }
-  }
-}
-
-/**
- * Two ways to log in (`order` says which method is first); the numbered prompt, where Enter = option 1
- * and `b` goes back, or an arrow-key list on a rich terminal. `details` adds a dimmed sub-line under a
- * method (it carries the why/where the single line used to lose to the window edge).
- */
-async function chooseLoginMethod(
-  menu: MenuContext,
-  lines: readonly [MessageKey, MessageKey, MessageKey],
-  order: readonly [LoginMethod, LoginMethod] = ['qr', 'code'],
-  details?: Partial<Record<MessageKey, string>>,
-): Promise<LoginMethod | undefined> {
-  if (canSelect(menu.host.io, menu.ui)) {
-    const rows = [lines[1], lines[2]].map((key, index): SelectItem<LoginMethod> => {
-      const detail = details?.[key];
-      return {
-        value: order[index] ?? order[0],
-        label: t(menu, key).replace(/^\d\)\s*/, ''),
-        ...(detail === undefined ? {} : { detail }),
-        key: String(index + 1),
-      };
-    });
-    return pickRow(menu, t(menu, lines[0]), rows, backHint(menu));
-  }
-  menu.say(t(menu, lines[0]));
-  [lines[1], lines[2]].forEach((key, index) => {
-    menu.say(`  ${index + 1}. ${t(menu, key).replace(/^\d\)\s*/, '')}`);
-    const detail = details?.[key];
-    if (detail !== undefined) menu.say(`     ${detail}`);
-  });
-  for (;;) {
-    const answer = await askLine(menu, t(menu, 'loginMethodPrompt', { max: 2 }));
-    if (answer === undefined) return undefined;
-    if (answer === '') return order[0];
-    if (answer === '1' || answer === '2') return order[Number(answer) - 1] ?? order[0];
-    menu.say(t(menu, 'loginMethodInvalid', { max: 2 }));
-  }
-}
-
-/**
- * The terminal the QR renderer will draw into (the menu's own output), for the pre-login fit check.
- * `getColorDepth` travels with it: it decides colour or plain drawing, and the two need very different window sizes.
- */
-function qrStreamFor(menu: MenuContext): Pick<QrStream, 'isTTY' | 'columns' | 'rows' | 'getColorDepth'> {
-  const out = menu.host.io.output as UiStream & Pick<QrStream, 'getColorDepth'>;
-  const depth = out.getColorDepth;
-  return {
-    isTTY: out.isTTY,
-    columns: out.columns,
-    rows: out.rows,
-    ...(typeof depth === 'function' ? { getColorDepth: (env?: NodeJS.ProcessEnv) => depth.call(out, env) } : {}),
-  };
-}
-
-/**
- * The pre-login QR gate (r3 §3.4 M10): when the window cannot hold the code at all, say the size it
- * needs before anything is drawn, then Enter re-checks after the user enlarges it, `c` switches to the
- * non-QR method when the app has one (WhatsApp pairing code, Telegram login code) and `b` stops.
- */
-async function qrGate(menu: MenuContext, app: App, altKey: 'qrGateAltWhatsapp' | 'qrGateAltTelegram' | undefined): Promise<'ok' | 'alt' | 'back'> {
-  if (qrStreamFor(menu).isTTY !== true) return 'ok';
-  for (;;) {
-    // Read the window again each time: the user enlarges it between the question and the Enter.
-    const stream = qrStreamFor(menu);
-    const need = qrWindowNeed(QR_MAX_MODULES[app] || 61, stream, menu.host.env);
-    if (need.fits) return 'ok';
-    menu.say(t(menu, 'qrGateTooSmall', { cols: menu.ui.columns, rows: menu.ui.rows, needCols: need.columns, needRows: need.rows }));
-    menu.say(`  ${menu.ui.icons.bullet} ${t(menu, 'qrGateEnlarge')}`);
-    const answer = await askLine(menu, t(menu, 'qrGatePrompt', { alt: altKey === undefined ? '' : t(menu, altKey) }));
-    if (answer === undefined) return 'back';
-    if (answer.toLowerCase() === 'c' && altKey !== undefined) return 'alt';
-    // Enter (and anything else) re-checks the window.
-  }
-}
-
-/** WhatsApp's pairing code needs the number of the account being linked; undefined = the user went back. */
+/** WhatsApp's pairing code needs the number of the account being linked; `undefined` when the user goes back. */
 async function askWhatsappPhone(menu: MenuContext, cfg: Config): Promise<string | undefined> {
   for (;;) {
     const answer = await askLine(menu, t(menu, 'whatsappPhonePrompt'));
@@ -217,127 +232,154 @@ async function askWhatsappPhone(menu: MenuContext, cfg: Config): Promise<string 
   }
 }
 
-/** 'Account already exists' confirm; true = go ahead, false = the user backed out. */
-async function confirmRelogin(menu: MenuContext, cfg: Config, app: App, account: string): Promise<boolean> {
-  if (!listAccountNames(cfg, app).includes(account)) return true;
-  menu.say(t(menu, 'accountExists', { account, app }));
+/** Logging in to an account that still has its login throws that login away, so it is asked first. */
+async function replaceAgreed(menu: MenuContext, app: App, account: string): Promise<boolean> {
+  menu.say(t(menu, 'accountExists', { account: shown(account), app }));
   return (await confirm(menu, t(menu, 'loginAgainConfirm'), false)) === true;
 }
 
-/** Which app to log in to: an arrow-key list on a rich terminal, else the numbered list and prompt. `undefined` = the user went back. */
-async function chooseLoginApp(menu: MenuContext, logged: Map<App, string[]>): Promise<App | undefined> {
-  const { host, say } = menu;
-  if (canSelect(host.io, menu.ui)) {
-    const rows = APPS.map((app, index): SelectItem<App> => ({
-      value: app,
-      label: `${app}: ${appStatusText(menu, logged.get(app))}`,
-      key: String(index + 1),
-    }));
-    return pickRow(menu, t(menu, 'loginPickApp'), rows, backHint(menu));
-  }
-  say(t(menu, 'loginAppsHeader'));
-  APPS.forEach((app, index) => say(appStatusLine(menu, app, index, logged.get(app))));
+/** A name for the account; `undefined` when the user goes back. `accounts` are those of the app. */
+async function askAccountName(menu: MenuContext, app: App, accounts: readonly AccountView[]): Promise<string | undefined> {
+  menu.say(t(menu, 'acctNameHelp'));
   for (;;) {
-    const answer = (await askLine(menu, t(menu, 'loginAppPrompt', { max: APPS.length })))?.toLowerCase();
-    if (answer === undefined || answer === '') return undefined;
-    const picked = /^\d+$/.test(answer) ? APPS[Number(answer) - 1] : APPS.find((candidate) => candidate === answer);
-    if (picked !== undefined) return picked;
-    say(t(menu, 'loginUnknown', { input: shown(answer), max: APPS.length }));
+    const account = await askText(menu, {
+      question: t(menu, 'acctNameAsk'),
+      fallback: freeName(app, accounts.map(({ name }) => name)),
+      problem: (answer) => {
+        try {
+          assertAccountName(answer);
+          return undefined;
+        } catch {
+          return t(menu, 'accountNameInvalid');
+        }
+      },
+    });
+    if (account === undefined) return undefined;
+    const isTaken = accounts.some(({ name, state }) => name === account && state !== 'no_session');
+    if (!isTaken || (await replaceAgreed(menu, app, account))) return account;
   }
+}
+
+/** Whether the window can show the largest QR code of the app, read anew each time: the user may have enlarged it. */
+function windowNeed(menu: MenuContext, app: QrApp): WindowNeed {
+  const out = menu.host.io.output as UiStream & Pick<QrStream, 'getColorDepth'>;
+  const depth = out.getColorDepth;
+  const stream = {
+    isTTY: out.isTTY,
+    columns: out.columns,
+    rows: out.rows,
+    // It decides between colour and plain drawing, and the two need very different window sizes.
+    ...(typeof depth === 'function' ? { getColorDepth: (env?: NodeJS.ProcessEnv) => depth.call(out, env) } : {}),
+  };
+  return qrWindowNeed(QR_MAX_MODULES[app], stream, menu.host.env);
+}
+
+/** Before a QR login: `qr` once the window can show the code, `code` when the user takes the other way, `undefined` when they go back. */
+async function roomForQr(menu: MenuContext, app: QrApp): Promise<LoginMethod | undefined> {
+  const typed = app === 'telegram' ? t(menu, 'telegramMethodCode') : app === 'whatsapp' ? t(menu, 'whatsappMethodCode') : undefined;
+  for (;;) {
+    const need = windowNeed(menu, app);
+    if (need.fits) return 'qr';
+    const { columns, rows } = menu.ui;
+    const picked = await showPanel(menu, qrRoomPanel({ need, columns, rows, ...(typed === undefined ? {} : { typed }) }, translator(menu.lang)));
+    if (picked?.value !== 'qr') return picked?.value;
+  }
+}
+
+async function chooseMethod(menu: MenuContext, app: 'telegram' | 'whatsapp', title: string): Promise<LoginMethod | undefined> {
+  for (;;) {
+    const picked = await showPanel(menu, methodPanel({ app, title, need: windowNeed(menu, app) }, menu.ui, translator(menu.lang)));
+    if (picked?.value !== 'qr') return picked?.value;
+    const method = await roomForQr(menu, app);
+    if (method !== undefined) return method;
+  }
+}
+
+/** Everything the user has to answer before the login of `app` runs: the account and the options of the command. `undefined`: they went back. */
+async function askLogin(menu: MenuContext, cfg: Config, app: App, params: LoginParams): Promise<{ account: string; options: string[] } | undefined> {
+  const { say, ui } = menu;
+  const accounts = menu.data.accountViews().filter((account) => account.app === app);
+  const needsKeys = app === 'telegram' && !telegramKeysSaved(menu, cfg);
+  const steps = 1 + (params.account === undefined ? 1 : 0) + (needsKeys ? 1 : 0);
+  let step = 0;
+  const nextStep = (title: string): string => {
+    step += 1;
+    return steps === 1 ? title : `${t(menu, 'stepLabel', { n: step, m: steps })} - ${title}`;
+  };
+  const header = (title: string): void => {
+    say();
+    say(ui.bold(ui.accent(nextStep(title))));
+  };
+
+  const hint = LOGIN_HINTS[app];
+  if (hint !== undefined) say(`\n${t(menu, hint)}`);
+  // The list of the apps has already said it.
+  if (params.app !== undefined && params.account === undefined) say(ui.yellow(spareWarning(ui, translator(menu.lang))));
+
+  let { account } = params;
+  if (account === undefined) {
+    header(t(menu, 'loginStepAccount', { app: APP_NAMES[app] }));
+    account = await askAccountName(menu, app, accounts);
+    if (account === undefined) return undefined;
+  } else if (params.replaceSession !== true && accounts.some(({ name, state }) => name === account && state !== 'no_session')) {
+    if (!(await replaceAgreed(menu, app, account))) return undefined;
+  }
+
+  if (needsKeys) {
+    header(t(menu, 'tgStepKeys'));
+    if (!(await telegramKeysAsked(menu))) return undefined;
+  }
+
+  const signIn = t(menu, 'loginStepLink', { app: APP_NAMES[app] });
+  if (app === 'telegram' || app === 'whatsapp') {
+    const method = await chooseMethod(menu, app, nextStep(signIn));
+    if (method === undefined) return undefined;
+    const options = ['--method', method];
+    if (app === 'whatsapp' && method === 'code') {
+      const phone = await askWhatsappPhone(menu, cfg);
+      if (phone === undefined) return undefined;
+      options.push('--phone', phone);
+    }
+    return { account, options };
+  }
+  header(signIn);
+  if ((app === 'zalo' || app === 'line') && (await roomForQr(menu, app)) === undefined) return undefined;
+  return { account, options: [] };
 }
 
 /**
- * The steps of one login after the app is known; false when the user went back or it failed. A given account skips the
- * name question. Telegram keeps its three-step shape - the account name is asked inside step 1 - the other apps use two
- * steps (name, then link).
+ * Log an account in: the app, a name, and what that app asks for. Opened from the accounts, from the main menu, and from a
+ * screen that needs an account first. Nothing is kept of a login that did not finish.
  */
-async function loginFlow(menu: MenuContext, cfg: Config, app: App, { account: presetAccount, replaceSession }: LoginParams): Promise<boolean> {
-  const { host, say } = menu;
-  const choice: string[] = [];
-  let hint: MessageKey | undefined = LOGIN_HINTS[app];
-  let account = presetAccount;
-
-  if (app === 'telegram') {
-    const keysFound = telegramKeysSaved(menu, cfg);
-    say();
-    say(menu.ui.bold(t(menu, 'tgLoginTitle')));
-    if (keysFound) {
-      say(`${menu.ui.green(menu.ui.icons.ok)} ${t(menu, 'tgKeysFound')}`);
-    } else {
-      stepHeader(menu, 1, 3, 'tgStepKeys');
-      say(t(menu, 'telegramIntro'));
-      say(`  ${t(menu, 'telegramStep1')}`);
-      say(`  ${t(menu, 'telegramStep2')}`);
-      say(`  ${t(menu, 'tgFormFields')}`);
-      say(`  ${t(menu, 'tgWhyKeys')}`);
-      if (!(await offerBrowser(menu))) return false;
-    }
-    account ??= await askAccountName(menu);
-    if (account === undefined) return false;
-    if (replaceSession !== true && !(await confirmRelogin(menu, cfg, app, account))) return false;
-    if (!keysFound && !(await telegramKeysAsked(menu))) return false;
-    stepHeader(menu, 3, 3, 'tgStepSignIn');
-    const method = await chooseLoginMethod(menu, ['telegramMethodIntro', 'telegramMethodQr', 'telegramMethodCode']);
-    if (method === undefined) return false;
-    let picked: LoginMethod = method;
-    if (method === 'qr') {
-      const gate = await qrGate(menu, app, 'qrGateAltTelegram');
-      if (gate === 'back') return false;
-      if (gate === 'alt') picked = 'code';
-    }
-    choice.push('--method', picked);
-    hint = picked === 'qr' ? 'hintTelegramQr' : 'hintTelegram';
-  } else {
-    if (account === undefined) {
-      stepHeader(menu, 1, 2, 'loginStepAccount');
-      account = await askAccountName(menu);
-      if (account === undefined) return false;
-    }
-    if (replaceSession !== true && !(await confirmRelogin(menu, cfg, app, account))) return false;
-    stepHeader(menu, 2, 2, 'loginStepLink');
-    if (app === 'whatsapp') {
-      // The pairing code is first and the default: it linked a real phone on the first try, while a QR link only completes when
-      // WhatsApp accepts the re-drawn code after a scan (see the adapter), which has not been confirmed on a phone yet.
-      const qrNeed = qrWindowNeed(QR_MAX_MODULES.whatsapp, qrStreamFor(menu), host.env);
-      const method = await chooseLoginMethod(menu, ['whatsappMethodIntro', 'whatsappMethodCode', 'whatsappMethodQr'], ['code', 'qr'], {
-        whatsappMethodCode: t(menu, 'whatsappMethodCodeDetail'),
-        whatsappMethodQr: t(menu, 'whatsappMethodQrDetail', { need: `${qrNeed.columns} x ${qrNeed.rows}` }),
-      });
-      if (method === undefined) return false;
-      let phone: string | undefined;
-      if (method === 'qr') {
-        const gate = await qrGate(menu, app, 'qrGateAltWhatsapp');
-        if (gate === 'back') return false;
-        if (gate === 'ok') choice.push('--method', 'qr');
-      }
-      if (method === 'code' || (method === 'qr' && choice.length === 0)) {
-        phone = await askWhatsappPhone(menu, cfg);
-        if (phone === undefined) return false;
-        choice.push('--method', 'code', '--phone', phone);
-      }
-      hint = undefined;
-    } else if (app === 'zalo' || app === 'line') {
-      // QR is the only way in; the gate still names the size needed and lets the user retry or stop.
-      if ((await qrGate(menu, app, undefined)) === 'back') return false;
-    }
-  }
-
-  // WhatsApp and Zalo print their own instructions together with the code; Telegram, Viber and LINE need an introduction.
-  if (hint !== undefined) say(t(menu, hint));
-  const result = await runCommand(menu, ['login', app, '--account', account, ...choice, '--lang', menu.lang]);
-  reportCommandResult(menu, result);
-  // A successful login already printed its own "Logged in ..." line (the command does, in the menu's language); 130: the user went back.
-  if (result.code !== 0 && result.code !== 130) say(t(menu, 'loginFailed', { app, account }));
-  return result.code === 0;
-}
-
-/** "2 Log in an app account", also opened from the accounts list and from a check that has no account to use. */
 export async function loginScreen(menu: MenuContext, params: LoginParams): Promise<Nav> {
   const cfg = configOrReport(menu);
   if (cfg === undefined) return back;
-  const app = params.app ?? (await chooseLoginApp(menu, loggedInApps(cfg)));
-  if (app === undefined || !(await loginFlow(menu, cfg, app, params))) return back;
-  if (params.then !== undefined) return replace(params.then);
-  menu.say(t(menu, 'loginNextStep'));
+  const tr = translator(menu.lang);
+  const app = params.app ?? (await showPanel(menu, appsPanel(menu.data.accountViews(), menu.ui, tr)))?.value;
+  if (app === undefined) return back;
+  // Going back leads to the list of the apps when the app was chosen there, else to whoever opened the login.
+  const leave = params.app === undefined ? replace(go('login', params)) : back;
+
+  const login = await askLogin(menu, cfg, app, params);
+  if (login === undefined) return leave;
+  const { account, options } = login;
+  const { code, error } = await runCommand(menu, ['login', app, '--account', account, ...options, '--lang', menu.lang]);
+  if (code === 130) return leave;
+  if (code !== 0) {
+    const picked = await showPanel(menu, failedPanel({ app, account, error }, tr));
+    // The account was named and its old login given up already: that is not asked again.
+    return picked?.value === 'retry' ? replace(go('login', { ...params, app, account, replaceSession: true })) : back;
+  }
+
+  if (params.then !== undefined) {
+    menu.say(`${t(menu, 'loginDone', { app, account: shown(account) })} ${t(menu, 'acctDoneThen')}`);
+    return replace(params.then);
+  }
+  const view = menu.data.accountViews().find((candidate) => candidate.app === app && candidate.name === account);
+  const { dailyCap, enabled } = cfg.apps[app];
+  const done: LoginDone = { app, account, restEndsAt: view?.restEndsAt, roomToday: view?.roomToday ?? dailyCap, enabled };
+  const next = await showPanel(menu, donePanel(done, menu.ui, tr, menu.now()));
+  if (next?.value === 'check') return replace(go('check'));
+  if (next?.value === 'add') return replace(go('login', {}));
   return back;
 }

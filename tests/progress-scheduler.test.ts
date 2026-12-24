@@ -79,7 +79,9 @@ describe('why an account waits, as the scheduler reports it', () => {
   });
 
   it('a throttle is a limit of the app, an unexpected error a rest of our own', async () => {
-    expect((await waits({ count: 2, check: (call) => (call === 1 ? new RateLimited('slow down', 5 * MINUTE) : undefined) })).reasons).toEqual(['limit until 5 min']);
+    expect((await waits({ count: 2, check: (call) => (call === 1 ? new RateLimited('slow down', 7 * HOUR) : undefined) })).reasons).toEqual(['limit until 420 min']);
+    // A wait shorter than the normal pause belongs to the pacing of the app, for a run that goes on.
+    expect((await waits({ count: 2, check: (call) => (call === 1 ? new RateLimited('slow down', 3000) : undefined) })).reasons).toEqual(['limit until 2 min']);
     expect((await waits({ count: 2, check: (call) => (call === 1 ? new Error('connection lost') : undefined) })).reasons).toEqual(['error until 10 min']);
   });
 

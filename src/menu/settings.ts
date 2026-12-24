@@ -1,103 +1,195 @@
-import type { Config } from '../config.ts';
-import { LANGUAGE_NAMES, type MessageKey } from '../i18n/index.ts';
-import { canSelect, selectMenu } from '../select.ts';
-import { createUi, resolveTheme, THEME_MODES, type ThemeMode, type UiStream } from '../ui.ts';
+import { parseDailyCap, type AppSettings } from '../config-write.ts';
+import { LANGUAGE_NAMES, translator, type Lang, type MessageKey, type Translator } from '../i18n/index.ts';
+import type { App } from '../types.ts';
+import { createUi, resolveTheme, THEME_MODES, type ThemeMode, type Ui, type UiStream } from '../ui.ts';
 import { configOrReport, errorText, recentsFor, shown, t, type MenuContext } from './context.ts';
+import type { AppSettingView } from './data.ts';
 import { back, go, type Nav } from './nav.ts';
-import { askLine, backHint, confirm } from './prompts.ts';
+import { askText, confirm } from './prompts.ts';
+import { showPanel, type Panel, type PanelRow, type Text } from './widgets.ts';
 
-/** The translated name of each `theme` preference value, for the Settings row. */
-const THEME_LABEL: Record<ThemeMode, MessageKey> = {
+const THEME_LABEL: Record<ThemeMode, MessageKey & `theme${string}`> = {
   auto: 'themeAuto',
   dark: 'themeDark',
   light: 'themeLight',
   'high-contrast': 'themeHighContrast',
 };
 
-/** One row of the Settings screen: an action when `enabled`, a read-only fact when not. */
-interface SettingRow {
-  value: 'theme' | 'language' | 'recents' | 'dataDir' | 'configFile';
-  label: string;
-  detail?: string;
-  enabled: boolean;
+export type SettingId = 'apps' | 'theme' | 'language' | 'recents';
+
+/** What the settings are now. */
+export interface SettingsFacts {
+  apps: readonly AppSettingView[];
+  theme: ThemeMode;
+  lang: Lang;
+  /** Whether recent files are remembered. */
+  isRemembering: boolean;
+  dataDir: string;
+  configFile: string;
 }
 
-/** The Settings screen's rows, in order: theme, language, recents, then the two read-only paths. */
-function settingsRows(menu: MenuContext, cfg: Config, remembering: boolean): SettingRow[] {
-  const mode = menu.themeMode;
-  const next = THEME_MODES[(THEME_MODES.indexOf(mode) + 1) % THEME_MODES.length] as ThemeMode;
-  return [
-    { value: 'theme', label: t(menu, 'settingsTheme', { mode: t(menu, THEME_LABEL[mode]) }), detail: `Enter → ${t(menu, THEME_LABEL[next])}`, enabled: true },
-    { value: 'language', label: t(menu, 'settingsLanguage', { language: LANGUAGE_NAMES[menu.lang] }), detail: t(menu, 'settingsLanguageChoose'), enabled: true },
-    { value: 'recents', label: `${t(menu, 'settingsRecents')}: ${t(menu, remembering ? 'settingsRecentsOn' : 'settingsRecentsOff')}`, detail: t(menu, 'settingsRecentsClear'), enabled: remembering },
-    { value: 'dataDir', label: t(menu, 'settingsDataDir', { path: shown(cfg.dataDir) }), enabled: false },
-    { value: 'configFile', label: t(menu, 'settingsConfigFile', { path: shown(menu.host.configFile()) }), enabled: false },
-  ];
+/** What came of the last change. It stands under its row, where the user is looking, and goes when the highlight moves on. */
+export interface Said<V> {
+  at: V;
+  text: Text;
 }
 
-/** The recents row's action: clear the list and stop remembering (the store's only opt-out). */
-async function recentsSetting(menu: MenuContext, cfg: Config): Promise<void> {
-  if (!(await confirm(menu, t(menu, 'recentConfirm'), false))) return;
-  recentsFor(menu, cfg)?.disable();
-  menu.say(t(menu, 'recentCleared'));
-}
+const saidAt = <V>(said: Said<V> | undefined, at: V): Text[] => (said?.at === at ? [said.text] : []);
 
-/**
- * The Settings screen: view the config and toggle theme / language / recents. On a rich terminal it is an
- * arrow-key list where Enter activates the highlighted row and `b` (Esc/q) goes back; on the numbered
- * prompt Enter is the way back. The paths are read-only rows.
- */
-export async function settingsScreen(menu: MenuContext): Promise<Nav> {
-  const cfg = configOrReport(menu);
-  if (cfg === undefined) return back;
-  const act = async (value: Exclude<SettingRow['value'], 'language'>): Promise<void> => {
-    if (value === 'theme') {
-      const next = THEME_MODES[(THEME_MODES.indexOf(menu.themeMode) + 1) % THEME_MODES.length] as ThemeMode;
-      menu.themeMode = next;
-      menu.themeOverride = true;
-      menu.ui = createUi(menu.host.io.output as UiStream, menu.host.env, resolveTheme(next, menu.host.env));
-      try {
-        if (menu.host.saveTheme === undefined) throw new Error('nowhere to save the theme');
-        menu.host.saveTheme(next);
-        menu.say(t(menu, 'settingsThemeSaved'));
-      } catch (error) {
-        menu.say(t(menu, 'settingsSaveFailed', { reason: errorText(menu, error) }));
-      }
-    } else if (value === 'recents') {
-      await recentsSetting(menu, cfg);
-    }
+const good = (ui: Ui, text: string): Text => ({ text: `${ui.icons.ok} ${text}`, paint: ui.green });
+const bad = (ui: Ui, text: string): Text => ({ text: `${ui.icons.fail} ${text}`, paint: ui.red });
+
+const nextTheme = (theme: ThemeMode): ThemeMode => THEME_MODES[(THEME_MODES.indexOf(theme) + 1) % THEME_MODES.length] as ThemeMode;
+
+/** Every setting with its value; the two paths can only be read. */
+export function settingsPanel(facts: SettingsFacts, ui: Ui, tr: Translator, said?: Said<SettingId>): Panel<SettingId> {
+  const { apps, theme, lang, isRemembering, dataDir, configFile } = facts;
+  const inUse = apps.filter(({ enabled }) => enabled).map(({ app }) => app);
+  const row = (value: SettingId, label: string, now: Text, detail: string): PanelRow<SettingId> => ({ value, cells: [label, now], detail: [...saidAt(said, value), detail] });
+  return {
+    title: tr('settingsTitle'),
+    rows: [
+      row('apps', tr('settingsApps'), inUse.length > 0 ? inUse.join(', ') : { text: tr('settingsAppsNone'), paint: ui.yellow }, tr('settingsAppsChoose')),
+      row('theme', tr('settingsTheme'), tr(THEME_LABEL[theme]), tr('settingsThemeNext', { mode: tr(THEME_LABEL[nextTheme(theme)]) })),
+      row('language', tr('settingsLanguage'), LANGUAGE_NAMES[lang], tr('settingsLanguageChoose')),
+      row('recents', tr('settingsRecents'), tr(isRemembering ? 'settingsRecentsOn' : 'settingsRecentsOff'), tr(isRemembering ? 'settingsRecentsClear' : 'settingsRecentsStart')),
+    ],
+    notes: [tr('settingsDataDir', { path: shown(dataDir) }), tr('settingsConfigFile', { path: shown(configFile) })],
   };
-  if (canSelect(menu.host.io, menu.ui)) {
-    for (;;) {
-      const rows = settingsRows(menu, cfg, recentsFor(menu, cfg)?.enabled !== false);
-      const result = await selectMenu(menu.host.io, menu.ui, {
-        title: t(menu, 'settingsTitle'),
-        items: rows.map((row) => ({ value: row, label: row.label, detail: row.detail, enabled: row.enabled })),
-        hint: backHint(menu),
-      });
-      if (!result.picked) return back;
-      if (result.value.value === 'language') return go('language');
-      await act(result.value.value);
-    }
+}
+
+/** Every app with its switch and its daily limit, below what a higher limit can lead to. */
+export function appSettingsPanel(apps: readonly AppSettingView[], ui: Ui, tr: Translator, said?: Said<App>): Panel<App> {
+  const { icons } = ui;
+  return {
+    title: tr('settingsApps'),
+    body: [tr('settingsAppsIntro'), { text: `${icons.warn} ${tr('settingsLimitRisk')}`, paint: ui.yellow }],
+    columns: [
+      { title: tr('dashColApp') },
+      { title: tr('settingsColUse') },
+      { title: tr('settingsColLimit'), align: 'right' },
+      { title: tr('settingsColStandard'), align: 'right' },
+      { title: tr('settingsColAccounts'), align: 'right' },
+    ],
+    rows: apps.map(({ app, enabled, dailyCap, standardCap, isAboveStandard, accounts }) => ({
+      value: app,
+      cells: [
+        app,
+        enabled ? { text: `${icons.ready} ${tr('settingsUseOn')}`, paint: ui.green } : `${icons.empty} ${tr('settingsUseOff')}`,
+        isAboveStandard ? { text: `${icons.warn} ${dailyCap}`, paint: ui.yellow } : String(dailyCap),
+        String(standardCap),
+        String(accounts),
+      ],
+      detail: [
+        ...saidAt(said, app),
+        ...(isAboveStandard ? [{ text: `${icons.warn} ${tr('settingsLimitAbove', { app, standard: standardCap })}`, paint: ui.yellow }] : []),
+        ...(enabled && accounts === 0 ? [tr('settingsNoAccount', { app })] : []),
+      ],
+      keys: [{ key: 'e', label: tr('settingsEditLimit') }],
+    })),
+    enterLabel: tr('settingsToggle'),
+  };
+}
+
+/** Ask for another daily limit; `undefined` when it stays as it is. Going above the recommended one takes a yes. */
+async function askLimit(menu: MenuContext, { app, dailyCap, standardCap }: AppSettingView): Promise<number | undefined> {
+  const typed = await askText(menu, {
+    question: t(menu, 'settingsLimitField', { app, standard: standardCap }),
+    fallback: String(dailyCap),
+    problem: (answer) => (parseDailyCap(answer) === undefined ? t(menu, 'settingsCapInvalid') : undefined),
+  });
+  const limit = typed === undefined ? undefined : parseDailyCap(typed);
+  if (limit === undefined || limit === dailyCap) return undefined;
+  if (limit > Math.max(dailyCap, standardCap)) {
+    const { ui } = menu;
+    menu.say(ui.yellow(`${ui.icons.warn} ${t(menu, 'settingsLimitRaise', { app, limit, standard: standardCap })}`));
+    if ((await confirm(menu, t(menu, 'settingsLimitRaiseAsk'), false)) !== true) return undefined;
   }
-  for (;;) {
-    const rows = settingsRows(menu, cfg, recentsFor(menu, cfg)?.enabled !== false);
-    menu.say();
-    menu.say(t(menu, 'settingsTitle'));
-    const enabled = rows.filter((row) => row.enabled);
-    rows.forEach((row, index) => {
-      const slot = enabled.indexOf(row);
-      menu.say(slot >= 0 ? `  ${slot + 1}. ${row.label}` : `  - ${row.label}`);
-      if (row.detail !== undefined && slot >= 0) menu.say(`     ${row.detail}`);
-    });
-    const answer = await askLine(menu, t(menu, 'settingsPrompt', { max: enabled.length }));
-    if (answer === undefined || answer === '') return back;
-    const picked = /^\d+$/.test(answer) ? enabled[Number(answer) - 1] : undefined;
-    if (picked === undefined) {
-      menu.say(t(menu, 'loginMethodInvalid', { max: enabled.length }));
+  return limit;
+}
+
+/** Save a change of one app; the text says what the app does now, or why everything stayed as it was. */
+function saveApp(menu: MenuContext, app: App, change: AppSettings): Text {
+  try {
+    menu.data.saveAppSettings(app, change);
+  } catch (error) {
+    return bad(menu.ui, t(menu, 'settingsSaveFailed', { reason: errorText(menu, error) }));
+  }
+  const { enabled, dailyCap } = change;
+  if (dailyCap !== undefined) return good(menu.ui, t(menu, 'settingsNowLimit', { app, limit: dailyCap }));
+  return good(menu.ui, t(menu, enabled === true ? 'settingsNowOn' : 'settingsNowOff', { app }));
+}
+
+async function editApps(menu: MenuContext): Promise<void> {
+  let said: Said<App> | undefined;
+  // The file is read again every time: it can be edited by hand meanwhile.
+  while (configOrReport(menu) !== undefined) {
+    const apps = menu.data.appSettings();
+    const result = await showPanel(menu, appSettingsPanel(apps, menu.ui, translator(menu.lang), said), { focus: said?.at });
+    const chosen = apps.find(({ app }) => app === result?.value);
+    if (result === undefined || chosen === undefined) return;
+    const { app, enabled } = chosen;
+    if (result.key === undefined) {
+      said = { at: app, text: saveApp(menu, app, { enabled: !enabled }) };
       continue;
     }
-    if (picked.value === 'language') return go('language');
-    await act(picked.value);
+    const dailyCap = await askLimit(menu, chosen);
+    said = { at: app, text: dailyCap === undefined ? t(menu, 'privCancelled') : saveApp(menu, app, { dailyCap }) };
+  }
+}
+
+/** Switch to the next theme. Without a place to save it, it lasts for this session; when saving fails, the old one stays. */
+function changeTheme(menu: MenuContext): Text {
+  const { host } = menu;
+  const theme = nextTheme(menu.themeMode);
+  try {
+    host.saveTheme?.(theme);
+  } catch (error) {
+    return bad(menu.ui, t(menu, 'settingsSaveFailed', { reason: errorText(menu, error) }));
+  }
+  menu.themeMode = theme;
+  menu.themeOverride = true;
+  menu.ui = createUi(host.io.output as UiStream, host.env, resolveTheme(theme, host.env));
+  return good(menu.ui, t(menu, host.saveTheme === undefined ? 'settingsSessionOnly' : 'settingsThemeSaved'));
+}
+
+/** "7 Settings": apps and daily limits, theme, language, recent files, and where the data is. */
+export async function settingsScreen(menu: MenuContext): Promise<Nav> {
+  let said: Said<SettingId> | undefined;
+  for (;;) {
+    const cfg = configOrReport(menu);
+    if (cfg === undefined) return back;
+    const recents = recentsFor(menu, cfg);
+    const facts: SettingsFacts = {
+      apps: menu.data.appSettings(),
+      theme: menu.themeMode,
+      lang: menu.lang,
+      isRemembering: recents?.enabled === true,
+      dataDir: cfg.dataDir,
+      configFile: menu.host.configFile(),
+    };
+    const picked = (await showPanel(menu, settingsPanel(facts, menu.ui, translator(menu.lang), said), { focus: said?.at }))?.value;
+    switch (picked) {
+      case undefined:
+        return back;
+      case 'language':
+        return go('language');
+      case 'apps':
+        await editApps(menu);
+        said = undefined;
+        break;
+      case 'theme':
+        said = { at: picked, text: changeTheme(menu) };
+        break;
+      case 'recents':
+        if (!facts.isRemembering) {
+          recents?.enable();
+          said = { at: picked, text: good(menu.ui, t(menu, 'settingsRecentsStarted')) };
+        } else if (await confirm(menu, t(menu, 'recentConfirm'), false)) {
+          recents?.disable();
+          said = { at: picked, text: good(menu.ui, t(menu, 'recentCleared')) };
+        } else said = { at: picked, text: t(menu, 'privCancelled') };
+        break;
+    }
   }
 }

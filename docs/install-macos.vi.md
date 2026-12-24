@@ -440,7 +440,7 @@ phone-app-checker check staff.csv --apps telegram --out staff-telegram.csv --no-
 
 - `--no-wait`: nếu mọi tài khoản đều đang nghỉ hoặc hết hạn mức trong ngày thì **dừng** thay vì ngủ chờ nhiều ngày, và cho biết từ mấy giờ có thể kiểm tra tiếp (theo giờ của máy bạn).
 - **Cắm điện** và đừng gập máy. **Khi Mac ngủ, tiến trình bị đóng băng** (không kiểm tra gì, nhưng đồng hồ vẫn trôi); nó tiếp tục khi máy thức.
-- Muốn dừng: bấm **Ctrl-C đúng một lần rồi đợi** – chương trình hoàn tất lô hiện tại, ghi báo cáo rồi thoát (mã 130); có thể mất từ vài chục giây tới vài phút. Đóng cửa sổ cũng làm chương trình dừng nhẹ nhàng như vậy, nhưng bạn sẽ không thấy kết quả. Đừng bấm Ctrl-C lần hai hay buộc thoát (Force Quit/`kill -9`): kết quả đã lưu không mất, nhưng lô đang chạy có thể bị hỏi lại và danh bạ tạm trên tài khoản Telegram/Viber có thể còn sót (mục 12 bước C). Chạy lại cùng lệnh để tiếp tục.
+- Muốn dừng: bấm **Ctrl-C đúng một lần rồi đợi** – chương trình hoàn tất lô hiện tại, ghi báo cáo rồi thoát (mã 130); có thể mất từ vài chục giây tới vài phút. Đóng cửa sổ cũng làm chương trình dừng nhẹ nhàng như vậy, nhưng bạn sẽ không thấy kết quả. Đừng bấm Ctrl-C lần hai hay buộc thoát (Force Quit/`kill -9`): kết quả đã lưu không mất, nhưng lô đang chạy có thể bị hỏi lại và danh bạ tạm trên máy Android chạy Viber có thể còn sót (mục 12 bước C). Chạy lại cùng lệnh để tiếp tục.
 
 Sau khi thử nhỏ đạt (mục 12), chạy danh sách thật:
 
@@ -584,7 +584,7 @@ phone-app-checker check staff.csv --apps telegram --out staff-telegram.csv --no-
 - Người biết chắc **có** tài khoản → ra `yes` không? Người biết chắc **không có** → ra `not_found` không? Cột `<app>_stale` có là `no` không? (Người ẩn khỏi tìm kiếm có thể ra `not_found` dù có tài khoản – ghi riêng. Đừng tính một con số "chính xác chung": tách nhóm tìm thấy được / ẩn khỏi tìm kiếm / `unknown`.)
 - Có dòng báo `DISABLED`, `cooling down`, `rate limit`, hoặc nhiều số `unknown` không? (`phone-app-checker accounts`.)
 - Bấm **Ctrl-C một lần** giữa chừng, **đợi** nó ghi báo cáo xong, rồi chạy lại: các số đã có kết quả không bị hỏi lại? (Đừng thử buộc thoát trên dữ liệu quan trọng.)
-- Telegram: danh bạ của tài khoản kiểm tra có trống sau khi chạy không? Viber: trên máy Android có còn danh bạ tên `phone-app-checker` không?
+- Telegram: danh bạ của tài khoản kiểm tra có giữ nguyên như trước khi chạy không? Viber: trên máy Android có còn danh bạ tên `phone-app-checker` không?
 - Thời gian chạy lô bao lâu; mức nghỉ có hợp lý không.
 
 **Bước D – Cập nhật/quay lại/gỡ** (mục 13) trên chính máy đó: không còn dấu vết sau khi gỡ? (Thử `--purge-data` chỉ sau khi đã chép đi những gì cần.)

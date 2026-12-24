@@ -6,7 +6,7 @@ import { NumberTrace } from './number-trace.ts';
 import { isSameOrInside } from './paths.ts';
 import { writePrivateFileAtomic } from './private-file.ts';
 import { safeStat } from './safe-stat.ts';
-import { ensureDataDirectory, Store, upgradeBackups, type StoredSelection, type StoredTraces } from './store.ts';
+import { databaseTrouble, ensureDataDirectory, Store, upgradeBackups, type DatabaseTrouble, type StoredSelection, type StoredTraces } from './store.ts';
 import { APPS, type App, type PhoneNumber } from './types.ts';
 
 /** What the data folder holds, or what was removed from it. */
@@ -30,10 +30,15 @@ export interface CleaningOptions {
   openStore?: (dataDir: string) => Store;
 }
 
-interface Cleaned {
-  removed: Traces;
+interface DatabaseCleaning {
   /** Why the database file could not be cleaned after its rows were deleted: copies of them may remain in it. */
   databaseProblem: string | undefined;
+  /** The kind of that problem, when it is a known one: `databaseProblem` is SQLite's own English. */
+  databaseTrouble?: DatabaseTrouble | undefined;
+}
+
+interface Cleaned extends DatabaseCleaning {
+  removed: Traces;
 }
 
 /** A list or report of the user that the program knows about. */
@@ -150,11 +155,11 @@ function deleteAll(paths: readonly string[], notDeleted: string[]): number {
   return deleted;
 }
 
-function compact(store: Store): string | undefined {
+function compact(store: Store, path: string): DatabaseCleaning {
   try {
-    return store.compact() ? undefined : 'database is locked';
+    return store.compact() ? { databaseProblem: undefined } : { databaseProblem: 'database is locked', databaseTrouble: 'busy' };
   } catch (error) {
-    return error instanceof Error ? error.message : String(error);
+    return { databaseProblem: error instanceof Error ? error.message : String(error), databaseTrouble: databaseTrouble(path, error) };
   }
 }
 
@@ -166,11 +171,11 @@ function clean(dataDir: string, target: Target, { onStep, openStore = Store.open
   onStep?.('answers');
   const store = openStore(dataDir);
   let rows: StoredTraces;
-  let databaseProblem: string | undefined;
+  let database: DatabaseCleaning;
   try {
     rows = store.deleteTraces(target.rows);
     onStep?.('database');
-    databaseProblem = compact(store);
+    database = compact(store, join(dataDir, 'checker.db'));
   } finally {
     store.close();
   }
@@ -192,7 +197,7 @@ function clean(dataDir: string, target: Target, { onStep, openStore = Store.open
     return gone;
   });
   const [runs = 0, recentFiles = 0] = dropped.map((entries) => entries.length);
-  return { removed: { ...rows, backups, logs, runs, recentFiles }, databaseProblem, notDeleted, dropped: dropped.flat() };
+  return { removed: { ...rows, backups, logs, runs, recentFiles }, ...database, notDeleted, dropped: dropped.flat() };
 }
 
 const STOP_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
@@ -297,11 +302,12 @@ export function erasePerson(dataDir: string, phone: PhoneNumber, options: Cleani
   return exclusively(dataDir, () => {
     // Read first: the entries that name the person's own file are about to go.
     const remembered = LISTS.flatMap(({ file, key }) => readList(join(dataDir, file), key)?.entries ?? []);
-    const { removed, databaseProblem } = clean(dataDir, personTarget(phone, trace), options);
+    const { removed, databaseProblem, databaseTrouble: trouble } = clean(dataDir, personTarget(phone, trace), options);
     options.onStep?.('search');
     return {
       removed,
       databaseProblem,
+      databaseTrouble: trouble,
       left: searchDataFolder(dataDir, trace),
       userFiles: existingFiles(dataDir, remembered).map((path) => searchUserFile(path, trace)),
     };
@@ -321,7 +327,7 @@ export function findOlder(dataDir: string, before: number, openStore = Store.ope
 /** Delete results, run history, recent files and logs from before `before`, and the upgrade backups, which hold old results too. */
 export function purgeOlder(dataDir: string, before: number, options: CleaningOptions = {}): PurgeOutcome {
   return exclusively(dataDir, () => {
-    const { removed, databaseProblem, notDeleted, dropped } = clean(dataDir, ageTarget(before), options);
-    return { removed, databaseProblem, notDeleted, userFiles: existingFiles(dataDir, dropped) };
+    const { dropped, ...cleaned } = clean(dataDir, ageTarget(before), options);
+    return { ...cleaned, userFiles: existingFiles(dataDir, dropped) };
   });
 }

@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_CONFIG_FILE } from './config.ts';
 import { assertSafeAppRoot } from './paths.ts';
 import { hardenDirectory, openNoFollow } from './platform.ts';
+import { UserError } from './user-error.ts';
 
 /**
  * Directory that holds the package files (`package.json`, `checker.config.example.json`,
@@ -89,7 +90,7 @@ export function readBuildInfo(file: string = packageRoot('BUILD-INFO.json')): Bu
 /** Make `dir` a real directory owned by the current user with mode 700. Never follows a symlink. */
 export function ensureHomeDirectory(dir: string): void {
   const existing = lstatSync(dir, { throwIfNoEntry: false });
-  if (existing?.isSymbolicLink()) throw new Error(`${dir} is a symlink; refusing to use it as the app home.`);
+  if (existing?.isSymbolicLink()) throw new UserError('errFolderLink', [{ path: dir }], { message: `${dir} is a symlink; refusing to use it as the app home.` });
   // Before anything is created or chmod-ed: refuses `/`, the home directory and its parents, the
   // user's own folders (Documents, Desktop, ...; a config marker there proves nothing) and anything
   // overlapping the installation tree, on physical paths.
@@ -99,12 +100,14 @@ export function ensureHomeDirectory(dir: string): void {
   try {
     hardenDirectory(dir, ({ uid }) => {
       if (current !== undefined && uid !== current) {
-        throw new Error(`${dir} is owned by uid ${uid}, not by the current user (${current}); refusing to use it as the app home.`);
+        throw new UserError('errFolderForeign', [{ path: dir }], {
+          message: `${dir} is owned by uid ${uid}, not by the current user (${current}); refusing to use it as the app home.`,
+        });
       }
     });
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === undefined) throw error; // Our own refusal.
-    throw new Error(`Cannot use ${dir} as the app home: ${(error as Error).message}`, { cause: error });
+    if (error instanceof UserError) throw error;
+    throw new UserError('errFolderUnusable', [{ path: dir }], { message: `Cannot use ${dir} as the app home: ${(error as Error).message}`, cause: error });
   }
 }
 
@@ -123,7 +126,7 @@ export function bootstrapHome(home: string, log: (message: string) => void): boo
     fd = openNoFollow(file, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false;
-    throw new Error(`Cannot create ${file}: ${(error as Error).message}`, { cause: error });
+    throw new UserError('errFileWrite', [{ path: file }], { message: `Cannot create ${file}: ${(error as Error).message}`, cause: error });
   }
   try {
     let written = 0;
@@ -132,7 +135,7 @@ export function bootstrapHome(home: string, log: (message: string) => void): boo
   } catch (error) {
     closeSync(fd);
     unlinkSync(file);
-    throw new Error(`Cannot write ${file}: ${(error as Error).message}`, { cause: error });
+    throw new UserError('errFileWrite', [{ path: file }], { message: `Cannot write ${file}: ${(error as Error).message}`, cause: error });
   }
   closeSync(fd);
   log(`First run: created ${file}. It holds the settings (enabled apps, pacing); Telegram's apiId/apiHash are asked for in the menu at login. Then run: phone-app-checker doctor`);

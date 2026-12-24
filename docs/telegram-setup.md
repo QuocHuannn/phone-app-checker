@@ -90,26 +90,39 @@ To use several accounts, repeat with different `--account` names. To re-login af
 
 ## 3. How a check works
 
-For every batch the adapter:
-
-1. calls `contacts.importContacts` with the batch numbers, each tagged with a unique
-   `client_id`; placeholder names (`chkN`) are used because Telegram requires one;
-2. maps results:
+The adapter asks Telegram about one number at a time with `contacts.resolvePhone`, and leaves at
+least 3 seconds between two requests, as Telegram asks for this method. A batch of 10 numbers
+therefore takes about 30 seconds. Nothing is added to, changed in or removed from the account's
+contacts, so somebody you already have as a contact stays exactly as you saved them.
 
 | Telegram response | Status |
 |---|---|
-| number returned in `imported` | `yes` |
-| `client_id` listed in `retry_contacts` | `unknown`, and the account gets a rate-limit cooldown |
-| number not returned | `not_found` |
-| `FLOOD_WAIT_X` | rate-limited for X seconds (numbers stay `unknown`) |
-| no answer within 30 seconds | error; numbers stay `unknown` and the account rests for `errorCooldownMs` |
+| a user account | `yes` |
+| `PHONE_NOT_OCCUPIED` | `not_found` |
+| a deleted account, or something that is not a user | `unknown` |
+| `FLOOD_WAIT_X` | rate-limited for X seconds |
+| no answer within 30 seconds, a dropped connection, any other error | error; the account rests for `errorCooldownMs` |
 | `PEER_FLOOD`, `AUTH_KEY_UNREGISTERED`, `SESSION_REVOKED`, `USER_DEACTIVATED*`, any HTTP-401-class error | account marked banned/logged out; re-login required |
 
-3. deletes the imported contacts again with `contacts.deleteByPhones`, also when the import
-   call failed part-way, so the account's address book stays empty. If deletion fails
-   the CLI logs a warning with masked numbers and tries again with the next batch and once
-   more when the session closes. If that fails too, the log says so: open Telegram on the
-   checking account and delete the contacts named `chk` plus a number.
+The first error ends the batch. Answers received before it are kept, no request is repeated on the
+spot, and the numbers after it are not sent; they are asked later. They do count against today's
+`dailyCap`, because the whole batch is counted before it starts.
+
+What others can see: Telegram sees every number you look up, when, and through which `api_id`.
+The people you look up are not added as contacts and get no message from this tool.
+
+### Contacts left or changed by version 0.3.0 and earlier
+
+Those versions added each number as a temporary contact and deleted it afterwards. Two things may
+be left in the account you checked with:
+
+- **Contacts named `chk` plus a number** (`chk1`, `chk27`), if a clean-up failed. Open Telegram on
+  that account, go to *Contacts*, search for `chk`, and delete those you do not recognise as your
+  own. The program does not delete them for you.
+- **Missing or renamed contacts of your own.** If a number in your list was already a contact, it
+  could be renamed to `chk…` and then deleted from your Telegram contacts. The program kept no
+  record of the old names. Compare with the contacts on your phone and add missing people again.
+  Look inside a `chk…` contact before deleting it: it may be somebody you know.
 
 Phone numbers appear in logs only masked (`+8490****567`). Telegram user ids and profile
 data returned by the API are discarded, and **not** cached on disk: mtcute normally stores
@@ -127,13 +140,13 @@ logs `removed N cached peer profile(s)`. To do it by hand: close the CLI, then
 
 - **`not_found` is not proof that a person has no Telegram.** Users can set
   *Settings → Privacy → Phone Number → Who can find me by my number → My Contacts*;
-  such accounts are not returned by `importContacts`. Treat `not_found` as "could not be
+  for them Telegram gives the same answer as for a number without an account. Treat `not_found` as "could not be
   found by number", i.e. a possible false negative. `yes` means Telegram resolved the number at
   that time: an observation, not proof of identity, ownership or an active account.
-- **Throttling.** Telegram silently stops resolving numbers once an account imports too many
-  (`retry_contacts`). Those numbers are `unknown` and are retried on a later run. Stay within
+- **Throttling.** Telegram answers `FLOOD_WAIT` once an account looks up too many numbers, and does
+  not publish how many that is. The account then rests for as long as Telegram asks. Stay within
   the `apps.telegram` pacing limits (`batchSize`, `dailyCap`, `minIntervalMs`); reduce them if
-  `unknown` appears frequently.
+  this happens often.
 - **New or unused accounts** are flagged (`PEER_FLOOD`) much faster. Use the account normally
   for a few days first and run from a residential IP, not a datacenter VPN.
 - Telegram's official Gateway `checkSendAbility` API is deliberately not used: its terms

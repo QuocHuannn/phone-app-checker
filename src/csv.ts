@@ -3,6 +3,7 @@ import { StringDecoder } from 'node:string_decoder';
 import { parse as createCsvParser } from 'csv-parse';
 import { parse } from 'csv-parse/sync';
 import { CONSENT, ConsentTally, parseConsentYes, type ConsentFacts } from './consent.ts';
+import { translate, type Translator } from './i18n/index.ts';
 import { normalizePhone } from './phone.ts';
 import { cellText, isBlankCell, type Cell, type RowKind, type SourceTable } from './table.ts';
 import { terminalSafe, type PhoneNumber } from './types.ts';
@@ -56,13 +57,17 @@ export function numbersToCheck(input: Pick<ParsedInput, 'entries' | 'withheld'>)
   return input.entries.flatMap(({ phone }) => (phone === null || input.withheld?.has(phone.e164) === true ? [] : [phone]));
 }
 
+type PhoneColumnProblem = 'errColumnMissing' | 'errColumnNone' | 'errColumnUndecided';
+
+const everyColumn = (titles: readonly string[]): number[] => titles.map((_, index) => index + 1);
+
 /** No phone column was found, or the wanted one does not exist; `titles` lets the caller offer the columns there are. */
-export class PhoneColumnError extends Error {
+export class PhoneColumnError extends UserError<PhoneColumnProblem> {
   readonly titles: string[];
   /** 1-based columns between which only a person can decide; empty when none was found at all. */
   readonly choices: number[];
-  constructor(message: string, titles: string[], choices: number[] = []) {
-    super(message);
+  constructor(key: PhoneColumnProblem, message: string, titles: string[], choices: number[] = []) {
+    super(key, [{ list: describeColumnNumbers(titles, choices.length > 0 ? choices : everyColumn(titles)) }], { message });
     this.name = 'PhoneColumnError';
     this.titles = titles;
     this.choices = choices;
@@ -182,11 +187,12 @@ function sniffDelimiter(text: string): string {
   const top = scored[0];
   const next = scored[1];
   if (top !== undefined && next !== undefined && top.score > next.score) return top.delimiter;
-  throw new Error(
-    `Cannot tell how the columns are separated: the first line has the same number of ` +
+  throw new UserError('errListFormat', [], {
+    message:
+      `Cannot tell how the columns are separated: the first line has the same number of ` +
       `${tied.map((delimiter) => DELIMITER_NAMES[delimiter]).join(' and ')} separators, and the other rows do not settle it. ` +
       'Re-save the file as "CSV UTF-8 (Comma delimited)" with only the phone column or with clean column titles, then try again.',
-  );
+  });
 }
 
 /** The phone number in a cell; a date or a tick box is none, whatever digits it is written with. */
@@ -292,8 +298,19 @@ const MASKED_DIGIT_COUNT = 5;
 export function safeLabel(text: string): string {
   // Escape sequences first: their parameters ("[2K") are digits that are not customer data.
   const clean = terminalSafe(text, Number.POSITIVE_INFINITY);
-  if ((clean.match(/\p{Nd}/gu)?.length ?? 0) >= MASKED_DIGIT_COUNT) return '<digits hidden>';
+  if ((clean.match(/\p{Nd}/gu)?.length ?? 0) >= MASKED_DIGIT_COUNT) return '*****';
   return terminalSafe(clean, MAX_DESCRIBED_CELL);
+}
+
+/** What was found in the consent column, a line each. */
+export function describeConsent({ title, column, rows, unclear, unclearKinds, conflicts }: ConsentFacts, tr: Translator): string[] {
+  const lines = [tr('consentRead', { column: title === '' ? `#${column}` : safeLabel(title), ...rows })];
+  if (unclearKinds > 0) {
+    const list = unclear.slice(0, 5).map(({ text }) => `"${safeLabel(text)}"`);
+    lines.push(tr('consentUnclear', { list: `${list.join(', ')}${unclearKinds > list.length ? ', ...' : ''}` }));
+  }
+  if (conflicts > 0) lines.push(tr('consentConflicts', { count: conflicts }));
+  return lines;
 }
 
 /** `2 "Store phone", 3 "Referrer phone"`: columns by the number that selects them; '' for none. */
@@ -392,7 +409,7 @@ export class PhoneColumnBuilder {
         this.decideDone();
         return;
       }
-      this.pendingError = new PhoneColumnError(`Column "${wanted}" not found. Columns: ${describeColumns(first)}`, first);
+      this.pendingError = new PhoneColumnError('errColumnMissing', `Column "${wanted}" not found. Columns: ${describeColumns(first)}`, first);
       return;
     }
     // Digits that are no valid number do not make a row of titles data when another cell is titled "phone".
@@ -420,6 +437,7 @@ export class PhoneColumnBuilder {
     if (choice.ambiguous.length > 0) {
       const columns = choice.ambiguous.map((index) => index + 1);
       this.pendingError = new PhoneColumnError(
+        'errColumnUndecided',
         `Cannot tell which column holds the numbers of the people to check: the one titled as a phone number looks like somebody else's, ` +
           `and another column holds phone numbers too: ${describeColumnNumbers(first, columns)}. Name the right one with --column <number>.`,
         first,
@@ -429,6 +447,7 @@ export class PhoneColumnBuilder {
     }
     if (this.col < 0) {
       this.pendingError = new PhoneColumnError(
+        'errColumnNone',
         `Cannot find a phone column. Name its header "phone" (or use --column). Columns: ${describeColumns(first)}`,
         first,
       );
@@ -459,7 +478,11 @@ export class PhoneColumnBuilder {
   }
 
   private noConsentColumn(wanted: string): Error {
-    return new UserError('consentColumnMissing', [{ name: safeLabel(wanted), list: describeColumns(this.firstRow ?? []) }]);
+    const titles = this.firstRow ?? [];
+    const name = safeLabel(wanted);
+    return new UserError('consentColumnMissing', [{ name, list: describeColumnNumbers(titles, everyColumn(titles)) }], {
+      message: translate('en', 'consentColumnMissing', { name, list: describeColumns(titles) }),
+    });
   }
 
   private consume(record: Cell[]): void {
@@ -520,11 +543,11 @@ export class PhoneColumnBuilder {
   finish(): ParsedInput {
     this.atEnd = true;
     if (!this.decided && this.pendingError === undefined) this.tryDecide();
-    if (!this.sawCell) throw new Error('CSV file is empty');
+    if (!this.sawCell) throw new UserError('errListEmpty', [], { message: 'CSV file is empty' });
     if (this.pendingError !== undefined) throw this.pendingError;
     if (this.numericWanted !== undefined && this.numericWanted.value > this.maxWidth) {
       const first = this.firstRow as string[];
-      throw new PhoneColumnError(`Column "${this.numericWanted.text}" not found. Columns: ${describeColumns(first)}`, first);
+      throw new PhoneColumnError('errColumnMissing', `Column "${this.numericWanted.text}" not found. Columns: ${describeColumns(first)}`, first);
     }
     if (this.consentCol >= this.maxWidth) throw this.noConsentColumn(this.wantedConsent ?? '');
     const { consent } = this;
@@ -564,7 +587,7 @@ export function parsePhoneCsv(text: string, options: ParseOptions): ParsedInput 
     }) as string[][];
   } catch (error) {
     // csv-parse can quote the offending record in its message: keep escape sequences out of the terminal.
-    throw new Error(`Cannot parse CSV: ${terminalSafe((error as Error).message, 500)}`, { cause: error });
+    throw new UserError('errListFormat', [], { message: `Cannot parse CSV: ${terminalSafe((error as Error).message, 500)}`, cause: error });
   }
   const builder = new PhoneColumnBuilder(options);
   for (const row of rows) builder.add(row);
@@ -583,13 +606,15 @@ export function decodeCsvBytes(bytes: Buffer, label = 'The file'): string {
   if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) return bytes.subarray(2).toString('utf16le');
   if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) return Buffer.from(bytes.subarray(2)).swap16().toString('utf16le');
   if (bytes.includes(0)) {
-    throw new Error(
-      `${label} is not a plain-text CSV (it contains binary data, e.g. an .xlsx workbook). ` +
-        'In Excel use File > Save As > "CSV UTF-8 (Comma delimited)".',
-    );
+    throw notText(label);
   }
   return bytes.toString('utf8');
 }
+
+const notText = (label: string): UserError =>
+  new UserError('errListFormat', [], {
+    message: `${label} is not a plain-text CSV (it contains binary data, e.g. an .xlsx workbook). In Excel use File > Save As > "CSV UTF-8 (Comma delimited)".`,
+  });
 
 /** Bytes pulled from the input file per `readSync`; records and sniff text stay bounded by it. */
 const READ_CHUNK = 256 * 1024;
@@ -624,9 +649,9 @@ function newParser(delim: string): CsvParserEngine {
 export function readPhoneCsv(path: string, options: ParseOptions): ParsedInput {
   const describe = (error: unknown): Error => {
     const code = (error as NodeJS.ErrnoException).code;
-    if (code === 'ENOENT') return new Error(`File not found: ${path}`, { cause: error });
-    if (code === 'EISDIR') return new Error(`${path} is a folder, not a CSV file`, { cause: error });
-    return new Error(`Cannot read ${path}: ${(error as Error).message}`, { cause: error });
+    if (code === 'ENOENT') return new UserError('fileNotFound', [{ path }], { message: `File not found: ${path}`, cause: error });
+    if (code === 'EISDIR') return new UserError('notAFile', [{ path }], { message: `${path} is a folder, not a CSV file`, cause: error });
+    return new UserError('errListUnreadable', [{ path }], { message: `Cannot read ${path}: ${(error as Error).message}`, cause: error });
   };
   let fd: number;
   try {
@@ -651,7 +676,7 @@ export function readPhoneCsv(path: string, options: ParseOptions): ParsedInput {
   /** Errors come back from the engine instead of being thrown; the wording is the batch parser's. */
   const feed = (chunk: Buffer | undefined, end: boolean): void => {
     const error = parser?.api.parse(chunk, end, add, () => {});
-    if (error !== undefined) throw new Error(`Cannot parse CSV: ${terminalSafe(error.message, 500)}`, { cause: error });
+    if (error !== undefined) throw new UserError('errListFormat', [], { message: `Cannot parse CSV: ${terminalSafe(error.message, 500)}`, cause: error });
   };
   try {
     for (;;) {
@@ -675,12 +700,7 @@ export function readPhoneCsv(path: string, options: ParseOptions): ParsedInput {
       if (utf16 === undefined) {
         // A NUL byte never occurs in a text CSV: it means a binary file (an .xlsx workbook, a PDF)
         // or UTF-16 without a byte order mark, and decoding it as UTF-8 would produce garbage.
-        if (chunk.includes(0)) {
-          throw new Error(
-            `${path} is not a plain-text CSV (it contains binary data, e.g. an .xlsx workbook). ` +
-              'In Excel use File > Save As > "CSV UTF-8 (Comma delimited)".',
-          );
-        }
+        if (chunk.includes(0)) throw notText(path);
         text = decoder.write(chunk);
       } else {
         const pair = Buffer.concat([carry, chunk]);

@@ -18,7 +18,7 @@ const MOVE_ATTEMPTS = 10;
 const MOVE_PAUSE_MS = 100;
 
 /** Apps that list this computer as a linked device or an active session, which only the app itself can end. */
-const LISTS_DEVICES: readonly App[] = ['telegram', 'whatsapp', 'zalo', 'line', 'matrix'];
+export const LISTS_DEVICES: readonly App[] = ['telegram', 'whatsapp', 'zalo', 'line', 'matrix'];
 
 /**
  * Delete what removed accounts left behind and return whether nothing is left. A removal that was interrupted, or met

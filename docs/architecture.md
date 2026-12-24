@@ -13,7 +13,7 @@ flowchart LR
 
     subgraph A["src/adapters (one per app)"]
         direction TB
-        TG["telegram.ts<br/>mtcute, contacts.importContacts"]
+        TG["telegram.ts<br/>mtcute, contacts.resolvePhone"]
         WA["whatsapp.ts<br/>Baileys, onWhatsApp"]
         ZA["zalo.ts<br/>zca-js, findUser (+84 only)"]
         LN["line.ts<br/>linejs, findContactByPhoneV3"]
@@ -57,7 +57,7 @@ flowchart LR
 
 | App | Mechanism | Sends anything to the person? |
 | --- | --- | --- |
-| Telegram | Logs in as a user account (MTProto, via mtcute) and imports the numbers as temporary contacts (`contacts.importContacts`); only the mapping `number -> exists` is used. Imported contacts are removed after each batch. The session database stores credentials only, not profiles. | No |
+| Telegram | Logs in as a user account (MTProto, via mtcute) and looks up one number at a time (`contacts.resolvePhone`), at least 3 seconds apart; only the mapping `number -> exists` is used. The account's contacts are not touched. The session database stores credentials only, not profiles. | No |
 | WhatsApp | Linked device of a dedicated account (Baileys); asks WhatsApp's contact-discovery service (`onWhatsApp`) which numbers are registered. | No |
 | Zalo | Logged-in session (zca-js); `findUser` by phone number. Error 216 is treated as `not_found` (no account **or** hidden from phone search). Vietnamese numbers only. | No |
 | LINE | Logged-in secondary device (linejs); read-only `findContactByPhoneV3`. Meaningful only where LINE enables phone search. | No |
@@ -72,7 +72,8 @@ flowchart LR
 - **One batch in flight per account**, and at most `maxParallelAccounts` per app (default 1; Viber is always 1 because there is one device). With 1 the behaviour is the one of 0.1.0.
 - **Every lookup is charged and paces its account, whatever becomes of it.** Right before `Session.check` is called, the whole batch is written to the database as used today and as sent (`unanswered_checks`), together with `nextAllowedAt = start + minIntervalMs`. An error, a throttle, a ban, a timeout, a batch abandoned on Ctrl-C and a crash therefore cost the same as an answer, and `dailyCap` holds with several batches in flight. A session that fails to open sent nothing: it is not charged, but it paces the account too, so nothing is reopened in a tight loop.
 - **Pacing is per account.** When a batch ends, the account waits `minIntervalMs + random(0..jitterMs)` from that moment before the next one, whatever the other accounts do.
-- **A throttle never shortens a pause.** The account rests for the longer of what the platform asked for (or `rateLimitCooldownMs` when it did not say) and the normal pause. Each further throttle in the same run rests at least twice as long as the one before, up to `rateLimitCooldownMs`; a longer wait asked for by the platform is always honoured.
+- **A throttle never shortens a rest.** The account rests for `rateLimitCooldownMs`, or longer when the platform asks for more, and that is what the database holds. One exception: a wait no longer than the normal pause belongs to the platform's pacing, so a run that goes on waiting tries again after the normal pause and rests at least twice as long after each further throttle, up to `rateLimitCooldownMs`. Only that run knows about the shorter rest; when it ends or is killed meanwhile, the next one takes the full rest. An adapter that has answers to hand over after an ordinary failure throws `FailedPartway`, which rests for the time the adapter says.
+- **Errors for people are `UserError`s.** `message` is the English text of the command line, which scripts may match; the menu shows the catalog text of `key` instead, in its language. Give `message` only where the two differ. `tests/menu-vietnamese-walk.test.ts` goes through the screens in Vietnamese and fails on an English sentence; a new screen is one line in its `ROUTES`.
 - **Failures are blamed on what caused them.** A lookup that fails twice in a run that otherwise works parks its batch (its numbers stay `unknown`) and lifts the error cooldowns it caused. A session that will not open says nothing about the numbers: the batch goes back to the front of its queue and any ready account takes it. An account is dropped for the run after three errors in a row, or after three parked batches in a row without an answer in between.
 - **Adapter calls have a time limit** (`CALL_LIMITS` in `src/scheduler.ts`, one entry per app; Viber's grows with its options and the batch). An expired call is an unexpected error: its session is closed and its late answer ignored.
 - **The outcome is committed before the session is closed**, in one transaction per batch on one store connection, with SQLite `synchronous` left at FULL. A crash loses the answers of the batches in flight, never their charge.

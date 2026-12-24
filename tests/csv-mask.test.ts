@@ -17,8 +17,8 @@ describe('column errors never echo digit-heavy cells', () => {
     const text = message('ref 123456 x,no. 5555 5,zzz\nfoo,bar,baz\n');
     expect(text).toMatch(/^Cannot find a phone column/);
     expect(text).not.toMatch(/123456|5555/);
-    expect(text).toContain('1:"<digits hidden>"');
-    expect(text).toContain('2:"<digits hidden>"');
+    expect(text).toContain('1:"*****"');
+    expect(text).toContain('2:"*****"');
     // ordinary header text stays readable so the operator can pick --column
     expect(text).toContain('3:"zzz"');
   });
@@ -27,7 +27,7 @@ describe('column errors never echo digit-heavy cells', () => {
     const text = message('Q3 report,Code9,ref \u0661\u0662\u0663\u0664\u0665\u0666\u0667,x\nfoo,bar,baz,qux\n');
     expect(text).toContain('1:"Q3 report"');
     expect(text).toContain('2:"Code9"');
-    expect(text).toContain('3:"<digits hidden>"');
+    expect(text).toContain('3:"*****"');
     expect(text).not.toMatch(/\u0661\u0662\u0663/);
   });
 
@@ -35,7 +35,7 @@ describe('column errors never echo digit-heavy cells', () => {
     const text = message('ref 123456 x,b\nfoo,bar\n', 'zzz');
     expect(text).toMatch(/^Column "zzz" not found/);
     expect(text).not.toContain('123456');
-    expect(text).toContain('1:"<digits hidden>"');
+    expect(text).toContain('1:"*****"');
     expect(text).toContain('2:"b"');
   });
 });

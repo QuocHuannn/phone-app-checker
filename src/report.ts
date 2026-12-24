@@ -12,6 +12,7 @@ import type { Store, StoredResult } from './store.ts';
 import { APPS, type App, type PhoneNumber, type Status } from './types.ts';
 import { displayWidth, PLAIN_UI, formatDuration, type Paint, type Ui } from './ui.ts';
 import { translator, type Translator } from './i18n/index.ts';
+import { UserError } from './user-error.ts';
 import { workbookOrigin } from './xlsx-read.ts';
 
 export const STATUSES: readonly Status[] = ['yes', 'not_found', 'unknown', 'skipped', 'invalid'];
@@ -313,11 +314,22 @@ export function isPriorReport(path: string): boolean {
 /** Why a path cannot take the report. `foreign` and `symlink` give way to `force`; the others never do. */
 export type ReportTargetProblem = 'input' | 'data' | 'symlink' | 'not_a_file' | 'foreign' | 'no_folder' | 'read_only_folder';
 
-/** A refused report path: the message is for the command line, `problem` lets the menu say it in its own words. */
-export class ReportTargetError extends Error {
+const TARGET_TEXT = {
+  input: 'reportIsInput',
+  data: 'reportInDataFolder',
+  symlink: 'reportPathUnusable',
+  not_a_file: 'reportPathUnusable',
+  foreign: 'errFileTaken',
+  no_folder: 'errFolderGone',
+  read_only_folder: 'reportFolderReadOnly',
+} as const satisfies Record<ReportTargetProblem, string>;
+
+/** A refused report path: `path`, or its folder when that is what is wrong. The message is for the command line; `problem` lets a screen offer a way out. */
+export class ReportTargetError extends UserError<(typeof TARGET_TEXT)[ReportTargetProblem]> {
   readonly problem: ReportTargetProblem;
-  constructor(problem: ReportTargetProblem, message: string) {
-    super(message);
+  constructor(problem: ReportTargetProblem, path: string, message: string) {
+    // Two of the texts name no path and ignore it.
+    super(TARGET_TEXT[problem], [{ path }] as never, { message });
     this.name = 'ReportTargetError';
     this.problem = problem;
   }
@@ -330,12 +342,12 @@ export class ReportTargetError extends Error {
 export function checkReportFolder(path: string): void {
   const folder = dirname(resolve(path));
   if (safeStat(folder)?.isDirectory() !== true) {
-    throw new ReportTargetError('no_folder', `--out ${path}: the folder ${folder} does not exist; create it first or choose another place`);
+    throw new ReportTargetError('no_folder', folder, `--out ${path}: the folder ${folder} does not exist; create it first or choose another place`);
   }
   try {
     assertWritableFolder(folder);
   } catch {
-    throw new ReportTargetError('read_only_folder', `--out ${path}: the folder ${folder} is not writable; choose another place`);
+    throw new ReportTargetError('read_only_folder', folder, `--out ${path}: the folder ${folder} is not writable; choose another place`);
   }
 }
 
@@ -362,30 +374,30 @@ export function checkReportTarget(path: string, target: ReportTarget = {}): stri
 
   for (const file of target.protectedFiles ?? []) {
     if (real === realpathLoose(file) || (existingKey !== undefined && existingKey === inodeKey(file))) {
-      throw new ReportTargetError('input', `--out must differ from the input CSV (${path} is the same file, possibly via a link)`);
+      throw new ReportTargetError('input', path, `--out must differ from the input CSV (${path} is the same file, possibly via a link)`);
     }
   }
   for (const dir of target.protectedDirs ?? []) {
     const root = realpathLoose(dir);
     if (isInsideProtectedDir(real, root)) {
-      throw new ReportTargetError('data', `--out ${path} is inside the data directory ${dir}; choose a report file outside it`);
+      throw new ReportTargetError('data', path, `--out ${path} is inside the data directory ${dir}; choose a report file outside it`);
     }
     if (existingKey !== undefined && protectedInodes(root).has(existingKey)) {
-      throw new ReportTargetError('data', `--out ${path} is the same file as a data-directory file (hard link); choose another report file`);
+      throw new ReportTargetError('data', path, `--out ${path} is the same file as a data-directory file (hard link); choose another report file`);
     }
   }
 
   if (existing === undefined) return dest;
   if (existing.isSymbolicLink()) {
     if (target.force !== true) {
-      throw new ReportTargetError('symlink', `--out ${path} is a symbolic link; refusing to replace it. Pass --force to replace the link itself.`);
+      throw new ReportTargetError('symlink', path, `--out ${path} is a symbolic link; refusing to replace it. Pass --force to replace the link itself.`);
     }
     return dest;
   }
-  if (!existing.isFile()) throw new ReportTargetError('not_a_file', `--out ${path} exists and is not a regular file`);
+  if (!existing.isFile()) throw new ReportTargetError('not_a_file', path, `--out ${path} exists and is not a regular file`);
   if (target.force !== true && !(isWorkbookPath(dest) ? existing.size === 0 || workbookOrigin(dest) === 'ours' : looksLikePriorReport(dest))) {
     const what = isWorkbookPath(dest) ? 'is not a workbook written by this tool, or was saved by another program since' : 'is not a report written by this tool';
-    throw new ReportTargetError('foreign', `--out ${path} already exists and ${what}; pass --force to overwrite it`);
+    throw new ReportTargetError('foreign', path, `--out ${path} already exists and ${what}; pass --force to overwrite it`);
   }
   return dest;
 }
@@ -573,7 +585,7 @@ export function formatSummary(summary: ReportSummary, ui: Ui = PLAIN_UI, options
     const count = counts.reduce((sum, appCounts) => sum + (appCounts[index] ?? 0), 0);
     return `${paint(`${statusNames[index] ?? status}: `)}${ui.bold(paint(`${count} (${percent(count, checks)})`))}`;
   });
-  out.push(`${ui.bold('TOTAL')} · ${totals.join(' · ')}`);
+  out.push(`${ui.bold(tr('summaryTotal'))} · ${totals.join(' · ')}`);
   const accounts = shown
     .flatMap((app) => (options.accountsUsed?.[app] ?? []).map((name) => ({ app, name })))
     .map(({ app, name }) => `${app} ${name}`);
@@ -588,7 +600,7 @@ export function formatSummary(summary: ReportSummary, ui: Ui = PLAIN_UI, options
     out.push('', tr('summaryYesByCountry'));
     out.push(
       table(
-        [tr('summaryColCountry'), tr('summaryColYes'), 'total', '%'],
+        [tr('summaryColCountry'), tr('summaryColYes'), tr('summaryColTotal'), '%'],
         // `total` is every shown report cell (rows × apps), same denominator as the TOTAL line: a
         // country's yes cells never exceed it and the percentage is a share of all checks, not a
         // within-country rate (per-country row counts do not exist in ReportSummary).
@@ -605,7 +617,7 @@ export function formatSummary(summary: ReportSummary, ui: Ui = PLAIN_UI, options
         },
       ),
     );
-    if (countries.length > top.length) out.push(`… ${countries.length - top.length} more`);
+    if (countries.length > top.length) out.push(tr('summaryMore', { count: countries.length - top.length }));
   }
   const stale = shown.filter((app) => summary.stale[app] > 0);
   if (stale.length > 0) {

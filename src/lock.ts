@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { userHomeDir } from './paths.ts';
 import { IS_WINDOWS, localAppData } from './platform.ts';
+import { UserError } from './user-error.ts';
 
 export const LOCK_FILE = 'check.lock';
 /** Serialises stale-lock recovery; present only for the instant a recovery is in progress. */
@@ -77,11 +78,12 @@ function readOwner(path: string): Owner | undefined {
     text = readFileSync(path, 'utf8');
   } catch (error) {
     if (errorCode(error) === 'ENOENT') return undefined;
-    throw new Error(
-      `Cannot read the lock ${path} (${errorCode(error) ?? 'read error'}); refusing to guess whether it is stale. ` +
+    throw new UserError('errLockStuck', [{ path }], {
+      message:
+        `Cannot read the lock ${path} (${errorCode(error) ?? 'read error'}); refusing to guess whether it is stale. ` +
         'Fix its permissions, or make sure no phone-app-checker command is running and delete it.',
-      { cause: error },
-    );
+      cause: error,
+    });
   }
   try {
     const parsed = JSON.parse(text) as { pid?: unknown; hold?: unknown } | null;
@@ -205,12 +207,13 @@ function newToken(pid: number): string {
  * made sure no phone-app-checker command is running removes it.
  */
 function abandonedGuardError(guard: string, owner: number, path: string): Error {
-  return new Error(
-    `Lock recovery was interrupted: ${guard} was left by a process that is no longer running` +
+  return new UserError('errLockStuck', [{ path: guard }], {
+    message:
+      `Lock recovery was interrupted: ${guard} was left by a process that is no longer running` +
       (owner > 0 ? ` (pid ${owner})` : '') +
       `, so the stale lock ${path} cannot be cleaned up safely. ` +
       `Repair: make sure no phone-app-checker command is running; if nothing is running, delete ${guard} and run the command again.`,
-  );
+  });
 }
 
 const ownerLives = ({ pid, hold }: Owner, isAlive: (pid: number) => boolean): boolean => pid > 0 && isAlive(pid) && (hold === undefined || isHeld(hold));
@@ -310,18 +313,18 @@ function publishRunLock(
     const owner = readOwner(path);
     if (owner === undefined) continue; // vanished between EEXIST and read: retry at once
     if (ownerLives(owner, isAlive)) {
-      throw new Error(
-        `Another check or login is already running (pid ${owner.pid}, lock ${path}). Wait for it to finish; ` +
-          `if nothing is running, delete ${path} (the pid may have been reused after a crash or power cut).`,
-      );
+      throw new UserError('lockBusy', [{ path }], {
+        message: `Another check or login is already running (pid ${owner.pid}, lock ${path}). Wait for it to finish; if nothing is running, delete ${path} (the pid may have been reused after a crash or power cut).`,
+      });
     }
     if (!reclaimStale(path, owner, isAlive, pid, hooks)) sleep(RETRY_DELAY_MS);
   }
   const guard = join(dirname(path), RECLAIM_FILE);
-  throw new Error(
-    `Could not acquire the run lock ${path}: another check is starting at the same time, or the recovery guard ${guard} is held by a live process. ` +
+  throw new UserError('errLockContended', [{ path: guard }], {
+    message:
+      `Could not acquire the run lock ${path}: another check is starting at the same time, or the recovery guard ${guard} is held by a live process. ` +
       `Try again. If nothing is running, delete ${guard} (its pid may have been reused after a crash or power cut), then run the command again.`,
-  );
+  });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -367,19 +370,21 @@ function barrierError(barrier: string, owner: number, alive: boolean): Error {
   if (alive) {
     // "Alive" also covers a pid that was reused after a crash or reboot (and EPERM), which cannot be told
     // apart from the real owner here: the message must say how a person gets out.
-    return new Error(
-      `An install or uninstall of phone-app-checker is in progress (pid ${owner}, ${barrier}); nothing was opened. ` +
+    return new UserError('errInstalling', [{ path: barrier }], {
+      message:
+        `An install or uninstall of phone-app-checker is in progress (pid ${owner}, ${barrier}); nothing was opened. ` +
         'Wait for it to finish, then run the command again. ' +
         `If nothing is running, delete ${barrier} (the pid may have been reused after a crash or power cut; check with: ${IS_WINDOWS ? `tasklist /fi "PID eq ${owner}"` : `ps -p ${owner}`}) and run the command again.`,
-    );
+    });
   }
-  return new Error(
-    `An earlier install or uninstall of phone-app-checker was interrupted: ${barrier} was left by ` +
+  return new UserError('errInstallBroken', [{ path: barrier }], {
+    message:
+      `An earlier install or uninstall of phone-app-checker was interrupted: ${barrier} was left by ` +
       (owner > 0 ? `pid ${owner}, which is no longer running` : 'a process that cannot be identified') +
       '. Nothing was opened. ' +
       `Repair: make sure no ${IS_WINDOWS ? 'installation or uninstallation' : 'install.sh / uninstall.sh'} and no other phone-app-checker command is running; if nothing is running, delete ${barrier}. ` +
       `If the installation looks incomplete afterwards, ${IS_WINDOWS ? 'install it' : 'run install.sh'} from the downloaded bundle again.`,
-  );
+  });
 }
 
 /**

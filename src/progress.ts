@@ -71,6 +71,8 @@ export interface ProgressOptions {
   tr?: Translator;
   /** Title of the dashboard frame (the run's CSV name); hidden when the window is short. */
   title?: string;
+  /** What Ctrl+C does, under the frame (default: it stops and saves the report). */
+  stopHint?: string;
   /** Run log file shown as `Log: <path>` in the dashboard. */
   logPath?: string;
   /** Plain reports are at most this far apart (default 10 s); the first and the last are always written. */
@@ -507,7 +509,7 @@ export class ProgressRenderer {
 
   private hintLine(width: number): string {
     if (this.isStopping) return truncate(this.tr('dashStopping'), width, this.options.ui.icons.ellipsis);
-    const stop = this.tr('dashHintStop');
+    const stop = this.options.stopHint ?? this.tr('dashHintStop');
     const both = `${stop} · ${this.tr('dashHintPower')}`;
     return displayWidth(both) <= width ? both : truncate(stop, width, this.options.ui.icons.ellipsis);
   }

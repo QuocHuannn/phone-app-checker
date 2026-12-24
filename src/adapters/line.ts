@@ -6,6 +6,7 @@ import { translator, type Translator } from '../i18n/index.ts';
 import { writePrivateFileAtomic } from '../private-file.ts';
 import { askHidden, askVisible } from '../prompt.ts';
 import { QrScreen } from '../qr.ts';
+import { UserError } from '../user-error.ts';
 import {
   AccountBanned,
   RateLimited,
@@ -101,7 +102,7 @@ function readStringOption(ctx: AdapterContext, key: string): string | undefined 
   const value = ctx.options[key];
   if (value === undefined) return undefined;
   if (typeof value !== 'string') {
-    throw new Error(`apps.line.options.${key} must be a string. See ${SETUP_DOC}.`);
+    throw new UserError('errAppOption', [{ setting: `apps.line.options.${key}` }], { message: `apps.line.options.${key} must be a string. See ${SETUP_DOC}.` });
   }
   return value;
 }
@@ -109,9 +110,9 @@ function readStringOption(ctx: AdapterContext, key: string): string | undefined 
 function readLoginMode(ctx: AdapterContext): LoginMode {
   const value = readStringOption(ctx, 'loginMode') ?? 'qr';
   if (!isLoginMode(value)) {
-    throw new Error(
-      `Unsupported LINE login mode "${value}". Set apps.line.options.loginMode to "qr" or "password". See ${SETUP_DOC}.`,
-    );
+    throw new UserError('errAppOption', [{ setting: 'apps.line.options.loginMode' }], {
+      message: `Unsupported LINE login mode "${value}". Set apps.line.options.loginMode to "qr" or "password". See ${SETUP_DOC}.`,
+    });
   }
   return value;
 }
@@ -119,9 +120,9 @@ function readLoginMode(ctx: AdapterContext): LoginMode {
 function readDevice(ctx: AdapterContext): LineDevice {
   const value = readStringOption(ctx, 'device') ?? 'DESKTOPWIN';
   if (!isLineDevice(value)) {
-    throw new Error(
-      `Unsupported LINE device "${value}". Set apps.line.options.device to one of ${DEVICES.join(', ')}. See ${SETUP_DOC}.`,
-    );
+    throw new UserError('errAppOption', [{ setting: 'apps.line.options.device' }], {
+      message: `Unsupported LINE device "${value}". Set apps.line.options.device to one of ${DEVICES.join(', ')}. See ${SETUP_DOC}.`,
+    });
   }
   return value;
 }
@@ -377,7 +378,7 @@ export const lineAdapter: Adapter = {
       // Neither call asks for the profile afterwards, as linejs' own helpers do: nothing here needs it.
       if (credentials === undefined) await client.loginProcess.withQrCode({});
       else await client.loginProcess.withPassword(credentials);
-      if (!saved) throw new Error('LINE issued no access token');
+      if (!saved) throw new Error('LINE issued no access token'); // `loginError` below puts it into words.
     } catch (error) {
       if (!saved) {
         writePrivateFileAtomic(storageFile, storageBefore);

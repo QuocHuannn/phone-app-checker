@@ -46,7 +46,7 @@ export function runRebuild(menu: MenuContext, request: ResultRequest): Promise<C
 }
 
 export interface TrialRequest {
-  input: Pick<InputChoice, 'path' | 'sheet' | 'column'>;
+  input: InputChoice;
   apps: readonly App[];
   /** Ask again even where a recent answer is stored. */
   askAgain?: boolean;

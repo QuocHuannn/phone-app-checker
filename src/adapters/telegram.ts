@@ -1,8 +1,9 @@
 import { chmod, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { Long, MtTimeoutError, NodePlatform, TelegramClient, tl, type ConnectionState, type User } from '@mtcute/node';
+import { MtTimeoutError, NodePlatform, TelegramClient, tl, type ConnectionState, type User } from '@mtcute/node';
 import {
   AccountBanned,
+  LookupFailed,
   RateLimited,
   maskPhone,
   terminalSafe,
@@ -24,15 +25,18 @@ const QR_LOGIN_TIMEOUT_MS = 300_000;
 
 /** mtcute has no time limits of its own: with Telegram unreachable it keeps reconnecting and the call never ends. */
 const ANSWER_TIMEOUT_MS = 30_000;
-/** Shorter, so that the last clean-up of a session fits into the time the scheduler gives `close()`. */
+/** Shorter: whatever closing a client that is being discarded brings, nobody needs to wait for it. */
 const CLEANUP_TIMEOUT_MS = 10_000;
+/** Telegram asks for at most one `contacts.resolvePhone` in 3 seconds. */
+const LOOKUP_SPACING_MS = 3_000;
 
 /**
  * Telegram adapter (MTProto user account via mtcute).
  *
- * A number is looked up by importing it as a temporary contact (`contacts.importContacts`).
- * Only the clientId -> E.164 mapping is used from the response; names, usernames, user ids
- * and avatars are never read or stored. Imported contacts are removed after every batch. The
+ * A number is looked up with `contacts.resolvePhone`, which changes nothing in the account. Never import
+ * numbers as contacts instead: for a number that is already a contact, that renames the user's own contact,
+ * and the clean-up afterwards deletes it. From the response only the answer is used; names, usernames and
+ * avatars are never read or stored, and the user id only ties the answer to its user record. The
  * session database keeps credentials only: mtcute's peer cache is replaced by a non-persistent
  * one, and sessions from earlier versions are scrubbed of cached profiles when opened.
  */
@@ -71,8 +75,8 @@ const SEND_ONCE = { floodSleepThreshold: 0, maxRetryCount: 0 } as const;
 
 /**
  * mtcute's exit hook answers the first Ctrl-C by closing the session database and sending the signal once
- * more, which this app takes for the second Ctrl-C ("stop now"): the batch in progress would be lost and its
- * temporary contacts left behind. Whoever opens a session here also closes it, so the hook is not needed.
+ * more, which this app takes for the second Ctrl-C ("stop now"): the batch in progress would be lost.
+ * Whoever opens a session here also closes it, so the hook is not needed.
  */
 class SessionPlatform extends NodePlatform {
   override beforeExit = () => () => undefined;
@@ -232,124 +236,98 @@ export function describeLinkedUser(user: { displayName?: string; phoneNumber?: s
   return phone === '' ? name : `${name} (${phone})`;
 }
 
+/** `yes` only for a user record that belongs to the answer and is not a deleted account. */
+function statusOf({ peer, users }: tl.contacts.RawResolvedPeer): CheckStatus {
+  if (peer._ !== 'peerUser') return 'unknown';
+  const user = users.find((u) => u.id === peer.userId);
+  return user?._ === 'user' && !user.deleted ? 'yes' : 'unknown';
+}
+
 class TelegramSession implements Session {
   private readonly client: TelegramClient;
   private readonly ctx: AdapterContext;
-  private seq = 0;
-  private closed = false;
-  /** Numbers that are, or may be, in the account's contacts because of us and are not confirmed deleted. */
-  private readonly leftovers = new Set<string>();
+  /** Aborted by `close()`: ends a wait or a request at once. */
+  private readonly closing = new AbortController();
+  /** Earliest time (monotonic clock) of the next lookup; it outlives a batch, so the spacing holds between batches too. */
+  private nextLookupAt = 0;
 
   constructor(client: TelegramClient, ctx: AdapterContext) {
     this.client = client;
     this.ctx = ctx;
   }
 
+  /** One request per number, one after another. The first error ends the batch: the numbers after it are not asked. */
   async check(numbers: PhoneNumber[]): Promise<Map<string, CheckStatus>> {
     const results = new Map<string, CheckStatus>();
-    const byClientId = new Map<string, string>();
-    const contacts: tl.RawInputPhoneContact[] = [];
-    const queued = new Set<string>();
-
-    for (const { e164 } of numbers) {
-      if (!E164.test(e164) || queued.has(e164)) continue;
-      queued.add(e164);
-      const clientId = Long.fromNumber(++this.seq);
-      byClientId.set(clientId.toString(), e164);
-      contacts.push({
-        _: 'inputPhoneContact',
-        clientId,
-        phone: e164,
-        // Neutral placeholder; Telegram rejects nameless contacts.
-        firstName: `chk${this.seq}`,
-        lastName: '',
-      });
-    }
-    if (contacts.length === 0) return results;
-
-    let imported: tl.contacts.RawImportedContacts;
-    try {
-      imported = await this.importOnce(contacts);
-    } catch (err) {
-      // The request may have reached the server even though no response arrived.
-      await this.removeContacts(contacts.map((c) => c.phone));
-      throw translateError(err, this.ctx, results);
-    }
-
-    const found: string[] = [];
-    for (const item of imported.imported) {
-      const e164 = byClientId.get(item.clientId.toString());
-      if (e164 !== undefined) {
-        results.set(e164, 'yes');
-        found.push(e164);
+    const queue = [...new Set(numbers.map((n) => n.e164).filter((e164) => E164.test(e164)))];
+    for (const [index, e164] of queue.entries()) {
+      let sent = false;
+      try {
+        await this.waitForTurn();
+        sent = true;
+        results.set(e164, await this.lookUp(e164));
+      } catch (err) {
+        const reason = translateError(err, this.ctx, results);
+        const failure =
+          reason instanceof RateLimited || reason instanceof AccountBanned
+            ? reason
+            : new LookupFailed(reason instanceof Error ? reason.message : String(reason), results, { cause: err });
+        failure.unasked = queue.slice(sent ? index + 1 : index);
+        throw failure;
       }
-    }
-
-    const retry = new Set(imported.retryContacts.map((id) => id.toString()));
-    for (const [clientId, e164] of byClientId) {
-      if (results.has(e164)) continue;
-      results.set(e164, retry.has(clientId) ? 'unknown' : 'not_found');
-    }
-
-    await this.removeContacts(found);
-
-    if (retry.size > 0) {
-      throw new RateLimited(
-        translator(this.ctx.lang)('telegramErrThrottled', { reason: `retry_contacts ${retry.size}/${contacts.length}` }),
-        undefined,
-        results,
-      );
     }
     return results;
   }
 
-  /**
-   * Import the contacts with exactly one request. mtcute sends whatever is unanswered again each time it
-   * reconnects (every 6 s on a dead connection) and has no setting against it, so the call ends with the
-   * connection: Telegram may have handled the first request, and a second one would be a lookup nobody counted.
-   */
-  private async importOnce(contacts: tl.RawInputPhoneContact[]): Promise<tl.contacts.RawImportedContacts> {
-    const lookup = new AbortController();
-    const onState = (state: ConnectionState): void => {
-      if (state === 'connecting' || state === 'offline') lookup.abort(new ConnectionDropped());
-    };
-    this.client.onConnectionState.add(onState);
+  private async waitForTurn(): Promise<void> {
+    const { signal } = this.closing;
+    signal.throwIfAborted();
+    const ms = this.nextLookupAt - performance.now();
+    if (ms <= 0) return;
+    const { promise, resolve, reject } = Promise.withResolvers<void>();
+    const timer = setTimeout(resolve, Math.ceil(ms));
+    const onClose = (): void => reject(signal.reason);
+    signal.addEventListener('abort', onClose, { once: true });
     try {
-      return await this.client.call(
-        { _: 'contacts.importContacts', contacts },
-        { ...SEND_ONCE, timeout: ANSWER_TIMEOUT_MS, abortSignal: lookup.signal },
-      );
+      await promise;
     } finally {
-      this.client.onConnectionState.remove(onState);
+      clearTimeout(timer);
+      signal.removeEventListener('abort', onClose);
     }
   }
 
   /**
-   * Remove imported contacts so the account's address book stays empty. What cannot be deleted now is
-   * remembered: it goes along with the next batch's clean-up, and `close()` tries a last time.
+   * Ask for one number with exactly one request. mtcute sends whatever is unanswered again each time it
+   * reconnects (every 6 s on a dead connection) and has no setting against it, so the call ends with the
+   * connection: Telegram may have handled the first request, and a second one would be a lookup nobody counted.
    */
-  private async removeContacts(imported: string[]): Promise<void> {
-    for (const phone of imported) this.leftovers.add(phone);
-    if (this.leftovers.size === 0) return;
-    const phones = [...this.leftovers];
+  private async lookUp(e164: string): Promise<CheckStatus> {
+    const dropped = new AbortController();
+    const onState = (state: ConnectionState): void => {
+      if (state === 'connecting' || state === 'offline') dropped.abort(new ConnectionDropped());
+    };
+    this.client.onConnectionState.add(onState);
     try {
-      await this.client.call(
-        { _: 'contacts.deleteByPhones', phones },
-        { ...SEND_ONCE, timeout: CLEANUP_TIMEOUT_MS },
+      return statusOf(
+        await this.client.call(
+          { _: 'contacts.resolvePhone', phone: e164.slice(1) },
+          { ...SEND_ONCE, timeout: ANSWER_TIMEOUT_MS, abortSignal: AbortSignal.any([this.closing.signal, dropped.signal]) },
+        ),
       );
-      this.leftovers.clear();
     } catch (err) {
-      const reason = terminalSafe(err instanceof Error ? err.message : String(err), 200);
-      const key = this.closed ? 'telegramContactsLeft' : 'telegramContactsRetry';
-      const message = translator(this.ctx.lang)(key, { count: phones.length, numbers: phones.map(maskPhone).join(', '), reason });
-      this.ctx.log(`telegram/${this.ctx.account}: ${message}`);
+      // The one negative answer. It also covers people who do not let others find them by their number.
+      if (tl.RpcError.is(err) && err.text === 'PHONE_NOT_OCCUPIED') return 'not_found';
+      throw err;
+    } finally {
+      this.client.onConnectionState.remove(onState);
+      // Counted from the answer, so that requests are this far apart even when they travel at different speeds.
+      this.nextLookupAt = performance.now() + LOOKUP_SPACING_MS;
     }
   }
 
   async close(): Promise<void> {
-    if (this.closed) return;
-    this.closed = true;
-    await this.removeContacts([]);
+    if (this.closing.signal.aborted) return;
+    this.closing.abort(new ConnectionDropped());
     await this.client.destroy();
   }
 }

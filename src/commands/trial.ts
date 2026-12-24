@@ -1,6 +1,7 @@
 import { basename, resolve } from 'node:path';
 import type { Command } from 'commander';
 import type { Config } from '../config.ts';
+import { describeConsent } from '../csv.ts';
 import { translator, type Translator } from '../i18n/index.ts';
 import { runLookups } from '../lookup-run.ts';
 import { leftReasons } from '../outcome.ts';
@@ -20,6 +21,8 @@ interface TrialOptions {
   apps?: string;
   column?: string;
   sheet?: string;
+  consentColumn?: string;
+  consentYes?: string;
   askAgain?: boolean;
   wait: boolean;
 }
@@ -68,6 +71,8 @@ export function registerTrial(program: Command, context: CommandContext): void {
     .option('--apps <list>', 'comma-separated apps to try; default: enabled apps in config')
     .option('--column <name|index>', 'phone column header or 1-based index (default: auto-detect)')
     .option('--sheet <name|index>', 'sheet of an Excel file (default: the only one with phone numbers)')
+    .option('--consent-column <name|index>', 'column that says who agreed; only numbers with a clear yes are looked up')
+    .option('--consent-yes <values>', 'more answers in that column that mean yes, separated by commas')
     .option('--ask-again', 'ask the apps again even where a recent answer is stored')
     .option('--no-wait', 'stop instead of sleeping when every account is cooling down or at its daily cap')
     .action(guarded(async (file: string | undefined, options: TrialOptions) => {
@@ -78,7 +83,10 @@ export function registerTrial(program: Command, context: CommandContext): void {
         return;
       }
       if (file === undefined) throw new UserError('trialNeedsFile', []);
-      const trial = parseTrial(await readTrialTable(file, { column: options.column, sheet: options.sheet, defaultRegion: cfg.defaultRegion }), cfg.defaultRegion, tr);
+      const { column, sheet, consentColumn, consentYes } = options;
+      const table = await readTrialTable(file, { column, sheet, consentColumn, consentYes, defaultRegion: cfg.defaultRegion });
+      if (table.consent !== undefined) for (const line of describeConsent(table.consent, tr)) log(line);
+      const trial = parseTrial(table, cfg.defaultRegion, tr);
       const inScope = trialScope(trial);
       const known = (app: App): boolean => trial.people.some(({ expected }) => expected[app] !== undefined);
       const apps = context.resolveApps(cfg, options.apps).filter(known);
@@ -94,8 +102,20 @@ export function registerTrial(program: Command, context: CommandContext): void {
       const progress =
         display === undefined || mode === undefined
           ? undefined
-          : new ProgressRenderer({ mode, ui, stream: display, line: log, now, tr, title: tr('dashTitle', { file: basename(file), numbers: numbers.length }) });
+          : new ProgressRenderer({
+              mode,
+              ui,
+              stream: display,
+              line: log,
+              now,
+              tr,
+              title: tr('dashTitle', { file: basename(file), numbers: numbers.length }),
+              stopHint: tr('trialHintStop'),
+            });
       const { store, lock } = context.openLockedStore(cfg.dataDir);
+      // The menu says in its own words how a trial ended; the reasons one by one are for whoever looks into it.
+      const runLog = context.embedded ? context.openRunLog('trial', cfg.dataDir, file, numbers.length) : undefined;
+      const say = progress?.wrapLog(log) ?? log;
       const watchAccounts = context.services?.watchDisabledAccounts(tr);
       const letSleep = context.services?.keepAwake();
       try {
@@ -113,9 +133,10 @@ export function registerTrial(program: Command, context: CommandContext): void {
           maxAgeMs,
           wait: options.wait,
           inScope,
-          log: progress?.wrapLog(log) ?? log,
+          log: runLog?.write ?? say,
+          say,
           // The dashboard shows what the lines about batches say.
-          ...(mode === 'bar' ? { logDetail: () => {} } : {}),
+          ...(mode === 'bar' ? { logDetail: runLog?.write ?? (() => {}) } : {}),
           tr,
           lang: lang(),
           onProgress: (event) => {
@@ -143,6 +164,7 @@ export function registerTrial(program: Command, context: CommandContext): void {
       } finally {
         letSleep?.();
         progress?.finish();
+        runLog?.close();
         store.close();
         lock.release();
       }

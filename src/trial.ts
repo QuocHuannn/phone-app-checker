@@ -3,7 +3,8 @@ import { extname } from 'node:path';
 import { parse } from 'csv-parse/sync';
 import { stringify } from 'csv-stringify/sync';
 import { APP_SCOPE } from './adapters/index.ts';
-import { decodeCsvBytes, readPhoneCsv, type ParseOptions } from './csv.ts';
+import type { ConsentFacts } from './consent.ts';
+import { decodeCsvBytes, readPhoneCsv, type ParsedInput, type ParseOptions } from './csv.ts';
 import { readPhoneFile, type ReadOptions } from './input.ts';
 import type { Translator } from './i18n/index.ts';
 import { currentAnswer } from './lookup-run.ts';
@@ -25,6 +26,9 @@ export interface TrialTable {
   headerIndex: number;
   /** 0-based. */
   phoneColumn: number;
+  /** Present when a consent column was named: what it says, and the numbers (E.164) that may not be looked up. */
+  consent?: ConsentFacts;
+  withheld?: ReadonlySet<string>;
 }
 
 /** One person of the trial, with the answers that are known. */
@@ -58,9 +62,14 @@ const appOfTitle = (title: unknown): App | undefined => {
 
 const DELIMITERS = [',', ';', '\t'] as const;
 
+const consentOf = ({ consent, withheld }: ParsedInput): Pick<TrialTable, 'consent' | 'withheld'> => ({
+  ...(consent === undefined ? {} : { consent }),
+  ...(withheld === undefined ? {} : { withheld }),
+});
+
 /** Read a trial CSV with every row in its place, blank ones included. */
 export function readTrialFile(path: string, options: ParseOptions): TrialTable {
-  const { columnNumber } = readPhoneCsv(path, options);
+  const input = readPhoneCsv(path, options);
   // Excel hides its own "sep=;" line, so it does not count as a row.
   const text = decodeCsvBytes(readFileSync(path), path).replace(/^\uFEFF?(?:sep=.\r?\n)?/i, '');
   const header = text.split(/\r?\n/).find((line) => line.trim() !== '') ?? '';
@@ -69,14 +78,15 @@ export function readTrialFile(path: string, options: ParseOptions): TrialTable {
   const delimiter = DELIMITERS.reduce((best, candidate) => (appsWith(candidate) > appsWith(best) ? candidate : best));
   const rows = parse(text, { delimiter, relax_column_count: true, relax_quotes: true, skip_empty_lines: false }) as string[][];
   const headerIndex = rows.findIndex((cells) => cells.some((cell) => cell.trim() !== ''));
-  return { rows, headerIndex, phoneColumn: columnNumber - 1 };
+  return { rows, headerIndex, phoneColumn: input.columnNumber - 1, ...consentOf(input) };
 }
 
 /** The same for a CSV or a workbook. */
 export async function readTrialTable(path: string, options: ReadOptions): Promise<TrialTable> {
   if (fileContent(path) === 'other') return readTrialFile(path, options);
-  const { table } = await readPhoneFile(path, { ...options, table: true });
-  return table ?? { rows: [], headerIndex: -1, phoneColumn: 0 };
+  const input = await readPhoneFile(path, { ...options, table: true });
+  const { rows, headerIndex, phoneColumn } = input.table ?? { rows: [], headerIndex: -1, phoneColumn: 0 };
+  return { rows, headerIndex, phoneColumn, ...consentOf(input) };
 }
 
 /**
@@ -94,12 +104,17 @@ export function parseTrial(table: TrialTable, defaultRegion: string, tr: Transla
   const invalidRows: number[] = [];
   const unclear: string[] = [];
   const conflicts: string[] = [];
+  let isAnyoneWithheld = false;
   for (const [index, cells] of table.rows.entries()) {
     if (index <= table.headerIndex || cells.every((cell) => String(cell ?? '').trim() === '')) continue;
     const row = index + 1;
     const phone = normalizePhone(String(cells[table.phoneColumn] ?? ''), defaultRegion);
     if (phone === null) {
       invalidRows.push(row);
+      continue;
+    }
+    if (table.withheld?.has(phone.e164) === true) {
+      isAnyoneWithheld = true;
       continue;
     }
     let person = people.get(phone.e164);
@@ -116,6 +131,8 @@ export function parseTrial(table: TrialTable, defaultRegion: string, tr: Transla
   }
   if (unclear.length > 0) throw new UserError('trialUnclear', [{ places: shortList(unclear) }]);
   if (conflicts.length > 0) throw new UserError('trialConflict', [{ places: shortList(conflicts) }]);
+  // Nobody may be asked, which is not the same as a file without known answers.
+  if (people.size === 0 && isAnyoneWithheld) throw new UserError('consentNobody', []);
   return { people: [...people.values()], invalidRows };
 }
 

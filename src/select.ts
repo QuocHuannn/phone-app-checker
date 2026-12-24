@@ -1,4 +1,4 @@
-import { KEY_SEQUENCES, PromptCancelled, type PromptIo } from './prompt.ts';
+import { KEY_SEQUENCES, PromptCancelled, putBack, type PromptIo } from './prompt.ts';
 import { CURSOR, displayWidth, truncate, wrap, type Ui } from './ui.ts';
 
 /** A key press, decoded from the bytes a terminal sends in raw mode, or a text that was dropped or pasted. */
@@ -34,16 +34,20 @@ function isPasted(chunk: string): boolean {
  * Decode one chunk of raw-mode input into key presses. A lone ESC is the Esc key; ESC with another character (Alt and a
  * key) means nothing. A chunk that was pasted comes back whole, as one `text`.
  */
-export function parseKeys(chunk: string): Key[] {
-  if (isPasted(chunk)) return [{ name: 'text', text: chunk }];
-  const keys: Key[] = [];
+export const parseKeys = (chunk: string): Key[] => readKeys(chunk).map(({ key }) => key);
+
+/** The same, each key with what came after it. */
+function readKeys(chunk: string): { key: Key; rest: string }[] {
+  if (isPasted(chunk)) return [{ key: { name: 'text', text: chunk }, rest: '' }];
+  const keys: { key: Key; rest: string }[] = [];
   const chars = Array.from(chunk);
+  const add = (key: Key, end: number): void => void keys.push({ key, rest: chars.slice(end + 1).join('') });
   for (let i = 0; i < chars.length; i += 1) {
     const char = chars[i] as string;
     if (char === '\u001b') {
       const next = chars[i + 1];
       if (next === undefined || next === '\u001b') {
-        keys.push({ name: 'esc' });
+        add({ name: 'esc' }, i);
         continue;
       }
       if (next !== '[' && next !== 'O') {
@@ -54,15 +58,15 @@ export function parseKeys(chunk: string): Key[] {
       let j = i + 2;
       while (j < chars.length && !/[@-~]/.test(chars[j] as string)) j += 1;
       const name = SEQUENCES[chars[j] === '~' ? chars.slice(i + 2, j + 1).join('') : (chars[j] ?? '')];
-      if (name !== undefined) keys.push({ name });
+      if (name !== undefined) add({ name }, j);
       i = j;
     } else if (char === '\r' || char === '\n') {
-      keys.push({ name: 'enter' });
       if (char === '\r' && chars[i + 1] === '\n') i += 1;
-    } else if (char === '\u0003') keys.push({ name: 'ctrl-c' });
-    else if (char === '\u0004') keys.push({ name: 'ctrl-d' });
-    else if (char === '\u007f' || char === '\b') keys.push({ name: 'backspace' });
-    else if (char >= ' ') keys.push({ name: 'char', char });
+      add({ name: 'enter' }, i);
+    } else if (char === '\u0003') add({ name: 'ctrl-c' }, i);
+    else if (char === '\u0004') add({ name: 'ctrl-d' }, i);
+    else if (char === '\u007f' || char === '\b') add({ name: 'backspace' }, i);
+    else if (char >= ' ') add({ name: 'char', char }, i);
   }
   return keys;
 }
@@ -122,6 +126,8 @@ export interface KeyScreen<R> {
   onKey: (key: Exclude<Key, { name: 'text' }>) => Closing<R> | undefined;
   /** Handle a dropped or pasted text. Absent: it is ignored, never read as keys. */
   onText?: (text: string) => Closing<R> | undefined;
+  /** Called once the screen is there, with what draws it again when `lines` has something new to say; it does nothing once the screen is closed. */
+  onOpen?: (redraw: () => void) => void;
 }
 
 /** A long paste can arrive in several chunks: whatever follows within this time still belongs to it. */
@@ -200,7 +206,7 @@ export function runKeys<R>({ input, output }: PromptIo, ui: Ui, screen: KeyScree
   }
 
   function redraw(): void {
-    react(() => undefined);
+    if (open) react(() => undefined);
   }
   function onEnd(): void {
     finish(new PromptCancelled());
@@ -212,9 +218,10 @@ export function runKeys<R>({ input, output }: PromptIo, ui: Ui, screen: KeyScree
   }
   function onData(chunk: Buffer | string): void {
     const text = chunk.toString('utf8');
+    let after = '';
     react(() => {
-      const keys: Key[] = pasted === '' || text === '\u0003' ? parseKeys(text) : [{ name: 'text', text }];
-      for (const key of keys) {
+      const keys = pasted === '' || text === '\u0003' ? readKeys(text) : [{ key: { name: 'text' as const, text }, rest: '' }];
+      for (const { key, rest } of keys) {
         if (key.name === 'ctrl-c' || key.name === 'ctrl-d') return new PromptCancelled();
         if (key.name === 'text') {
           pasted += key.text;
@@ -223,10 +230,14 @@ export function runKeys<R>({ input, output }: PromptIo, ui: Ui, screen: KeyScree
           continue;
         }
         const closing = screen.onKey(key);
-        if (closing !== undefined) return closing;
+        if (closing !== undefined) {
+          after = rest;
+          return closing;
+        }
       }
       return undefined;
     });
+    putBack(input, after);
   }
 
   react(() => {
@@ -239,6 +250,7 @@ export function runKeys<R>({ input, output }: PromptIo, ui: Ui, screen: KeyScree
     output.on('resize', redraw);
     return undefined;
   });
+  screen.onOpen?.(redraw);
   return promise;
 }
 

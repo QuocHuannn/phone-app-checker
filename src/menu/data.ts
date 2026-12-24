@@ -164,7 +164,7 @@ export interface HostData {
   appSettings: () => AppSettingView[];
   saveAppSettings: (app: App, settings: AppSettings) => void;
   /** Read a trial file (CSV or workbook) before it is run. */
-  readTrial: (choice: Pick<InputChoice, 'path' | 'sheet' | 'column'>) => Promise<TrialFile>;
+  readTrial: (choice: InputChoice) => Promise<TrialFile>;
   /** Write an empty trial file (`.xlsx` or `.csv`); never replaces a file. */
   writeTrialTemplate: (path: string, apps: readonly App[]) => void;
 }
@@ -200,6 +200,14 @@ export function loggedInApps(cfg: Config): Map<App, string[]> {
   }
   return found;
 }
+
+/** How a remembered run read its list. */
+export const choiceOf = (path: string, { column, sheet, consentColumn }: RunInput): InputChoice => ({
+  path,
+  column: String(column),
+  ...(sheet === undefined ? {} : { sheet }),
+  ...(consentColumn === undefined ? {} : { consentColumn: String(consentColumn) }),
+});
 
 /** The one place where the menu reads a phone list. */
 export function readInput({ path, column, sheet, consentColumn, consentYes }: InputChoice, cfg: Config): Promise<ParsedInput> {
@@ -301,13 +309,7 @@ export function hostData(source: DataSource, lang: () => Lang): HostData {
       const { run, interrupted, apps } = found;
       const { id, startedAt, input: described } = run;
       if (id === undefined || startedAt === undefined || described === undefined) return undefined;
-      const { column, sheet, consentColumn } = described;
-      const choice: InputChoice = {
-        path: run.csv,
-        column: String(column),
-        ...(sheet === undefined ? {} : { sheet }),
-        ...(consentColumn === undefined ? {} : { consentColumn: String(consentColumn) }),
-      };
+      const choice = choiceOf(run.csv, described);
       const file = inputState(run);
       let { progress } = run;
       if (interrupted && file === 'same') {
@@ -376,9 +378,9 @@ export function hostData(source: DataSource, lang: () => Lang): HostData {
       if (source.writeConfig === undefined) write(source.configFile());
       else source.writeConfig(write);
     },
-    readTrial: async ({ path, sheet, column }) => {
+    readTrial: async ({ path, ...choice }) => {
       const cfg = source.loadConfig();
-      const trial = parseTrial(await readTrialTable(path, { column, sheet, defaultRegion: cfg.defaultRegion }), cfg.defaultRegion, translator(lang()));
+      const trial = parseTrial(await readTrialTable(path, { ...choice, defaultRegion: cfg.defaultRegion }), cfg.defaultRegion, translator(lang()));
       const inScope = trialScope(trial);
       const apps = APPS.filter((app) => trial.people.some(({ expected }) => expected[app] !== undefined)).map((app) => ({
         app,

@@ -120,7 +120,7 @@ Everywhere outside the rich tier nothing writes an ANSI escape sequence. `--plai
 | `apps.<app>.batchSize` | 10 / 20 / 1 / 100 / 1 / 1 / 1 | Numbers per call (whole number, at least 1), in the order telegram / whatsapp / zalo / viber / line / threema / matrix. |
 | `apps.<app>.dailyCap` | 200 / 300 / 30 / 1000 / 50 / 100 / 100 | Numbers per account per local day (whole number, at least 1), same order. A number counts as soon as it is sent, whatever becomes of the lookup. The Zalo value is an estimate from one user's report of a search lock; up to 0.3.0 the default was 100, and a config file that sets `dailyCap` keeps its value. |
 | `apps.<app>.minIntervalMs`, `jitterMs` | see example | Pause between two batches on one account (`min + random(0..jitter)`). Every duration setting is in milliseconds and at most one year, so an extra zero fails loudly instead of hanging a run. |
-| `apps.<app>.rateLimitCooldownMs` | 6 h / 6 h / 24 h / 12 h / 24 h / 1 h / 6 h | Rest after a throttle without explicit wait time, same order. An explicit wait is honoured, but the account always rests for at least its normal pause, and at least twice as long as before when it is throttled again in the same run (up to this value). |
+| `apps.<app>.rateLimitCooldownMs` | 6 h / 6 h / 24 h / 12 h / 24 h / 1 h / 6 h | Shortest rest after a throttle, same order. A longer wait named by the app is honoured. When the app names a wait no longer than the normal pause, a `check` that waits (without `--no-wait`) tries again after that pause, and rests at least twice as long each time it is throttled again (up to this value); the next run still takes the full rest. |
 | `apps.<app>.errorCooldownMs` | 10 min | Rest after an unexpected error (a call that ran into its time limit included). An account failing 3 batches in a row is dropped for the rest of the run. |
 | `apps.<app>.maxParallelAccounts` | `1` | How many accounts of this app may have a batch in flight at once (whole number, at least 1). `1` is the 0.1.0 behaviour. Viber is always one (a single device) and a higher value is refused. |
 | `apps.<app>.options` | | App-specific settings, below. |
@@ -264,7 +264,7 @@ Tells you whether an app's answers can be trusted before you check a real list. 
 | `no`, `n`, `-`, `0`, `false`, `không`, `k`, `chưa` | The person does not have it |
 | empty, `?` | You do not know. The app is not asked about this person, so no lookup is wasted |
 
-Anything else is refused before the first lookup. Apart from that it is a normal check: same accounts, pauses, caps and stored answers. `--ask-again` asks even where a recent answer is stored, `--no-wait` stops when every account rests or is at its cap, `--apps` picks other apps than the enabled ones, and `--column` names the phone column.
+Anything else is refused before the first lookup. Apart from that it is a normal check: same accounts, pauses, caps and stored answers. `--consent-column` and `--consent-yes` work as in `check`: only people with a clear yes are asked, and one clear no blocks a number on every row. `--ask-again` asks even where a recent answer is stored, `--no-wait` stops when every account rests or is at its cap, `--apps` picks other apps than the enabled ones, and `--column` names the phone column.
 
 The table counts, per app, the people asked, the answers, the right ones, `wrong yes`, `wrong not_found` and those without an answer. Wrong rows are listed by row number as a spreadsheet shows it (the title row is row 1), never by phone number. Below the table is one judgement per app:
 
@@ -327,7 +327,7 @@ Delete `data/` (the `checker.db.v<N>.bak` copies are in it) and the CSVs when yo
 
 | App | You need | Reliability and limits |
 | --- | --- | --- |
-| Telegram | >= 2 SIMs recommended, `api_id`/`api_hash`, aged account | `yes` = Telegram resolved the number at that time (an observation, not an identity or activity check); `not_found` can be a privacy setting. Throttling shows up as `retry_contacts` / `FLOOD_WAIT`; `PEER_FLOOD` disables the account. [guide](telegram-setup.md) |
+| Telegram | >= 2 SIMs recommended, `api_id`/`api_hash`, aged account | `yes` = Telegram resolved the number at that time (an observation, not an identity or activity check); `not_found` can be a privacy setting. Throttling shows up as `FLOOD_WAIT`; `PEER_FLOOD` disables the account. [guide](telegram-setup.md) |
 | WhatsApp | >= 1-2 SIMs, the phone at hand for the QR / pairing code | `not_found` fairly reliable; only explicit answers are stored, and an empty reply rests the account. No passkey accounts. Aggressive lookups get numbers banned; Baileys v7 is a release candidate. [guide](whatsapp-setup.md) |
 | Zalo | A Zalo account; the Zalo app to scan the QR | **Vietnam (`+84`) only**; other countries are `skipped`. `not_found` also covers numbers hidden from phone search. Default cap 30 a day (an estimate); a throttle rests the account for 24 hours. [guide](zalo-setup.md) |
 | Viber | Android emulator (Google **APIs** image) or rooted phone, `adb`, `sqlite3`, a SIM for activation, the pinned Viber APK, **schema discovery and your three SQL queries** | No lookup API: contacts are injected and Viber's own sync is read from its database. Slow (batches every ~30 min by default). **Needs a manual spike per Viber version.** [guide](viber-setup.md) |

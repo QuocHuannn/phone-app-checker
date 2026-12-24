@@ -51,7 +51,9 @@ export function registerCheckNumber(program: Command, context: CommandContext): 
       const number = maskPhone(phone.e164);
       const { store, lock } = context.openLockedStore(cfg.dataDir);
       try {
-        log(tr('oneAsking', { number, apps: apps.join(', ') }));
+        // The menu says it all on its own screens: what is asked before, and what became of every app after it.
+        const say = context.embedded ? () => {} : log;
+        say(tr('oneAsking', { number, apps: apps.join(', ') }));
         context.outliveTerminal();
         const { summaries, startedAt, stopped } = await runLookups({
           loadAdapter,
@@ -59,7 +61,9 @@ export function registerCheckNumber(program: Command, context: CommandContext): 
           sleep,
           random,
           exit,
-          log,
+          // The menu says why an app gave no answer; nothing about a single number is written to a file.
+          log: say,
+          say: log,
           store,
           config: cfg,
           numbers: [phone],

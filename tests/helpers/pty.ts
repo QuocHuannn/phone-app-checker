@@ -96,6 +96,8 @@ export interface Step {
 
 /** A guard against a hang only; every wait ends as soon as the screen shows the text. */
 const PATIENCE_MS = 30_000;
+/** A frame can arrive in pieces, with nothing in between: after this long without a new one it is all there. */
+const QUIET_MS = 20;
 
 export interface Terminal {
   /** The rows of the window as they are now. */
@@ -137,7 +139,14 @@ export function openTerminal(command: PtyCommand, driver: PtyDriver = pythonPty)
   const waitFor = async (text: string): Promise<void> => {
     const wanted = fold(text);
     const deadline = Date.now() + PATIENCE_MS;
-    while (!(fresh && fold(grid.snapshot()).includes(wanted))) {
+    for (;;) {
+      if (fresh && fold(grid.snapshot()).includes(wanted)) {
+        // The rest of this frame, seen after the next key, would pass for the answer to it.
+        const length = raw.length;
+        await new Promise((resolve) => setTimeout(resolve, QUIET_MS));
+        if (raw.length === length) return;
+        continue;
+      }
       const left = deadline - Date.now();
       if (ended || left <= 0) throw new Error(`${ended ? 'the program ended' : 'nothing more came'} before "${text}" was on the screen:\n${grid.snapshot()}`);
       const timer = Promise.withResolvers<void>();

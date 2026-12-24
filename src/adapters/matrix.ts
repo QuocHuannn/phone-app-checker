@@ -14,6 +14,7 @@ import {
   type PhoneNumber,
   type Session,
 } from '../types.ts';
+import { UserError } from '../user-error.ts';
 
 /**
  * Matrix (Element), through the official Identity Service API
@@ -285,7 +286,11 @@ function configuredServer(ctx: AdapterContext, key: 'homeserver' | 'identityServ
   const value = ctx.options[key];
   if (value === undefined) return fallback;
   const url = typeof value === 'string' ? normalizeServerUrl(value) : undefined;
-  if (url === undefined) throw new Error(`Config apps.matrix.options.${key} must be an https:// address; got ${JSON.stringify(value)}`);
+  if (url === undefined) {
+    throw new UserError('errAppOption', [{ setting: `apps.matrix.options.${key}` }], {
+      message: `Config apps.matrix.options.${key} must be an https:// address; got ${JSON.stringify(value)}`,
+    });
+  }
   return url;
 }
 

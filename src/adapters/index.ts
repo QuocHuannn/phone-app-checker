@@ -1,4 +1,5 @@
 import type { Adapter, App, PhoneNumber } from '../types.ts';
+import { UserError } from '../user-error.ts';
 
 /** Which numbers each app is checked for. Numbers outside the scope are reported as `skipped`. */
 export const APP_SCOPE: Record<App, (n: PhoneNumber) => boolean> = {
@@ -39,6 +40,6 @@ export async function loadAdapter(app: App): Promise<Adapter> {
         return (await import('./matrix.ts')).matrixAdapter;
     }
   } catch (error) {
-    throw new Error(`Cannot load the ${app} adapter: ${(error as Error).message}`, { cause: error });
+    throw new UserError('errAppLoad', [{ app }], { message: `Cannot load the ${app} adapter: ${(error as Error).message}`, cause: error });
   }
 }

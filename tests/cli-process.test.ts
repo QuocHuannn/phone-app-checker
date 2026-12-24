@@ -104,6 +104,6 @@ describe('command line errors', () => {
   it('say how to log in when there are no accounts, for the menu and for the command line', () => {
     const result = run(['accounts']);
     expect(result.status).toBe(0);
-    expect(result.stdout).toContain('No accounts yet. Log in first (menu item 2, or run: phone-app-checker login <app> --account <name>).');
+    expect(result.stdout).toContain('No accounts yet. Log in first (menu item 3, or run: phone-app-checker login <app> --account <name>).');
   });
 });

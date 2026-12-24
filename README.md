@@ -39,7 +39,7 @@ phone-app-checker reads a CSV of phone numbers, normalises them to E.164, and as
 
 | App | Method | Limits and caveats | Confidence |
 | --- | --- | --- | --- |
-| **Telegram** | A logged-in user account (MTProto via [mtcute](https://github.com/mtcute/mtcute)) imports numbers as temporary contacts and removes them after each batch. Needs your own free `api_id` / `api_hash`. | `not_found` can be a privacy setting. Throttling shows as `FLOOD_WAIT` / `retry_contacts`; `PEER_FLOOD` disables the account. Default cap 200 numbers/day/account. | Tests with doubles only; **not verified live** |
+| **Telegram** | A logged-in user account (MTProto via [mtcute](https://github.com/mtcute/mtcute)) looks up one number at a time, at least 3 seconds apart, without touching your contacts. Needs your own free `api_id` / `api_hash`. | `not_found` can be a privacy setting. Throttling shows as `FLOOD_WAIT`; `PEER_FLOOD` disables the account. Default cap 200 numbers/day/account. | Tests with doubles only; **not verified live** |
 | **WhatsApp** | Linked device of a dedicated account ([Baileys](https://github.com/WhiskeySockets/Baileys) v7, a release candidate) asks WhatsApp's contact-discovery service which numbers are registered. Pairing code (recommended) or QR. | No setting hides a user from this lookup, so `not_found` is fairly reliable, but aggressive lookups get numbers banned. Only explicit answers are stored; a number WhatsApp does not answer for stays `unknown`. Accounts that WhatsApp asks for a passkey cannot be linked. Default cap 300/day/account. | Linked with a pairing code and a few lookups answered correctly on a real account (0.1.0); the way answers are read has changed since and is **not confirmed live**. **No 20-number known-answer trial yet** |
 | **Zalo** | Logged-in session ([zca-js](https://github.com/RFS-ADRENO/zca-js)); finds a user by phone number. QR login in the terminal. | **Vietnam (+84) numbers only**; others are `skipped`. `not_found` covers "no account" and "hidden from phone search". Default cap 30/day/account, an **estimate** from one user's report of a search lock; Zalo publishes no limit. When Zalo says there were too many searches, the account rests for 24 hours. | QR login reached credentials-saved once on the maintainer's machine; **lookups not verified live** |
 | **Viber** | No lookup API exists. Injects contacts on an Android emulator / rooted phone, lets Viber sync, reads which ones Viber marked registered from its own database using SQL **you** supply. | Slow (batches ~30 min apart), needs `adb`, root and a manual schema spike per Viber version. Always one batch at a time. Disabled by default. | Tests against a simulated device only; **not verified live** |
@@ -190,7 +190,7 @@ An `INCOMPLETE` warning is printed last when some lookups have no fresh answer (
 | `apps.<app>.batchSize` | 10 / 20 / 1 / 100 / 1 / 1 / 1 | Numbers per call (telegram / whatsapp / zalo / viber / line / threema / matrix). |
 | `apps.<app>.dailyCap` | 200 / 300 / 30 / 1000 / 50 / 100 / 100 | Numbers per account per local day. Every number sent counts, also when the lookup fails. |
 | `apps.<app>.minIntervalMs`, `jitterMs` | see example | Pause between batches on one account: `min + random(0..jitter)`. |
-| `apps.<app>.rateLimitCooldownMs`, `errorCooldownMs` | 1-24 h / 10 min | Rest after a throttle / an unexpected error. A wait the app asks for is honoured, but never shorter than the normal pause. |
+| `apps.<app>.rateLimitCooldownMs`, `errorCooldownMs` | 1-24 h / 10 min | Rest after a throttle / an unexpected error. A longer wait the app asks for is honoured, a shorter one does not shorten the rest. |
 | `apps.<app>.maxParallelAccounts` | `1` | Accounts of this app that may have a batch in flight at once. `1` is the 0.1.0 behaviour. Viber is always one (one device) and refuses a higher value. See [Performance](#performance). |
 | `apps.<app>.options` | | App-specific: Telegram `apiId` / `apiHash`; WhatsApp `pairingPhone`; LINE `loginMode`, `device`; Matrix `homeserver`, `identityServer`; Viber SQL queries and adb settings. |
 
@@ -248,7 +248,7 @@ Please run your own known-answer trial and open an issue with what you learn (wi
 
 ## FAQ
 
-**Does it message or add the people it checks?** No. It sends no messages, calls, friend requests or invitations, and reads no names, avatars, ids, last-seen or profile data. Telegram's imported contacts are removed after each batch. (Threema returns a Threema ID and Matrix a Matrix ID for a match; the tool uses only the fact that one exists.)
+**Does it message or add the people it checks?** No. It sends no messages, calls, friend requests or invitations, and reads no names, avatars, ids, last-seen or profile data. Telegram lookups do not touch your contacts. (Threema returns a Threema ID and Matrix a Matrix ID for a match; the tool uses only the fact that one exists.)
 
 **Why did I get `not_found` for someone who uses the app?** Privacy settings can hide a user from phone search (Telegram, Zalo, LINE); Viber's answer depends on contact sync; Threema and Matrix find only people who linked their number; a silent soft throttle can look like `not_found`. It is an observation, not proof.
 

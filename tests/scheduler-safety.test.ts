@@ -4,7 +4,7 @@ import type { ProgressEvent } from '../src/progress.ts';
 import { buildReport } from '../src/report.ts';
 import { callLimits, CLOCK_CHECK_MS, isFresh, MAX_CONSECUTIVE_ERRORS, runChecks, type AppRunSummary } from '../src/scheduler.ts';
 import { localDay, nextLocalMidnight, Store, type AccountState } from '../src/store.ts';
-import { AccountBanned, APPS, RateLimited, type App, type CheckStatus, type PhoneNumber, type Session } from '../src/types.ts';
+import { AccountBanned, APPS, FailedPartway, RateLimited, type App, type CheckStatus, type PhoneNumber, type Session } from '../src/types.ts';
 import { VirtualClock } from './helpers/virtual-clock.ts';
 
 /*
@@ -214,7 +214,7 @@ describe('every lookup is charged to the daily cap and paces the account', () =>
   it('stores answers, usage and the rest before it closes the session', async () => {
     let stored: unknown;
     const r = rig({
-      check: (batch) => Promise.reject(new RateLimited('slow down', HOUR, yes(batch))),
+      check: (batch) => Promise.reject(new RateLimited('slow down', 7 * HOUR, yes(batch))),
       close: async () => {
         // A force-quit while this hangs finds everything in place.
         stored ??= { answers: r.store.allResults('telegram').size, ...r.account() };
@@ -222,7 +222,7 @@ describe('every lookup is charged to the daily cap and paces the account', () =>
       },
     });
     await r.run(2, { wait: false });
-    expect(stored).toMatchObject({ answers: 2, usedToday: 2, cooldownUntil: NOON + HOUR });
+    expect(stored).toMatchObject({ answers: 2, usedToday: 2, cooldownUntil: NOON + 7 * HOUR });
     expect(r.logs.join('\n')).toContain('did not close within 30000 ms');
   });
 });
@@ -241,12 +241,13 @@ describe('throttling', () => {
   });
 
   it('numbers of a throttled batch use up the daily cap', async () => {
-    const r = rig({ pacing: { dailyCap: 5 }, check: () => Promise.reject(new RateLimited('slow down', MINUTE)) });
+    const pacing = { dailyCap: 5, rateLimitCooldownMs: MINUTE };
+    const r = rig({ pacing, check: () => Promise.reject(new RateLimited('slow down', MINUTE)) });
     const summary = await r.run(20, { wait: false });
     expect(summary).toMatchObject({ stopped: 'blocked', blockedBy: ['cooldown'] });
-    const later = rig({ pacing: { dailyCap: 5 }, store: r.store, start: NOON + HOUR, check: () => Promise.reject(new RateLimited('slow down', MINUTE)) });
+    const later = rig({ pacing, store: r.store, start: NOON + HOUR, check: () => Promise.reject(new RateLimited('slow down', MINUTE)) });
     await later.run(20, { wait: false });
-    const last = rig({ pacing: { dailyCap: 5 }, store: r.store, start: NOON + 2 * HOUR, check: () => Promise.reject(new RateLimited('slow down', MINUTE)) });
+    const last = rig({ pacing, store: r.store, start: NOON + 2 * HOUR, check: () => Promise.reject(new RateLimited('slow down', MINUTE)) });
     await last.run(20, { wait: false });
     expect(await last.run(20, { wait: false })).toMatchObject({ stopped: 'blocked', blockedBy: ['daily_cap'], attempted: 0 });
     expect([r, later, last].flatMap((x) => x.lookups).map((x) => x.e164s.length)).toEqual([2, 2, 1]);
@@ -261,6 +262,45 @@ describe('throttling', () => {
     });
     await r.run(2);
     expect(r.lookups.map((lookup) => (lookup.at - NOON) / HOUR)).toEqual([0, 10, 16, 22, 30]);
+  });
+
+  it('a short wait named by the platform never replaces the configured rest: a run minutes later sends nothing', async () => {
+    const throttled = { check: () => Promise.reject(new RateLimited('FLOOD_WAIT 3s', 3 * SECOND)) };
+    const first = rig(throttled);
+    expect(await first.run(4, { wait: false })).toMatchObject({ stopped: 'blocked', blockedBy: ['cooldown'], resumeAt: NOON + 6 * HOUR });
+    const later = rig({ store: first.store, start: NOON + 5 * MINUTE });
+    expect(await later.run(4, { wait: false })).toMatchObject({ attempted: 0, resumeAt: NOON + 6 * HOUR });
+    expect(later.lookups).toEqual([]);
+  });
+
+  it('a wait longer than a normal pause but shorter than the configured rest is not taken either, even by a run that waits', async () => {
+    const r = rig({ check: (batch, call) => (call === 1 ? Promise.reject(new RateLimited('slow down', HOUR)) : yes(batch)) });
+    await r.run(2);
+    expect(r.lookups.map((lookup) => (lookup.at - NOON) / HOUR)).toEqual([0, 6]);
+  });
+
+  it('a run that waits may try again after a short wait, but once it is stopped the next run takes the full rest', async () => {
+    const stop = new AbortController();
+    const r = rig({ check: () => Promise.reject(new RateLimited('FLOOD_WAIT 3s', 3 * SECOND)) });
+    const summary = await r.run(4, {
+      signal: stop.signal,
+      sleep: async (ms, signal) => {
+        if (r.lookups.length === 2) stop.abort();
+        await r.clock.sleep(ms, signal);
+      },
+    });
+    expect(r.seconds()).toEqual([0, 120]);
+    expect(r.account().cooldownUntil).toBe(NOON + 120 * SECOND + 6 * HOUR);
+    expect(summary).toMatchObject({ stopped: 'aborted', resumeAt: NOON + 120 * SECOND + 6 * HOUR });
+    const later = rig({ store: r.store, start: NOON + 10 * MINUTE });
+    await later.run(4, { wait: false });
+    expect(later.lookups).toEqual([]);
+  });
+
+  it('a failure that hands over answers rests as long as the adapter says, not as after a throttle', async () => {
+    const r = rig({ check: (batch) => Promise.reject(new FailedPartway('server error', 10 * MINUTE, yes(batch.slice(0, 1)))) });
+    await r.run(4, { wait: false });
+    expect(r.account().cooldownUntil).toBe(NOON + 10 * MINUTE);
   });
 });
 
@@ -316,7 +356,7 @@ describe('time limits on adapter calls', () => {
     const r = rig({ check: (batch, call) => (call === 1 ? late.promise : yes(batch)) });
     const summary = await r.run(4);
     expect(r.lookups.map(({ at }) => at)).toEqual([NOON, NOON + checkMs + 10 * MINUTE, NOON + checkMs + 10 * MINUTE + INTERVAL]);
-    expect(r.logs.join('\n')).toContain('a: error (1/3): no answer within 5 min');
+    expect(r.logs.join('\n')).toContain('a: error (1/3): no answer within 4 min');
     expect(r.closed).toHaveLength(2);
     expect(summary).toMatchObject({ answered: 4, errors: 1, stopped: 'done' });
     expect(r.account().usedToday).toBe(6);
@@ -411,9 +451,9 @@ describe('time limits on adapter calls', () => {
 
 describe('waiting and a clock that is not steady', () => {
   it('looks at the clock at least once a minute during a long rest, without reporting every look', async () => {
-    const r = rig({ check: (batch, call) => (call === 1 ? Promise.reject(new RateLimited('slow down', 5 * HOUR)) : yes(batch)) });
+    const r = rig({ check: (batch, call) => (call === 1 ? Promise.reject(new RateLimited('slow down', 7 * HOUR)) : yes(batch)) });
     await r.run(2);
-    expect(r.lookups.map(({ at }) => at)).toEqual([NOON, NOON + 5 * HOUR]);
+    expect(r.lookups.map(({ at }) => at)).toEqual([NOON, NOON + 7 * HOUR]);
     expect(Math.max(...r.sleeps)).toBeLessThanOrEqual(CLOCK_CHECK_MS);
     expect(r.events.filter((event) => event.waiting !== undefined)).toHaveLength(1);
     expect(r.logs.filter((line) => line.includes('all accounts are resting'))).toHaveLength(1);

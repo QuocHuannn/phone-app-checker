@@ -205,7 +205,7 @@ describe('several sheets', () => {
   it('lists the sheets when the wanted one is not there, without showing a name that is a phone number', async () => {
     writeTestWorkbook(path, [list('0901234567', '0901234567'), list('B', '0912345678')]);
     const error = await failure(read({ sheet: 'C' }));
-    expect((error as Error).message).toBe('There is no sheet "C" in this file. Its sheets: 1 "<digits hidden>", 2 "B"');
+    expect((error as Error).message).toBe('There is no sheet "C" in this file. Its sheets: 1 "*****", 2 "B"');
   });
 
   it('never reads a hidden sheet unless it is named', async () => {

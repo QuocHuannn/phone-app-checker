@@ -15,8 +15,10 @@ import makeWASocket, {
 } from 'baileys';
 import { translator, type Translator } from '../i18n/index.ts';
 import { QrScreen } from '../qr.ts';
+import { UserError } from '../user-error.ts';
 import {
   AccountBanned,
+  FailedPartway,
   RateLimited,
   type Adapter,
   type AdapterContext,
@@ -56,7 +58,9 @@ function readTimeout(options: Record<string, unknown>, key: string, fallback: nu
   const value = options[key];
   if (value === undefined) return fallback;
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 5_000 || value > 900_000) {
-    throw new Error(`apps.whatsapp.options.${key} must be an integer between 5000 and 900000 (milliseconds).`);
+    throw new UserError('errAppOption', [{ setting: `apps.whatsapp.options.${key}` }], {
+      message: `apps.whatsapp.options.${key} must be an integer between 5000 and 900000 (milliseconds).`,
+    });
   }
   return value;
 }
@@ -73,9 +77,10 @@ function readOptions(options: Record<string, unknown>): WhatsAppOptions {
   if (rawPhone !== undefined) {
     const digits = phoneDigits(rawPhone);
     if (digits === undefined) {
-      throw new Error(
-        'apps.whatsapp.options.pairingPhone must be the phone number of the WhatsApp account being linked, in international format: "+", the country code, then the number.',
-      );
+      throw new UserError('errAppOption', [{ setting: 'apps.whatsapp.options.pairingPhone' }], {
+        message:
+          'apps.whatsapp.options.pairingPhone must be the phone number of the WhatsApp account being linked, in international format: "+", the country code, then the number.',
+      });
     }
     pairingPhone = digits;
   }
@@ -307,10 +312,10 @@ async function connect(ctx: AdapterContext, timeoutMs: number, onQr?: QrHandler)
   const flush = async (): Promise<void> => {
     await saveChain;
     if (saveError !== undefined) {
-      throw new Error(
-        `Could not save WhatsApp credentials to the account directory: ${errorText(saveError)}`,
-        { cause: saveError },
-      );
+      throw new UserError('errLoginNotSaved', [], {
+        message: `Could not save WhatsApp credentials to the account directory: ${errorText(saveError)}`,
+        cause: saveError,
+      });
     }
   };
 
@@ -569,7 +574,7 @@ class WhatsAppSession implements Session {
       // Only RateLimited can hand over answers. The rest is the one an ordinary error gets, and the reason is
       // logged because the scheduler does not print it for this signal.
       this.ctx.log(message);
-      throw new RateLimited(message, this.ctx.pacing.errorCooldownMs, out);
+      throw new FailedPartway(message, this.ctx.pacing.errorCooldownMs, out);
     }
     return out;
   }

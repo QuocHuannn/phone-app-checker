@@ -1,7 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LANGS, translator } from '../src/i18n/index.ts';
-import type { AccountView } from '../src/menu/data.ts';
-import { accountsPanel } from '../src/menu/accounts.ts';
 import type { MenuContext } from '../src/menu/context.ts';
 import { askText, confirm } from '../src/menu/prompts.ts';
 import { panelLines, pickMany, showPanel, type Panel, type PanelRow, type PanelView } from '../src/menu/widgets.ts';
@@ -61,27 +59,27 @@ const PLAN: Panel<string> = {
   ],
 };
 
-const account = (app: AccountView['app'], name: string, more: Partial<AccountView> = {}): AccountView => ({
-  app,
-  name,
-  state: 'ready',
-  reason: undefined,
-  restEndsAt: undefined,
-  usedToday: 10,
-  dailyCap: 200,
-  roomToday: 190,
-  usageResetsAt: 0,
-  avgBatchMs: null,
-  lastBatchMs: null,
-  ...more,
+/** Rows with a coloured state, a detail and keys of their own. */
+const states = (ui: Ui): Panel<string> => ({
+  title: 'Tài khoản',
+  columns: [{ title: 'ứng dụng' }, { title: 'tài khoản' }, { title: 'đã dùng hôm nay', align: 'right' }, { title: 'trạng thái' }],
+  rows: [
+    { value: 'tg1', cells: ['telegram', 'tg1', '10/200', { text: `${ui.icons.ready} sẵn sàng`, paint: ui.green }], detail: ['chi tiết'], keys: [{ key: 'l', label: 'thêm tài khoản' }] },
+    {
+      value: 'wa1',
+      cells: ['whatsapp', 'wa1', '10/200', { text: `${ui.icons.waiting} nghỉ đến 27/12 00:19`, paint: ui.yellow }],
+      detail: ['chi tiết'],
+      keys: [{ key: 'l', label: 'thêm tài khoản' }, { key: 'r', label: 'bỏ giới hạn' }],
+    },
+    {
+      value: 'zalo',
+      cells: ['zalo', 'tài-khoản-của-chị-Nguyễn', '10/30', { text: `${ui.icons.fail} không dùng được`, paint: ui.red }],
+      detail: ['USER_DEACTIVATED_BAN', 'chi tiết'],
+      keys: [{ key: 'l', label: 'thêm tài khoản' }, { key: 'r', label: 'bỏ giới hạn' }],
+    },
+  ],
+  enterLabel: 'đăng nhập lại',
 });
-
-const NOW = new Date(2026, 11, 24, 10, 0).getTime();
-const ACCOUNTS: AccountView[] = [
-  account('telegram', 'tg1'),
-  account('whatsapp', 'wa1', { state: 'resting', restEndsAt: new Date(2026, 11, 27, 0, 19).getTime() }),
-  account('zalo', 'tài-khoản-của-chị-Nguyễn', { state: 'disabled', reason: 'USER_DEACTIVATED_BAN', dailyCap: 30 }),
-];
 
 describe('panelLines: a framed screen', () => {
   it('puts the facts and an aligned table in the frame, the choices and the keys below it', () => {
@@ -105,7 +103,7 @@ describe('panelLines: a framed screen', () => {
   });
 
   it('shows the state with an icon and the detail and keys of the highlighted row', () => {
-    const lines = (focus: number, ui = window(80, 24)): string[] => textOf(accountsPanel(ACCOUNTS, ui, viTr, NOW), ui, { focus });
+    const lines = (focus: number, ui = window(80, 24)): string[] => textOf(states(ui), ui, { focus });
     expect(lines(0)[1]).toBe('│   ứng dụng  tài khoản                 đã dùng hôm nay  trạng thái');
     expect(lines(1)[3]).toBe('│ ❯ whatsapp  wa1                                10/200  ◷ nghỉ đến 27/12 00:19');
     // In a narrow window the state goes on in its own column; only the long name is cut.
@@ -168,7 +166,7 @@ describe('panelLines: a framed screen', () => {
 
   it('paints selection, frame and header in the accent of the theme, and nothing in plain cyan or yellow on a light one', () => {
     const ui = window(80, 24, 'light');
-    const raw = panelLines(accountsPanel(ACCOUNTS, ui, viTr, NOW), ui, viTr, { focus: 1 }).join('\n');
+    const raw = panelLines(states(ui), ui, viTr, { focus: 1 }).join('\n');
     expect(raw).toContain(ui.accent('│'));
     expect(raw).toMatch(/\u001b\[38;5;94m◷ nghỉ đến/);
     expect(raw).not.toMatch(/\u001b\[3[36]m/);
@@ -177,24 +175,24 @@ describe('panelLines: a framed screen', () => {
 
 describe('panelLines: the plain tier', () => {
   it('has the same facts, a number for every choice and no escape sequence, box or colour', () => {
-    const lines = panelLines(accountsPanel(ACCOUNTS, PLAIN_UI, viTr, NOW), PLAIN_UI, viTr);
+    const lines = panelLines(states(PLAIN_UI), PLAIN_UI, viTr);
     expect(lines).toEqual([
       '',
       'Tài khoản',
       '     ứng dụng  tài khoản                 đã dùng hôm nay  trạng thái',
       '  1. telegram  tg1                                10/200  [ok] sẵn sàng',
-      '      thời gian đợt (TB / gần nhất): - / -',
+      '      chi tiết',
       '      1 = đăng nhập lại',
       '      l1 = thêm tài khoản',
       '  2. whatsapp  wa1                                10/200  ~ nghỉ đến 27/12',
       '                                                          00:19',
-      '      thời gian đợt (TB / gần nhất): - / -',
+      '      chi tiết',
       '      2 = đăng nhập lại',
       '      l2 = thêm tài khoản',
       '      r2 = bỏ giới hạn',
       '  3. zalo      tài-khoản-của-chị-Nguyễn            10/30  [x] không dùng được',
       '      USER_DEACTIVATED_BAN',
-      '      thời gian đợt (TB / gần nhất): - / -',
+      '      chi tiết',
       '      3 = đăng nhập lại',
       '      l3 = thêm tài khoản',
       '      r3 = bỏ giới hạn',
@@ -235,6 +233,15 @@ describe('showPanel on a terminal', () => {
     const picked = showPanel(direct.menu, { title: 'T', rows, actions: [{ value: 'open', label: 'Open', key: 'O' }] });
     await direct.tty.send('o');
     expect(await picked).toEqual({ value: 'open' });
+  });
+
+  it('Space chooses like Enter where nothing is ticked', async () => {
+    const { menu, tty } = richMenu();
+    const pending = showPanel(menu, { title: 'T', rows: [{ value: 'a', cells: ['a'], off: 'gone' }, { value: 'b', cells: ['b'] }] }, { focus: 'a' });
+    await tty.send(' ');
+    await tty.send(DOWN);
+    await tty.send(' ');
+    expect(await pending).toEqual({ value: 'b' });
   });
 
   it('a choice that is off says why and cannot be chosen, by Enter or by its key', async () => {
@@ -289,6 +296,7 @@ describe('showPanel on a terminal', () => {
     const body = Array.from({ length: 30 }, (_, i) => `line ${i}`);
     const pending = showPanel(menu, { title: 'Guide', body });
     expect(grid()).toContain('│ line 0');
+    expect(grid().at(-1)).toBe('PgUp/PgDn show more · Esc or b back');
     await tty.send(DOWN);
     expect(grid()).not.toContain('│ line 0');
     for (let page = 0; page < 6; page += 1) await tty.send(`${ESC}[6~`);
@@ -299,6 +307,27 @@ describe('showPanel on a terminal', () => {
     expect(grid()).toContain('│ line 0');
     await tty.send('\r');
     expect(await pending).toBeUndefined();
+  });
+
+  it('names the keys that show the rest only while something is cut', () => {
+    const cut = textOf(PLAN, window(60, 12)).at(-1);
+    expect(cut).toBe('Enter chọn · PgUp/PgDn xem tiếp · Esc hoặc b quay lại');
+    expect(textOf(PLAN, window(80, 24)).join()).not.toContain('PgDn');
+  });
+
+  it('takes facts found while it is open: the highlight stays on its choice, and nothing is drawn after it is closed', async () => {
+    const { menu, tty, grid } = richMenu();
+    const panel = (first: string[]): Panel<string> => ({ title: 'Home', actions: [...first, 'check', 'quit'].map((value) => ({ value, label: value })) });
+    let update = (_panel: Panel<string>): void => {};
+    const pending = showPanel(menu, panel([]), { onOpen: (show) => (update = show) });
+    expect(grid()).toContain('❯ check');
+    update(panel(['continue']));
+    expect(grid()).toEqual(expect.arrayContaining(['  continue', '❯ check']));
+    await tty.send('\r');
+    expect(await pending).toEqual({ value: 'check' });
+    const before = tty.screen();
+    update(panel([]));
+    expect(tty.screen()).toBe(before);
   });
 
   it('is drawn again when the window changes', async () => {

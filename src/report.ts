@@ -571,7 +571,7 @@ export function formatSummary(summary: ReportSummary, ui: Ui = PLAIN_UI, options
     const count = counts.reduce((sum, appCounts) => sum + (appCounts[index] ?? 0), 0);
     return `${paint(`${statusNames[index] ?? status}: `)}${ui.bold(paint(`${count} (${percent(count, checks)})`))}`;
   });
-  out.push(`${ui.bold('TOTAL')} · ${totals.join(' · ')}`);
+  out.push(`${ui.bold(tr('summaryTotal'))} · ${totals.join(' · ')}`);
   const accounts = shown
     .flatMap((app) => (options.accountsUsed?.[app] ?? []).map((name) => ({ app, name })))
     .map(({ app, name }) => `${app} ${name}`);
@@ -586,7 +586,7 @@ export function formatSummary(summary: ReportSummary, ui: Ui = PLAIN_UI, options
     out.push('', tr('summaryYesByCountry'));
     out.push(
       table(
-        [tr('summaryColCountry'), tr('summaryColYes'), 'total', '%'],
+        [tr('summaryColCountry'), tr('summaryColYes'), tr('summaryColTotal'), '%'],
         // `total` is every shown report cell (rows × apps), same denominator as the TOTAL line: a
         // country's yes cells never exceed it and the percentage is a share of all checks, not a
         // within-country rate (per-country row counts do not exist in ReportSummary).
@@ -603,7 +603,7 @@ export function formatSummary(summary: ReportSummary, ui: Ui = PLAIN_UI, options
         },
       ),
     );
-    if (countries.length > top.length) out.push(`… ${countries.length - top.length} more`);
+    if (countries.length > top.length) out.push(tr('summaryMore', { count: countries.length - top.length }));
   }
   const stale = shown.filter((app) => summary.stale[app] > 0);
   if (stale.length > 0) {

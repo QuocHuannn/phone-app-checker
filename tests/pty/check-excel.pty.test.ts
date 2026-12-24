@@ -5,7 +5,6 @@ import readWorkbook from 'read-excel-file/node';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readReportRows } from '../../src/history.ts';
 import { translator } from '../../src/i18n/index.ts';
-import { canOpenFiles } from '../../src/open-url.ts';
 import { displayWidth } from '../../src/ui.ts';
 import { workbookOrigin } from '../../src/xlsx-read.ts';
 import { offlineProgram, openTerminal, pythonPty, type Step, type Terminal } from '../helpers/pty.ts';
@@ -49,9 +48,7 @@ describe.skipIf(!pythonPty.available())('the menu in a real terminal, Vietnamese
       { see: 'Dùng file này?', press: 'enter' },
       { see: vi('appsTitle'), press: 'enter' },
       { see: 'File báo cáo (Enter =', press: 'enter' },
-      { see: vi('finalNextOpen') },
-      // Opening files is offered only where the platform can do it, and the question differs.
-      { see: canOpenFiles() ? vi('revealPrompt') : vi('pressEnterForMenu'), press: 'enter' },
+      { see: vi('closeToMenu'), type: '0' },
       { see: vi('menuCheck'), type: '0' },
       { see: vi('goodbye') },
     ];

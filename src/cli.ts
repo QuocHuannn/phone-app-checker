@@ -439,9 +439,11 @@ export function createProgram(deps: CliDeps = {}): Command {
     return APPS.filter((app) => asked.includes(app) || saved.includes(app));
   }
 
-  /** Print the summary of a report that was just written, for the apps in `extras.apps`. */
-  function printSummary(cfg: Config, summary: ReportSummary, extras: SummaryExtras): void {
-    print(formatSummary(summary, getPrintUi(cfg), { tr: translator(loginLanguage(undefined)), ...extras }));
+  /** Print the summary of a report that was just written, for the apps in `extras.apps`. The menu shows its own, so there it only goes `toLog`. */
+  function printSummary(cfg: Config, summary: ReportSummary, extras: SummaryExtras, toLog?: (text: string) => void): void {
+    const text = (ui: Ui): string => formatSummary(summary, ui, { tr: translator(loginLanguage(undefined)), ...extras });
+    if (deps.embedded === true) toLog?.(text(PLAIN_UI));
+    else print(text(getPrintUi(cfg)));
   }
 
   /** A finished report: a workbook or a CSV, whichever the name of the file says. */
@@ -662,7 +664,8 @@ export function createProgram(deps: CliDeps = {}): Command {
       };
       const screenAndFile = (message: string): void => {
         fileLine(message);
-        log(message);
+        // The menu's own screens say all this in other words: the dashboard during the run, its closing screen after it.
+        if (deps.embedded !== true || runLog === undefined) log(message);
       };
       // State changes and warnings go to the screen and the run log; routine per-batch lines go to the
       // file alone while the dashboard is up (and to the screen as before on every other tier).
@@ -790,7 +793,7 @@ export function createProgram(deps: CliDeps = {}): Command {
           apps,
           durationMs: now() - startedAt,
           accountsUsed: Object.fromEntries([...accountsUsed].map(([app, names]) => [app, [...names].sort()])),
-        });
+        }, fileLine);
         const reportStamp = stampOf(report);
         const progressed = progressNow() ?? {};
         const finished = isFinished(progressed, apps.filter((app) => listAccountNames(cfg, app).length > 0));

@@ -33,3 +33,17 @@ export function scriptedTerminal(answers: string[], tty = false): ScriptedTermin
   }
   return { io: { input, output }, screen: () => written.join(''), remaining: () => [...queue] };
 }
+
+/** The keys that lead from the main menu to a screen, one answer each. Without an account the accounts screen is the login itself. */
+export function wayTo(screen: 'guide' | 'login' | 'history' | 'rebuild', hasAccount = false): string[] {
+  switch (screen) {
+    case 'guide':
+      return ['h'];
+    case 'login':
+      return hasAccount ? ['3', 'n'] : ['3'];
+    case 'history':
+      return ['4'];
+    case 'rebuild':
+      return ['4', 'r'];
+  }
+}

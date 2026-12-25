@@ -1,9 +1,14 @@
+import { randomUUID } from 'node:crypto';
 import { closeSync, constants, existsSync, openSync, readdirSync, rmSync, unlinkSync, writeSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
+import { Readable } from 'node:stream';
 import { Command, InvalidArgumentError, Option } from 'commander';
 import { loadAdapter as defaultLoadAdapter } from './adapters/index.ts';
+import { finishAccountRemovals, LISTS_DEVICES } from './accounts.ts';
 import { listDevices } from './android/adb.ts';
+import type { RunLog } from './commands/context.ts';
+import { registerCommands } from './commands/index.ts';
 import {
   accountDirPath,
   assertAccountName,
@@ -15,19 +20,32 @@ import {
   type Config,
 } from './config.ts';
 import { saveTelegramCredentials, saveTheme as writeThemeToConfig } from './config-write.ts';
+import { describePlan } from './commands/plan.ts';
 import { formatDoctor, runDoctor } from './doctor.ts';
-import { countsOf, openRunHistory, stampOf } from './history.ts';
+import { countsOf, openRunHistory, stampOf, type RunEntry } from './history.ts';
 import { bootstrapHome, ensureHomeDirectory, packageVersion } from './home.ts';
-import { LANG_ENV, resolveLang, translate, translator, type Lang, type Translator } from './i18n/index.ts';
+import { LANG_ENV, resolveLang, translate, translator, type Lang, type MessageKey, type Translator } from './i18n/index.ts';
 import { LANG_FILE, readLanguageFile, writeLanguageFile } from './i18n/store.ts';
-import { describeColumnNumbers, readPhoneCsv, safeLabel, type ParsedInput } from './csv.ts';
+import { describeColumnNumbers, describeConsent, numbersToCheck, safeLabel, type ParsedInput } from './csv.ts';
+import { readPhoneFile } from './input.ts';
+import { describeInput, isFinished, jobMaxAge, jobProgress, jobToContinue, movedPart, type ListPart } from './job.ts';
 import { acquireLifecycleShared, acquireRunLock, lifecycleDir, type RunLock } from './lock.ts';
 import { isInteractive, runMenu, type CommandResult, type MenuHost } from './menu.ts';
-import { openUrl, revealPath } from './open-url.ts';
-import { ProgressRenderer, type ProgressEvent } from './progress.ts';
-import type { PromptIo } from './prompt.ts';
-import { reportBox } from './screens.ts';
+import type { LoginRun } from './menu/context.ts';
+import { withoutCommands } from './menu/wording.ts';
+import { reportBox } from './menu/closing.ts';
+import { keepAwake } from './keep-awake.ts';
+import { notifyCheckEnded, watchDisabledAccounts, type CheckOutcome } from './notify.ts';
+import { canOpenFiles, openFile, openUrl, revealPath } from './open-url.ts';
+import { checkOutcome, rebuildOutcome, type RunOutcome } from './outcome.ts';
+import { planRun, storedWithoutConsent, withEmptyStore } from './plan.ts';
+import { ProgressRenderer, stopLimit, type ProgressEvent } from './progress.ts';
+import { PromptCancelled, type PromptIo } from './prompt.ts';
+import { isOpenInSpreadsheet } from './replace-file.ts';
+import { placeResult } from './result-target.ts';
+import { checkWorkbookSize, writeResultWorkbook } from './result-workbook.ts';
 import { createUi, displayWidth, formatLocalTime, PLAIN_ENV, PLAIN_UI, resolveTheme, THEME_MODES, type DrawStream, type ResolvedTheme, type ThemeMode, type Ui, type UiStream } from './ui.ts';
+import { UserError, userMessage } from './user-error.ts';
 import {
   appsWithResults,
   buildReport,
@@ -36,25 +54,38 @@ import {
   formatSummary,
   freeSibling,
   isPriorReport,
+  isWorkbookPath,
   padDisplay,
   ReportTargetError,
   summarize,
   writeReport,
-  type ReportFreshness,
+  writeReportFile,
   type ReportRow,
   type ReportSummary,
   type ReportTarget,
   type SummaryExtras,
 } from './report.ts';
-import { plural } from './plural.ts';
-import { describeRun, runChecks, type SchedulerOptions } from './scheduler.ts';
-import { ensureDataDirectory, refreshDay, Store } from './store.ts';
-import { APPS, redactPhones, terminalSafe, type Adapter, type App, type LoginMethod, type PhoneNumber } from './types.ts';
+import { describeRun, runChecks, type AppRunSummary, type SchedulerOptions } from './scheduler.ts';
+import type { SingleAnswer } from './single-check.ts';
+import { ensureDataDirectory, roomResetAt, roomToday, settleUsage, Store } from './store.ts';
+import type { TrialRun } from './trial.ts';
+import { APPS, redactPhones, terminalSafe, type Adapter, type App, type LoginMethod } from './types.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Longest path (code points) echoed to the terminal; longer ones are cut with "...". */
 const DISPLAY_PATH_MAX = 512;
 const STOP_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
+
+/** What the computer offers around a long check. */
+export interface RunServices {
+  /** Keep the computer from falling asleep; returns what ends it. */
+  keepAwake: () => () => void;
+  notifyCheckEnded: typeof notifyCheckEnded;
+  watchDisabledAccounts: typeof watchDisabledAccounts;
+}
+
+/** The real services; each one does nothing where the platform has no counterpart. */
+export const RUN_SERVICES: RunServices = { keepAwake, notifyCheckEnded, watchDisabledAccounts };
 
 /** Injection points for tests; production uses the defaults. */
 export interface CliDeps {
@@ -89,14 +120,25 @@ export interface CliDeps {
   printDisplay?: UiStream;
   /** Called each time a command has written a report. */
   onReport?: (info: WrittenReport) => void;
-  /** The commands run from the menu: it has the closing message, so the command prints neither box nor banner. */
+  /** Called at the end of a check or a rebuild, with what `onReport` says and more as plain data. */
+  onOutcome?: (outcome: RunOutcome) => void;
+  /** Called with the result of `trial`, and of `check-number`. */
+  onTrial?: (trial: TrialRun) => void;
+  onAnswers?: (answers: SingleAnswer[]) => void;
+  /** The commands run from the menu: it shows the result, so the command prints neither box nor banner, nor the tables of a trial or a single number. */
   embedded?: boolean;
+  /** For a login that was started from the menu. */
+  login?: LoginRun;
+  /** Absent: a check runs without them. The program's entry points pass `RUN_SERVICES`. */
+  services?: RunServices;
 }
 
 /** A report a command has just written. */
 export interface WrittenReport {
   /** Absolute path; not always the one asked for (see `cliReportMoved`). */
   path: string;
+  /** The CSV with the same answers beside a workbook, when it was asked for (`--with-csv`) and could be written. */
+  companion?: string;
   /** Lookups (one number on one app) in it without a fresh yes/not_found. */
   inconclusive: number;
   /** Why they are missing and when to go on, one line each. */
@@ -113,21 +155,38 @@ interface ReportOptions {
   out: string;
   apps?: string;
   column?: string;
+  sheet?: string;
+  consentColumn?: string;
+  consentYes?: string;
   force?: boolean;
   maxAge?: number;
+  withCsv?: boolean;
 }
 
 interface CheckOptions extends ReportOptions {
   wait: boolean;
   progress: 'auto' | 'lines' | 'off';
+  resume?: string;
+  dryRun?: boolean;
 }
 
-function validNumbers(input: ParsedInput): PhoneNumber[] {
-  return input.entries.flatMap((entry) => (entry.phone ? [entry.phone] : []));
+/** Why there is nothing to look up. */
+function noNumbersMessage(input: ParsedInput, tr: Translator): string {
+  const invalid = input.entries.filter(({ phone }) => phone === null).length;
+  return invalid === input.entries.length ? tr('cliNoValidNumbers', { invalid }) : tr('consentNobody');
 }
 
-function noValidNumbersMessage(input: ParsedInput, tr: Translator): string {
-  return tr('cliNoValidNumbers', { invalid: input.entries.length - validNumbers(input).length });
+/** The choices of the job that `run` belongs to, where the command line does not say otherwise. */
+function resumeOptions(run: RunEntry, given: CheckOptions, defaultOut: boolean): CheckOptions {
+  const { input } = run;
+  return {
+    ...given,
+    out: defaultOut ? run.report : given.out,
+    apps: given.apps ?? run.apps.join(','),
+    ...(input === undefined ? {} : { column: given.column ?? String(input.column) }),
+    ...(input?.sheet === undefined ? {} : { sheet: given.sheet ?? input.sheet }),
+    ...(input?.consentColumn === undefined ? {} : { consentColumn: given.consentColumn ?? String(input.consentColumn) }),
+  };
 }
 
 function parseNonNegative(value: string): number {
@@ -158,7 +217,7 @@ export function resolveApps(config: Config, flag: string | undefined): App[] {
     return apps;
   }
   const apps = APPS.filter((app) => config.apps[app].enabled);
-  if (apps.length === 0) throw new Error('No apps are enabled. Enable some in checker.config.json or pass --apps.');
+  if (apps.length === 0) throw new UserError('errNoAppsOn', [], { message: 'No apps are enabled. Enable some in checker.config.json or pass --apps.' });
   return apps;
 }
 
@@ -171,20 +230,45 @@ function lockDataDir(dataDir: string): RunLock {
   return acquireRunLock(dataDir);
 }
 
-/** Open the database and, when that upgraded it, say where the previous one was kept (once: the next open finds nothing to upgrade). */
-function openStore(dataDir: string, log: (message: string) => void): Store {
+/**
+ * Open the database and, when that upgraded it, say where the previous one was kept (once: the next open finds nothing to upgrade).
+ * Nearly every command comes here, so this is also where an interrupted `account-remove` is finished.
+ */
+function openStore(dataDir: string, onUpgrade: (backup: string) => void): Store {
   const store = Store.open(dataDir);
-  if (store.upgradeBackup !== undefined) {
-    log(`Results database upgraded. The previous database was kept at ${terminalSafe(store.upgradeBackup, DISPLAY_PATH_MAX)}`);
-  }
+  finishAccountRemovals(dataDir);
+  if (store.upgradeBackup !== undefined) onUpgrade(store.upgradeBackup);
   return store;
 }
 
+/** Says on `log` that an upgrade kept a copy of the database. `lang`: that of the menu; the command line says it in English. */
+const databaseNote =
+  (log: (message: string) => void, lang: Lang | undefined) =>
+  (backup: string): void => {
+    const path = terminalSafe(backup, DISPLAY_PATH_MAX);
+    log(lang === undefined ? `Results database upgraded. The previous database was kept at ${path}` : translate(lang, 'dbUpgraded', { path }));
+  };
+
+/** The same for the settings file; `undefined` leaves the line of the command line. */
+const configNote = (log: (message: string) => void, lang: Lang | undefined): ((backup: string) => void) | undefined =>
+  lang === undefined ? undefined : (backup) => log(translate(lang, 'cfgUpgraded', { path: terminalSafe(backup, DISPLAY_PATH_MAX) }));
+
+/** Read from the database without the run lock; `undefined` when there is none: looking must not create it. */
+function readExistingStore<T>(dataDir: string, onUpgrade: (backup: string) => void, read: (store: Store) => T): T | undefined {
+  if (!existsSync(join(dataDir, 'checker.db'))) return undefined;
+  const store = openStore(dataDir, onUpgrade);
+  try {
+    return read(store);
+  } finally {
+    store.close();
+  }
+}
+
 /** `lockDataDir`, then open the database: nothing opens (or creates) the database before it holds the lock. */
-function openLockedStore(dataDir: string, log: (message: string) => void): { store: Store; lock: RunLock } {
+function openLockedStore(dataDir: string, onUpgrade: (backup: string) => void): { store: Store; lock: RunLock } {
   const lock = lockDataDir(dataDir);
   try {
-    return { store: openStore(dataDir, log), lock };
+    return { store: openStore(dataDir, onUpgrade), lock };
   } catch (error) {
     lock.release();
     throw error;
@@ -194,22 +278,16 @@ function openLockedStore(dataDir: string, log: (message: string) => void): { sto
 /** Run logs kept in the data directory; older ones are pruned to this many files. */
 const RUN_LOG_KEEP = 5;
 
-interface RunLog {
-  path: string;
-  fd: number;
-  close(): void;
-}
-
 /**
- * Open the run log for this `check`: `check-<stamp>.log` in the data directory (mode 700, ensured by
+ * Open the run log of a `check` or a `trial`: `check-<stamp>.log` in the data directory (mode 700, ensured by
  * `openLockedStore`), created mode 600. Batch lines are written here while the dashboard is on
  * screen. Older `check-*.log` files are pruned so only the newest RUN_LOG_KEEP stay.
  */
-function openRunLog(dataDir: string, csv: string, count: number): RunLog {
+function openRunLog(command: 'check' | 'trial', dataDir: string, csv: string, count: number): RunLog {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const path = join(dataDir, `check-${stamp}.log`);
   const fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
-  writeSync(fd, `# phone-app-checker check — ${new Date().toISOString()} — ${count} numbers — ${basename(csv)}\n`);
+  writeSync(fd, `# phone-app-checker ${command} — ${new Date().toISOString()} — ${count} numbers — ${terminalSafe(basename(csv), DISPLAY_PATH_MAX)}\n`);
   try {
     const logs = readdirSync(dataDir)
       .filter((name) => /^check-.+\.log$/.test(name))
@@ -224,7 +302,14 @@ function openRunLog(dataDir: string, csv: string, count: number): RunLog {
   } catch {
     /* listing failed; the log still works */
   }
-  return { path, fd, close: () => closeSync(fd) };
+  return { path, write: (message) => void writeSync(fd, `${message}\n`), close: () => closeSync(fd) };
+}
+
+/** How a check ended, for its notification. */
+function endState(aborted: boolean, summaries: readonly AppRunSummary[]): CheckOutcome['state'] {
+  if (aborted) return 'stopped';
+  if (summaries.every((s) => s.inconclusive === 0)) return 'complete';
+  return summaries.some((s) => s.blockedBy.includes('daily_cap')) ? 'daily_cap' : 'incomplete';
 }
 
 /** Streams that already have the handler below. */
@@ -308,7 +393,16 @@ export function createProgram(deps: CliDeps = {}): Command {
 
   const config = () => {
     prepareHome();
-    return loadConfig(program.opts<GlobalOptions>().config, home);
+    return loadConfig(program.opts<GlobalOptions>().config, home, configNote(log, embeddedLang()));
+  };
+
+  /** The language of the menu, when that runs the command. */
+  const embeddedLang = (): Lang | undefined => (deps.embedded === true ? loginLanguage(undefined) : undefined);
+  const noteUpgrade = (backup: string): void => databaseNote(log, embeddedLang())(backup);
+  /** Why something failed: in the language of the menu there, in English on the command line. */
+  const reasonOf = (error: unknown): string => {
+    const lang = embeddedLang();
+    return lang === undefined ? (error instanceof Error ? error.message : String(error)) : userMessage(error, lang);
   };
 
   /** --theme beats the config's theme, which defaults to `auto`; the resolved theme never re-reads the file. */
@@ -317,13 +411,16 @@ export function createProgram(deps: CliDeps = {}): Command {
   /** A path from the command line or the customer's file system can hold ESC/CR/LF/bidi: print a bounded, control-stripped copy; file operations keep the original. */
   const shownPath = (path: string): string => terminalSafe(path, DISPLAY_PATH_MAX);
 
-  function readInput(csv: string, options: ReportOptions, cfg: Config, tr: Translator): ParsedInput {
-    const input = readPhoneCsv(csv, { column: options.column, defaultRegion: cfg.defaultRegion });
+  async function readInput(csv: string, options: ReportOptions, cfg: Config, tr: Translator): Promise<ParsedInput> {
+    const { column, sheet, consentColumn, consentYes } = options;
+    const input = await readPhoneFile(csv, { column, sheet, consentColumn, consentYes, defaultRegion: cfg.defaultRegion, table: isWorkbookPath(options.out) });
+    // The menu has shown what it read, and asked about it, before the command.
+    if (deps.embedded === true) return input;
     // The title comes from the customer's file: print a bounded, control-stripped, digit-masked form only.
     const labelled = input.hasHeader ? tr('cliCsvColumn', { name: safeLabel(input.column) }) : tr('cliCsvColumnIndex', { index: input.column });
     log(
       tr('cliCsvRead', {
-        file: shownPath(csv),
+        file: input.sheet === undefined ? shownPath(csv) : tr('excelFileSheet', { file: shownPath(csv), sheet: safeLabel(input.sheet.name) }),
         labelled,
         rows: input.rows,
         unique: input.entries.length,
@@ -334,22 +431,70 @@ export function createProgram(deps: CliDeps = {}): Command {
     if (input.someoneElse) log(tr('csvSomeoneElse', { name: safeLabel(input.column) }));
     const others = describeColumnNumbers(input.titles, input.otherPhoneColumns);
     if (others !== '') log(tr('cliOtherPhones', { list: others }));
+    const { consent } = input;
+    if (consent !== undefined) for (const line of describeConsent(consent, tr)) log(line);
     return input;
+  }
+
+  /** Answers saved for people without consent are neither shown nor removed: one wrong column choice would lose good data. */
+  function mentionWithheldAnswers(store: Store, input: ParsedInput, tr: Translator): void {
+    const count = storedWithoutConsent(store, input);
+    if (count > 0) log(tr('consentStored', { count }));
   }
 
   /**
    * Apps the report covers. A new file has the apps asked for. Updating an earlier report must not turn answers it had into
-   * `skipped`, so it also keeps every app with saved results for these numbers.
+   * `skipped`, so it also keeps every app with saved results for these numbers. A workbook always has them: it only names
+   * the apps it covers, so a missing one would look as if nothing were known.
    */
   function reportApps(store: Store, input: ParsedInput, asked: App[], out: string): App[] {
-    if (!isPriorReport(out)) return asked;
-    const saved = appsWithResults(store, validNumbers(input));
+    if (!isWorkbookPath(out) && !isPriorReport(out)) return asked;
+    const saved = appsWithResults(store, numbersToCheck(input));
     return APPS.filter((app) => asked.includes(app) || saved.includes(app));
   }
 
-  /** Print the summary of a report that was just written, for the apps in `extras.apps`. */
-  function printSummary(cfg: Config, summary: ReportSummary, extras: SummaryExtras): void {
-    print(formatSummary(summary, getPrintUi(cfg), { tr: translator(loginLanguage(undefined)), ...extras }));
+  /** Print the summary of a report that was just written, for the apps in `extras.apps`. The menu shows its own, so there it only goes `toLog`. */
+  function printSummary(cfg: Config, summary: ReportSummary, extras: SummaryExtras, toLog?: (text: string) => void): void {
+    const text = (ui: Ui): string => formatSummary(summary, ui, { tr: translator(loginLanguage(undefined)), ...extras });
+    if (deps.embedded === true) toLog?.(text(PLAIN_UI));
+    else print(text(getPrintUi(cfg)));
+  }
+
+  /** A finished report: a workbook or a CSV, whichever the name of the file says. */
+  interface Result {
+    input: ParsedInput;
+    rows: ReportRow[];
+    summary: ReportSummary;
+    apps: App[];
+    csv: string;
+  }
+
+  /** So that the file can be replaced next time, and named when a person is erased. */
+  function recordResult(dataDir: string, path: string, { csv, input }: Pick<Result, 'csv' | 'input'>): void {
+    openRunHistory(dataDir)?.wrote({ path, at: now(), csv, column: input.columnNumber, ...(input.sheet === undefined ? {} : { sheet: input.sheet.index }) });
+  }
+
+  /**
+   * Write the report and return where it went. A result of another list, or one that somebody changed, is left alone unless
+   * --force says otherwise, and so is a file that another program has open: the report then goes beside it.
+   */
+  function writeResult(asked: string, { input, rows, summary, apps, csv }: Result, target: ReportTarget, dataDir: string, tr: Translator): string {
+    const out = target.force === true ? asked : placeResult(asked, { path: csv, input, dataDir });
+    if (out !== asked) log(tr('reportKept', { path: shownPath(resolve(asked)), moved: shownPath(out) }));
+    let cutCells = 0;
+    const written = isWorkbookPath(out)
+      ? writeReportFile(
+          out,
+          (fd) => {
+            ({ cutCells } = writeResultWorkbook(fd, { input, rows, summary, apps, lang: loginLanguage(undefined), file: basename(csv), now: now() }));
+          },
+          target,
+        )
+      : writeReport(out, rows, target);
+    if (cutCells > 0) log(tr('excelCutCells', { count: cutCells }));
+    if (written !== resolve(out)) log(tr('excelOpenMoved', { path: shownPath(resolve(out)), moved: shownPath(written) }));
+    recordResult(dataDir, written, { csv, input });
+    return written;
   }
 
   /**
@@ -357,20 +502,39 @@ export function createProgram(deps: CliDeps = {}): Command {
    * when the check started, so a file that changed since is left alone and the report goes beside it. Any other failure
    * says that the answers themselves are safe.
    */
-  function writeCheckedReport(out: string, rows: ReportRow[], target: ReportTarget, tr: Translator): string {
+  function writeCheckedReport(out: string, result: Result, target: ReportTarget, dataDir: string, tr: Translator): string {
     try {
       try {
-        writeReport(out, rows, target);
-        return out;
+        return writeResult(out, result, target, dataDir, tr);
       } catch (error) {
         if (!(error instanceof ReportTargetError)) throw error;
-        const moved = freeSibling(out);
-        writeReport(moved, rows, { ...target, force: false });
+        const moved = writeResult(freeSibling(out), result, { ...target, force: false }, dataDir, tr);
         log(tr('cliReportMoved', { path: shownPath(resolve(out)), moved: shownPath(resolve(moved)) }));
         return moved;
       }
     } catch (error) {
-      throw new Error(tr('cliReportNotWritten', { reason: error instanceof Error ? error.message : String(error) }), { cause: error });
+      throw new Error(tr('cliReportNotWritten', { reason: reasonOf(error) }), { cause: error });
+    }
+  }
+
+  /** The same answers as a CSV beside the workbook, for other programs. The workbook is the result, so a failure here is only said. */
+  function writeCompanion(workbook: string, { input, rows, csv }: Pick<Result, 'input' | 'rows' | 'csv'>, target: ReportTarget & { isNew: boolean }, dataDir: string, tr: Translator): string | undefined {
+    const path = `${workbook.slice(0, -'.xlsx'.length)}.csv`;
+    try {
+      let written: string;
+      try {
+        // Even with --force: that was about the workbook.
+        written = writeReport(placeResult(path, { path: csv, input, dataDir }, { isCompanion: target.isNew }), rows, { ...target, force: false });
+      } catch (error) {
+        if (!(error instanceof ReportTargetError)) throw error;
+        written = writeReport(freeSibling(path), rows, { ...target, force: false });
+      }
+      if (written !== path) log(tr('reportKept', { path: shownPath(path), moved: shownPath(written) }));
+      recordResult(dataDir, written, { csv, input });
+      return written;
+    } catch (error) {
+      log(tr('excelCompanionFailed', { path: shownPath(path), reason: terminalSafe(reasonOf(error), 300) }));
+      return undefined;
     }
   }
 
@@ -425,9 +589,17 @@ export function createProgram(deps: CliDeps = {}): Command {
         const discardNewDir = () => {
           if (isNew) rmSync(accountDir, { recursive: true, force: true });
         };
-        const onInterrupt = () => {
+        const { stop, options: tried, onShown } = deps.login ?? {};
+        const onInterrupt = (signal: NodeJS.Signals) => {
+          if (signal === 'SIGINT' && stop !== undefined) {
+            stop.abort();
+            return;
+          }
           discardNewDir();
-          log('Login interrupted; nothing was saved.');
+          const lang = loginLanguage(options.lang);
+          log(translate(lang, 'loginInterrupted'));
+          // The app may have linked this computer just before: only its own list can tell, and end it.
+          if (LISTS_DEVICES.includes(app)) log(translate(lang, 'loginCheckDevices', { app }));
           lock.release();
           exit(130);
         };
@@ -438,10 +610,17 @@ export function createProgram(deps: CliDeps = {}): Command {
             account: options.account,
             accountDir,
             pacing: cfg.apps[app],
-            options: cfg.apps[app].options,
+            options: { ...cfg.apps[app].options, ...tried },
             // Login output carries no customer numbers but does carry QR codes, URLs and pairing
             // codes the operator must read verbatim, so it is deliberately not phone-redacted.
-            log,
+            log:
+              deps.embedded === true
+                ? (message) => {
+                    onShown?.();
+                    log(withoutCommands(message));
+                  }
+                : log,
+            ...(stop === undefined ? {} : { signal: stop.signal }),
             lang: loginLanguage(options.lang),
             loginChoice: { method: options.method, phone: options.phone },
           });
@@ -452,25 +631,34 @@ export function createProgram(deps: CliDeps = {}): Command {
           for (const signal of STOP_SIGNALS) process.off(signal, onInterrupt);
         }
         // Account state is touched only after a successful login.
-        const store = openStore(cfg.dataDir, log);
+        const store = openStore(cfg.dataDir, noteUpgrade);
+        let restsUntil: number;
         try {
-          store.resetAccount(app, options.account);
+          store.recordLogin(app, options.account);
+          restsUntil = store.getAccount(app, options.account).cooldownUntil;
         } finally {
           store.close();
         }
-        log(translate(loginLanguage(options.lang), 'loginDone', { app, account: options.account }));
+        // The menu says both on its own screen.
+        if (deps.embedded === true) return;
+        const lang = loginLanguage(options.lang);
+        log(translate(lang, 'loginDone', { app, account: options.account }));
+        if (restsUntil > now()) log(translate(lang, 'acctLoginResting', { time: formatLocalTime(restsUntil, translator(lang), now()) }));
       } finally {
         lock.release();
       }
     }));
 
   program
-    .command('check <csv>')
-    .description('Check every number in the CSV and write the report (resumable; results are cached)')
-    .option('--out <file>', 'report file', 'report.csv')
+    .command('check <file>')
+    .description('Check every number in a CSV or Excel (.xlsx) file and write the report (resumable; results are cached)')
+    .option('--out <file>', 'report file: .xlsx for a workbook with all original columns, any other name for a CSV', 'report.csv')
     .option('--force', 'overwrite --out even when it exists and is not a report written by this tool')
     .option('--apps <list>', `comma-separated apps to check (${APPS.join(',')}); default: enabled apps in config`)
     .option('--column <name|index>', 'phone column header or 1-based index (default: auto-detect)')
+    .option('--sheet <name|index>', 'sheet of an Excel file (default: the only one with phone numbers)')
+    .option('--consent-column <name|index>', 'column that says who agreed; only numbers with a clear yes are looked up and shown')
+    .option('--consent-yes <values>', 'more answers in that column that mean yes, separated by commas')
     .option('--max-age <days>', 'reuse yes/not_found results younger than this (default: config maxAgeDays)', parseNonNegative)
     .option('--no-wait', 'stop instead of sleeping when every account is cooling down or at its daily cap')
     .addOption(
@@ -478,27 +666,55 @@ export function createProgram(deps: CliDeps = {}): Command {
         .choices(['auto', 'lines', 'off'])
         .default('auto'),
     )
-    .action(guarded(async (csv: string, options: CheckOptions) => {
+    .option('--dry-run', 'show what the check would do and how long it would take, without asking any app')
+    // For the menu: continue a job from runs.json, and write the CSV beside the workbook as well.
+    .addOption(new Option('--resume <id>', 'continue this job').hideHelp())
+    .addOption(new Option('--with-csv', 'also write the CSV beside an .xlsx report').hideHelp())
+    .action(guarded(async (csv: string, given: CheckOptions, command: Command) => {
       const cfg = config();
+      const resumed = given.resume === undefined ? undefined : openRunHistory(cfg.dataDir)?.list().find((run) => run.id === given.resume);
+      if (given.resume !== undefined && resumed === undefined) throw new UserError('jobGone', []);
+      const options = resumed === undefined ? given : resumeOptions(resumed, given, command.getOptionValueSource('out') === 'default');
       const target = reportTarget(cfg, csv, options);
-      checkReportTarget(options.out, target);
-      checkReportFolder(options.out);
+      if (options.dryRun !== true) {
+        checkReportTarget(options.out, target);
+        checkReportFolder(options.out);
+      }
       const apps = resolveApps(cfg, options.apps);
       const tr = translator(loginLanguage(undefined));
-      const input = readInput(csv, options, cfg, tr);
-      if (validNumbers(input).length === 0) throw new Error(noValidNumbersMessage(input, tr));
+      const input = await readInput(csv, options, cfg, tr);
+      const numbers = numbersToCheck(input);
+      if (numbers.length === 0) throw new Error(noNumbersMessage(input, tr));
+      if (resumed?.input !== undefined) {
+        const optionOf = { sheet: '--sheet', phone: '--column', consent: '--consent-column' } as const satisfies Record<ListPart, string>;
+        const chosen = { sheet: given.sheet, phone: given.column, consent: given.consentColumn };
+        const moved = movedPart({ csv, input: resumed.input }, input, (['sheet', 'phone', 'consent'] as const).filter((part) => chosen[part] !== undefined));
+        if (moved !== undefined) throw new UserError('jobListChanged', [{ option: optionOf[moved] }]);
+      }
       const maxAgeDays = options.maxAge ?? cfg.maxAgeDays;
+      const maxAgeMs = maxAgeDays * DAY_MS;
+      const source = describeInput(csv, input, options.consentYes);
+      /** Running the same command again continues the job, unless the user says how old answers may be. */
+      const jobAt = (at: number, runs: readonly RunEntry[] = []): RunEntry | undefined =>
+        resumed ?? (options.maxAge === undefined ? jobToContinue(runs, { csv, input: source, apps, maxAgeMs, now: at }) : undefined);
+      if (options.dryRun === true) {
+        const at = now();
+        const runs = existsSync(join(cfg.dataDir, 'runs.json')) ? openRunHistory(cfg.dataDir)?.list() : [];
+        const plan = (store: Store): string => describePlan(planRun({ config: cfg, input, apps, store, now: at, maxAgeDays, startedAt: jobAt(at, runs)?.startedAt }), tr);
+        print(readExistingStore(cfg.dataDir, noteUpgrade, plan) ?? withEmptyStore(plan));
+        return;
+      }
+      if (isOpenInSpreadsheet(resolve(options.out))) log(tr('excelOpenBefore', { path: shownPath(options.out) }));
 
-      const { store, lock } = openLockedStore(cfg.dataDir, log);
+      const { store, lock } = openLockedStore(cfg.dataDir, noteUpgrade);
       const abort = new AbortController();
       let runLog: RunLog | undefined;
       let progress: ProgressRenderer | undefined;
-      const fileLine = (message: string): void => {
-        if (runLog !== undefined) writeSync(runLog.fd, `${message}\n`);
-      };
+      const fileLine = (message: string): void => runLog?.write(message);
       const screenAndFile = (message: string): void => {
         fileLine(message);
-        log(message);
+        // The menu's own screens say all this in other words: the dashboard during the run, its closing screen after it.
+        if (deps.embedded !== true || runLog === undefined) log(message);
       };
       // State changes and warnings go to the screen and the run log; routine per-batch lines go to the
       // file alone while the dashboard is up (and to the screen as before on every other tier).
@@ -508,6 +724,9 @@ export function createProgram(deps: CliDeps = {}): Command {
         const parallel = apps.some((app) => cfg.apps[app].maxParallelAccounts > 1);
         say(parallel ? tr('cliInterruptOnceParallel') : tr('cliInterruptOnce'));
         abort.abort();
+        if (progress !== undefined) return progress.stopping();
+        const limit = stopLimit(reported.values(), now(), tr);
+        if (limit !== undefined) say(limit);
       };
       let asked = false;
       const onInterrupt = () => {
@@ -522,7 +741,9 @@ export function createProgram(deps: CliDeps = {}): Command {
       // Closing the window can send SIGHUP more than once (zsh passes it on again), so it never counts as a second Ctrl-C.
       const handlers = { SIGINT: onInterrupt, SIGTERM: onInterrupt, SIGHUP: stopGently };
       const accountsUsed = new Map<App, Set<string>>();
+      const reported = new Map<App, ProgressEvent>();
       const recordAccounts = (event: ProgressEvent): void => {
+        reported.set(event.app, event);
         for (const row of event.accounts ?? []) {
           if (row.done === 0 && row.state !== 'working') continue;
           let names = accountsUsed.get(event.app);
@@ -530,12 +751,17 @@ export function createProgram(deps: CliDeps = {}): Command {
           names.add(row.account);
         }
       };
+      const watchAccounts = deps.services?.watchDisabledAccounts(tr);
+      const letSleep = deps.services?.keepAwake();
+      const history = openRunHistory(cfg.dataDir);
+      let entry: RunEntry | undefined;
       try {
-        const numbers = validNumbers(input);
+        mentionWithheldAnswers(store, input, tr);
         const covered = reportApps(store, input, apps, options.out);
+        if (isWorkbookPath(options.out)) checkWorkbookSize(input, covered);
         const ui = getUi(cfg);
         const bar = options.progress === 'auto' && ui.rich && display !== undefined;
-        if (bar) runLog = openRunLog(cfg.dataDir, csv, numbers.length);
+        if (bar || deps.embedded === true) runLog = openRunLog('check', cfg.dataDir, csv, numbers.length);
         progress =
           options.progress === 'lines'
             ? new ProgressRenderer({ mode: 'lines', ui, stream: { write: () => undefined }, line: log, now, tr })
@@ -547,7 +773,7 @@ export function createProgram(deps: CliDeps = {}): Command {
                   line: log,
                   now,
                   tr,
-                  title: tr('dashTitle', { file: basename(csv), numbers: numbers.length }),
+                  title: tr('dashTitle', { file: shownPath(basename(csv)), numbers: numbers.length }),
                   ...(runLog === undefined ? {} : { logPath: runLog.path }),
                 })
               : display !== undefined && display.isTTY === true
@@ -557,12 +783,29 @@ export function createProgram(deps: CliDeps = {}): Command {
         outliveTerminal(process.stdout, process.stderr, display);
         for (const signal of STOP_SIGNALS) process.on(signal, handlers[signal]);
         const startedAt = now();
+        const job = jobAt(startedAt, history?.list());
+        const jobStartedAt = job?.startedAt ?? startedAt;
+        if (job !== undefined && jobStartedAt < startedAt) say(tr('jobContinued', { time: formatLocalTime(jobStartedAt, tr, startedAt) }));
+        const progressNow = (): RunEntry['progress'] => jobProgress(store, apps, numbers, { startedAt: jobStartedAt, maxAgeMs, now: now() });
+        // Written before the first lookup: a closed window or a power cut must not leave the job without a way to continue it.
+        entry = {
+          at: startedAt,
+          csv,
+          apps,
+          rows: input.rows,
+          report: options.out,
+          log: runLog?.path ?? '',
+          column: input.columnNumber,
+          ...(source === undefined ? {} : { id: job?.id ?? randomUUID(), startedAt: jobStartedAt, state: 'running', pid: process.pid, input: source }),
+          progress: progressNow(),
+        };
+        history?.add(entry);
         const summaries = await runChecks({
           store,
           config: cfg,
           numbers,
           apps,
-          maxAgeMs: maxAgeDays * DAY_MS,
+          maxAgeMs: jobMaxAge(maxAgeMs, jobStartedAt, startedAt),
           wait: options.wait,
           signal: abort.signal,
           loadAdapter,
@@ -571,12 +814,14 @@ export function createProgram(deps: CliDeps = {}): Command {
           now,
           sleep: deps.sleep,
           random: deps.random,
-          log: say,
+          // The menu says in its own words how a run ended and why; a line above that would only be in the way.
+          log: deps.embedded === true ? fileLine : say,
           ...(runLog === undefined ? {} : { logDetail: fileLine }),
           tr,
           lang: loginLanguage(undefined),
           onProgress: (event) => {
             recordAccounts(event);
+            watchAccounts?.(event);
             progress?.update(event);
           },
         });
@@ -589,36 +834,47 @@ export function createProgram(deps: CliDeps = {}): Command {
           store,
           input.entries,
           covered,
-          { now: now(), maxAgeMs: maxAgeDays * DAY_MS, runStartedAt: startedAt },
+          { now: now(), maxAgeMs, runStartedAt: jobStartedAt },
           Object.fromEntries(summaries.map((s) => [s.app, s.results])),
+          input.withheld,
         );
-        const report = resolve(writeCheckedReport(options.out, rows, target, tr));
         const summary = summarize(rows);
+        const hadReport = existsSync(options.out);
+        const report = resolve(writeCheckedReport(options.out, { input, rows, summary, apps: covered, csv }, target, cfg.dataDir, tr));
+        const companion = options.withCsv === true && isWorkbookPath(report) ? writeCompanion(report, { input, rows, csv }, { ...target, isNew: !hadReport || resolve(report) !== resolve(options.out) }, cfg.dataDir, tr) : undefined;
         const kept = covered.filter((app) => !apps.includes(app));
         if (kept.length > 0) say(tr('cliKeptApps', { apps: kept.join(', ') }));
         printSummary(cfg, summary, {
           apps,
           durationMs: now() - startedAt,
           accountsUsed: Object.fromEntries([...accountsUsed].map(([app, names]) => [app, [...names].sort()])),
-        });
+        }, fileLine);
         const reportStamp = stampOf(report);
-        openRunHistory(cfg.dataDir)?.add({
+        const progressed = progressNow() ?? {};
+        const finished = isFinished(progressed, apps.filter((app) => listAccountNames(cfg, app).length > 0));
+        const { pid: _done, ...recorded } = entry;
+        entry = {
+          ...recorded,
           at: now(),
-          csv,
-          apps,
-          rows: input.rows,
           report,
-          log: runLog?.path ?? '',
-          column: input.columnNumber,
           counts: countsOf(summary, apps),
           ...(reportStamp === undefined ? {} : { reportStamp }),
-        });
+          ...(recorded.id === undefined ? {} : { state: finished ? 'finished' : 'stopped' }),
+          progress: progressed,
+        };
+        history?.add(entry);
         // The banner's own lines are its frame and advice; the indented ones are the reasons, app by app.
+        const inconclusive = summaries.reduce((total, s) => total + s.inconclusive, 0);
+        const total = summaries.reduce((sum, s) => sum + s.needed, 0);
+        const state = endState(abort.signal.aborted, summaries);
+        deps.services?.notifyCheckEnded({ state, done: total - inconclusive, total }, tr);
+        deps.onOutcome?.(checkOutcome(summaries, summary, { state, reports: companion === undefined ? [report] : [report, companion], durationMs: now() - startedAt }));
         const notes = run.banner.filter((line) => line.startsWith('  ')).map((line) => line.slice(2));
-        if (run.resumeAt !== undefined) notes.push(tr('finalResumeAt', { time: formatLocalTime(run.resumeAt, now()) }));
+        if (run.resumeAt !== undefined) notes.push(tr('finalResumeAt', { time: formatLocalTime(run.resumeAt, tr, now()) }));
         announceReport(cfg, {
           path: report,
-          inconclusive: summaries.reduce((total, s) => total + s.inconclusive, 0),
+          inconclusive,
+          ...(companion === undefined ? {} : { companion }),
           ...(notes.length === 0 ? {} : { notes }),
         });
         // Exit code is unchanged (0 = the command produced its report); the last message is the warning.
@@ -627,7 +883,12 @@ export function createProgram(deps: CliDeps = {}): Command {
           else say(line);
         }
         if (abort.signal.aborted) process.exitCode = 130;
+      } catch (error) {
+        // The process goes on (the menu), so the record must not say that this run still does.
+        if (entry?.state === 'running') history?.add({ ...entry, at: now(), state: 'stopped' });
+        throw error;
       } finally {
+        letSleep?.();
         progress?.finish();
         runLog?.close();
         for (const signal of STOP_SIGNALS) process.off(signal, handlers[signal]);
@@ -637,36 +898,47 @@ export function createProgram(deps: CliDeps = {}): Command {
     }));
 
   program
-    .command('report <csv>')
+    .command('report <file>')
     .description('Rebuild the report from stored results without checking anything')
-    .option('--out <file>', 'report file', 'report.csv')
+    .option('--out <file>', 'report file: .xlsx for a workbook with all original columns, any other name for a CSV', 'report.csv')
     .option('--force', 'overwrite --out even when it exists and is not a report written by this tool')
     .option('--apps <list>', `comma-separated apps to include (${APPS.join(',')}); default: enabled apps in config`)
     .option('--column <name|index>', 'phone column header or 1-based index (default: auto-detect)')
+    .option('--sheet <name|index>', 'sheet of an Excel file (default: the only one with phone numbers)')
+    .option('--consent-column <name|index>', 'column that says who agreed; only numbers with a clear yes are looked up and shown')
+    .option('--consent-yes <values>', 'more answers in that column that mean yes, separated by commas')
     .option('--max-age <days>', 'mark yes/not_found results older than this as stale (default: config maxAgeDays)', parseNonNegative)
+    .addOption(new Option('--with-csv', 'also write the CSV beside an .xlsx report').hideHelp())
     .action(guarded(async (csv: string, options: ReportOptions) => {
       const cfg = config();
       const target = reportTarget(cfg, csv, options);
       checkReportTarget(options.out, target);
       checkReportFolder(options.out);
       const apps = resolveApps(cfg, options.apps);
-      const input = readInput(csv, options, cfg, translator(loginLanguage(undefined)));
+      const tr = translator(loginLanguage(undefined));
+      const input = await readInput(csv, options, cfg, tr);
       const maxAgeMs = (options.maxAge ?? cfg.maxAgeDays) * DAY_MS;
-      const store = openStore(cfg.dataDir, log);
+      const store = openStore(cfg.dataDir, noteUpgrade);
       try {
+        mentionWithheldAnswers(store, input, tr);
         const covered = reportApps(store, input, apps, options.out);
-        const rows = buildReport(store, input.entries, covered, { now: now(), maxAgeMs });
-        writeReport(options.out, rows, target);
+        if (isWorkbookPath(options.out)) checkWorkbookSize(input, covered);
+        const rows = buildReport(store, input.entries, covered, { now: now(), maxAgeMs }, undefined, input.withheld);
         const summary = summarize(rows);
+        const hadReport = existsSync(options.out);
+        const report = writeResult(options.out, { input, rows, summary, apps: covered, csv }, target, cfg.dataDir, tr);
+        const companion = options.withCsv === true && isWorkbookPath(report) ? writeCompanion(report, { input, rows, csv }, { ...target, isNew: !hadReport || resolve(report) !== resolve(options.out) }, cfg.dataDir, tr) : undefined;
         printSummary(cfg, summary, { apps: covered });
+        deps.onOutcome?.(rebuildOutcome(summary, covered, companion === undefined ? [report] : [report, companion]));
         announceReport(cfg, {
-          path: resolve(options.out),
+          path: report,
+          ...(companion === undefined ? {} : { companion }),
           inconclusive: covered.reduce((total, app) => total + summary.perApp[app].unknown + summary.stale[app], 0),
         });
         // The report is still written (its invalid rows show what went wrong), but an input without a
         // single valid number must not look like a successful report: same failure as `check`.
-        if (validNumbers(input).length === 0) {
-          log(translator(loginLanguage(undefined))('cliWarnNoValid', { reason: noValidNumbersMessage(input, translator(loginLanguage(undefined))) }));
+        if (numbersToCheck(input).length === 0) {
+          log(tr('cliWarnNoValid', { reason: noNumbersMessage(input, tr) }));
           process.exitCode = 1;
         }
       } finally {
@@ -679,7 +951,7 @@ export function createProgram(deps: CliDeps = {}): Command {
     .description('List accounts with cooldown, ban state and today\'s usage')
     .action(guarded(async () => {
       const cfg = config();
-      const store = openStore(cfg.dataDir, log);
+      const store = openStore(cfg.dataDir, noteUpgrade);
       try {
         const tr = translator(loginLanguage(undefined));
         const header = [tr('cliColApp'), tr('cliColAccount'), tr('cliColState'), tr('cliColUsedToday'), tr('cliColBatchTime')];
@@ -692,13 +964,17 @@ export function createProgram(deps: CliDeps = {}): Command {
             ...recorded.filter((a) => a.app === app).map((a) => a.name),
           ]);
           for (const name of [...names].sort()) {
-            const state = refreshDay(store.getAccount(app, name), now());
+            const { dailyCap } = cfg.apps[app];
+            const state = settleUsage(store.getAccount(app, name), cfg.apps[app].batchSize, now());
+            // The clock shows a day before the one its usage counts for.
+            const waitsUntil = roomToday(state, now(), dailyCap) <= 0 && state.usedToday < dailyCap ? roomResetAt(state, now(), dailyCap) : 0;
             let status = tr('cliAccountReady');
             if (!withSession.includes(name)) status = tr('cliAccountNoSession');
             else if (state.disabledReason !== null) status = tr('cliAccountDisabled', { reason: terminalSafe(state.disabledReason, 300) });
-            else if (state.cooldownUntil > now()) status = tr('cliAccountCooling', { time: new Date(state.cooldownUntil).toLocaleString('sv-SE') });
+            else if (waitsUntil > state.cooldownUntil) status = tr('cliAccountWaits', { time: formatLocalTime(waitsUntil, tr, now()) });
+            else if (state.cooldownUntil > now()) status = tr('cliAccountCooling', { time: formatLocalTime(state.cooldownUntil, tr, now()) });
             const took = (ms: number | null) => (ms === null ? '-' : `${(ms / 1000).toFixed(1)}s`);
-            lines.push([app, name, status, `${state.usedToday}/${cfg.apps[app].dailyCap}`, `${took(state.avgBatchMs)} / ${took(state.lastBatchMs)}`]);
+            lines.push([app, name, status, `${state.usedToday}/${dailyCap}`, `${took(state.avgBatchMs)} / ${took(state.lastBatchMs)}`]);
           }
         }
         if (lines.length === 0) {
@@ -721,7 +997,7 @@ export function createProgram(deps: CliDeps = {}): Command {
       assertAccountName(account);
       const cfg = config();
       // Same exclusive lock as `check`/`login`: a reset must not change account state under a running check.
-      const { store, lock } = openLockedStore(cfg.dataDir, log);
+      const { store, lock } = openLockedStore(cfg.dataDir, noteUpgrade);
       try {
         if (!store.resetAccount(app, account)) {
           log(translator(loginLanguage(undefined))('cliNoResetState', { app, account }));
@@ -731,7 +1007,8 @@ export function createProgram(deps: CliDeps = {}): Command {
         store.close();
         lock.release();
       }
-      log(translator(loginLanguage(undefined))('cliResetDone', { app, account }));
+      // The menu says it in its own list.
+      if (deps.embedded !== true) log(translator(loginLanguage(undefined))('cliResetDone', { app, account }));
     }));
 
   program
@@ -760,12 +1037,41 @@ export function createProgram(deps: CliDeps = {}): Command {
         resolveAdapter: deps.resolveAdapter,
         deep: options.deep === true,
         listDevices: adbDevices,
-        openStore: (dataDir) => openStore(dataDir, log),
+        openStore: (dataDir) => openStore(dataDir, noteUpgrade),
         env,
       });
       print(formatDoctor(checks));
       if (checks.some((check) => check.level === 'fail')) process.exitCode = 1;
     }));
+
+  registerCommands(program, {
+    guarded,
+    config,
+    lang: () => loginLanguage(undefined),
+    log,
+    print,
+    exit,
+    now,
+    sleep: deps.sleep,
+    random: deps.random,
+    loadAdapter,
+    services: deps.services,
+    embedded: deps.embedded === true,
+    onTrial: deps.onTrial,
+    onAnswers: deps.onAnswers,
+    terminal: deps.terminal ?? { input: process.stdin, output: process.stdout },
+    ui: getUi,
+    display,
+    openStore: (dataDir) => openStore(dataDir, noteUpgrade),
+    openLockedStore: (dataDir) => openLockedStore(dataDir, noteUpgrade),
+    openRunLog,
+    endState,
+    outliveTerminal: () => outliveTerminal(process.stdout, process.stderr, display),
+    parseApp,
+    resolveApps,
+    parseNonNegative,
+    shownPath,
+  });
 
   // Internal: lets install.sh / uninstall.sh find the run lock the same way every other command does.
   // Reads the config but never creates the app home or the config file.
@@ -779,14 +1085,17 @@ export function createProgram(deps: CliDeps = {}): Command {
   return program;
 }
 
-/** Run one command line; never throws. `error` (terminal-safe) carries the message of a failure. */
-async function execute(argv: string[], deps: CliDeps): Promise<{ code: number; error?: string }> {
+/** Run one command line; never throws. `error` (terminal-safe) carries the message of a failure: in `lang` for the menu, else that of the command line. */
+async function execute(argv: string[], deps: CliDeps, lang?: Lang): Promise<Pick<CommandResult, 'code' | 'error' | 'errorKey'>> {
   try {
     await createProgram(deps).parseAsync(argv, { from: 'node' });
     return { code: process.exitCode === undefined ? 0 : Number(process.exitCode) };
   } catch (error) {
+    // Ctrl+C, Esc or `b` at a question of the command: the person asked for it, so it is not a failure.
+    if (error instanceof PromptCancelled) return { code: 130 };
     // Messages can quote customer-controlled text (a CSV title or record): no escape sequences or bidi controls reach the terminal.
-    return { code: 1, error: terminalSafe(redactPhones(error instanceof Error ? error.message : String(error)), 4000, true) };
+    const text = lang !== undefined ? withoutCommands(userMessage(error, lang)) : error instanceof Error ? error.message : String(error);
+    return { code: 1, error: redactPhones(terminalSafe(text, 4000, true)), ...(error instanceof UserError ? { errorKey: error.key as MessageKey } : {}) };
   }
 }
 
@@ -795,13 +1104,26 @@ async function execute(argv: string[], deps: CliDeps): Promise<{ code: number; e
  * `langFlag` is the value of `--lang`. In release mode the language choice lives in the app home; without one
  * (a source checkout) there is nowhere private to keep it, so a choice only lasts for the session.
  */
-function menuHost(io: PromptIo, deps: CliDeps, flags: { langFlag?: string; themeFlag?: ThemeMode }): MenuHost {
+export function menuHost(io: PromptIo, deps: CliDeps, flags: { langFlag?: string; themeFlag?: ThemeMode }): MenuHost {
   const env = deps.env ?? process.env;
   const home = env[HOME_ENV] || undefined;
   const lifecycle = deps.lifecycleDir ?? lifecycleDir(env.HOME || undefined);
   const appHome = home === undefined ? undefined : resolve(home);
   const log = deps.log ?? ((message: string) => console.error(message));
   const languageFile = appHome === undefined ? undefined : join(appHome, LANG_FILE);
+  /** The language the menu is in, as far as this host knows, for the notes about an upgrade. */
+  let menuLang = resolveLang({ flag: flags.langFlag, env, stored: languageFile === undefined ? undefined : readLanguageFile(languageFile) });
+  const noteUpgrade = (backup: string): void => databaseNote(log, menuLang)(backup);
+  // Same exclusion and home validation as every other write in the app home.
+  const writeConfig = (write: (file: string) => void): void => {
+    const hold = acquireLifecycleShared(lifecycle);
+    try {
+      if (appHome !== undefined) ensureHomeDirectory(appHome);
+      write(configFilePath(undefined, home));
+    } finally {
+      hold.release();
+    }
+  };
   return {
     io,
     version: packageVersion(),
@@ -815,7 +1137,7 @@ function menuHost(io: PromptIo, deps: CliDeps, flags: { langFlag?: string; theme
       const hold = acquireLifecycleShared(lifecycle);
       try {
         if (home !== undefined) bootstrapHome(home, () => {});
-        return loadConfig(undefined, home);
+        return loadConfig(undefined, home, configNote(log, menuLang));
       } finally {
         hold.release();
       }
@@ -823,40 +1145,30 @@ function menuHost(io: PromptIo, deps: CliDeps, flags: { langFlag?: string; theme
     configFile: () => configFilePath(undefined, home),
     now: deps.now ?? Date.now,
     readStore: (cfg, read) => {
-      // Looking must not create the database: a home without one is how the menu knows nothing has run yet.
-      if (!existsSync(join(cfg.dataDir, 'checker.db'))) return undefined;
-      try {
-        const hold = acquireLifecycleShared(lifecycle);
-        try {
-          const store = openStore(cfg.dataDir, log);
-          try {
-            return read(store);
-          } finally {
-            store.close();
-          }
-        } finally {
-          hold.release();
-        }
-      } catch {
-        // Being installed over, or a damaged database: the command the user picks next explains it.
-        return undefined;
-      }
-    },
-    saveTelegramCredentials: (apiId, apiHash) => {
-      // Same exclusion and home validation as every other write in the app home.
       const hold = acquireLifecycleShared(lifecycle);
       try {
-        if (appHome !== undefined) ensureHomeDirectory(appHome);
-        saveTelegramCredentials(configFilePath(undefined, home), apiId, apiHash);
+        return readExistingStore(cfg.dataDir, noteUpgrade, read);
       } finally {
         hold.release();
       }
     },
+    guarded: async (work) => {
+      const hold = acquireLifecycleShared(lifecycle);
+      try {
+        return await work();
+      } finally {
+        hold.release();
+      }
+    },
+    openStore: (dataDir) => openStore(dataDir, noteUpgrade),
+    writeConfig,
+    saveTelegramCredentials: (apiId, apiHash) => writeConfig((file) => saveTelegramCredentials(file, apiId, apiHash)),
     ...(appHome === undefined || languageFile === undefined
       ? {}
       : {
           readLanguage: () => readLanguageFile(languageFile),
           saveLanguage: (lang: Lang) => {
+            menuLang = lang;
             // The app home is validated (never `/`, the user's home, a synced or shared folder, a symlink) before
             // anything is written in it, under the same lifecycle exclusion as every other write there.
             const hold = acquireLifecycleShared(lifecycle);
@@ -867,33 +1179,50 @@ function menuHost(io: PromptIo, deps: CliDeps, flags: { langFlag?: string; theme
               hold.release();
             }
           },
-          saveTheme: (theme: ThemeMode) => {
-            const hold = acquireLifecycleShared(lifecycle);
-            try {
-              ensureHomeDirectory(appHome);
-              writeThemeToConfig(configFilePath(undefined, home), theme);
-            } finally {
-              hold.release();
-            }
-          },
+          saveTheme: (theme: ThemeMode) => writeConfig((file) => writeThemeToConfig(file, theme)),
         }),
     openUrl: (url) => openUrl(url),
-    revealPath: (path) => revealPath(path),
-    run: async (args) => {
+    // Absent where nothing could be opened, so that no screen offers it.
+    ...(canOpenFiles() ? { openFile: (path: string) => openFile(path), revealPath: (path: string) => revealPath(path) } : {}),
+    run: async (args, lang, piped, login) => {
+      menuLang = lang;
       // A previous action's exit code must not leak into this one, nor into the menu's own exit code.
       process.exitCode = undefined;
       let report: CommandResult['report'];
+      let outcome: CommandResult['outcome'];
+      let trial: CommandResult['trial'];
+      let answers: CommandResult['answers'];
       const result = await execute(['node', 'phone-app-checker', ...args], {
         ...deps,
+        // The commands speak the language the menu is in, also when it was given with --lang or could not be saved.
+        env: { ...env, [LANG_ENV]: lang },
+        ...(piped === undefined ? {} : { terminal: { input: Readable.from([`${piped}\n`]), output: io.output } }),
         quietFirstRun: true,
         embedded: true,
+        ...(login === undefined ? {} : { login }),
         onReport: (info) => {
           report = info;
           deps.onReport?.(info);
         },
-      });
+        onOutcome: (ended) => {
+          outcome = ended;
+          deps.onOutcome?.(ended);
+        },
+        onTrial: (finished) => {
+          trial = finished;
+        },
+        onAnswers: (given) => {
+          answers = given;
+        },
+      }, lang);
       process.exitCode = undefined;
-      return report === undefined ? result : { ...result, report };
+      return {
+        ...result,
+        ...(report === undefined ? {} : { report }),
+        ...(outcome === undefined ? {} : { outcome }),
+        ...(trial === undefined ? {} : { trial }),
+        ...(answers === undefined ? {} : { answers }),
+      };
     },
   };
 }
@@ -961,5 +1290,5 @@ export async function exitWhenFlushed(
 }
 
 if (import.meta.main) {
-  await exitWhenFlushed(await main(process.argv));
+  await exitWhenFlushed(await main(process.argv, { services: RUN_SERVICES }));
 }

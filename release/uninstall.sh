@@ -293,6 +293,16 @@ profile_commit() {
 profile_discard() {
   rm -f "$PROFILE_TMP"
 }
+
+# --- double-click launcher ------------------------------------------------------------------------
+# "Phone App Checker.command" in ~/Applications and, if the user wanted one, on the Desktop. This exact
+# line marks the file as ours: one without it is never overwritten and never removed.
+LAUNCHER_NAME='Phone App Checker.command'
+LAUNCHER_MARK='# phone-app-checker launcher: created by install.sh, removed by uninstall.sh'
+
+launcher_is_ours() {
+  [ -f "$1" ] && [ ! -L "$1" ] && grep -qxF "$LAUNCHER_MARK" "$1" 2>/dev/null
+}
 # <<< shared helpers <<<
 
 strip_block() {
@@ -581,6 +591,14 @@ main() {
   elif [ -e "$link" ]; then
     printf 'Giữ nguyên / Kept %s (không phải symlink của phone-app-checker / not ours).\n' "$link"
   fi
+
+  for launcher_file in "$HOME/Applications/$LAUNCHER_NAME" "$HOME/Desktop/$LAUNCHER_NAME"; do
+    if launcher_is_ours "$launcher_file" && rm -f "$launcher_file"; then
+      printf 'Đã xóa / Removed %s\n' "$launcher_file"
+    elif [ -e "$launcher_file" ] || [ -L "$launcher_file" ]; then
+      printf 'Giữ nguyên / Kept %s (không phải file của phone-app-checker hoặc không xóa được / not ours, or it could not be removed).\n' "$launcher_file"
+    fi
+  done
 
   strip_block "$HOME/.zprofile"
   strip_block "$HOME/.bash_profile"

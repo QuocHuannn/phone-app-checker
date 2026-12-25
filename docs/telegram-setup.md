@@ -12,15 +12,15 @@ and keeps only whether there is an account: no names, usernames, user ids or ava
 
 Telegram requires **every program that logs in to a Telegram account** to identify itself with an `api_id` and an `api_hash`. They are free, belong to the person who creates them, and are tied to that person's phone number. A shared pair (one shipped inside this tool) would break Telegram's rules and put every user's accounts at risk of bans, so the tool deliberately does **not** include one: each operator makes their own, once.
 
-The login is therefore three steps, shown up front by the menu:
+The first login in the menu therefore has three steps:
 
 | Step | What happens |
 | --- | --- |
-| 1/3 Get your free Telegram API keys (one-time) | You create the keys on <https://my.telegram.org/apps>. The menu can open the page for you (macOS, only after you answer yes). |
-| 2/3 Save the keys | You paste the `api_id` and `api_hash`; the menu saves them in the config file. |
-| 3/3 Scan the QR code (or enter phone + code) | The QR code appears here, right after the keys are saved. |
+| Name the account | Only you see the name. Enter takes the one on offer. |
+| Get the two codes of Telegram, once | You create them on <https://my.telegram.org/apps>; the menu can open the page for you, only after you answer yes. You paste `api_id` and `api_hash`. |
+| Log in to Telegram | With a QR code, or with your phone number and a login code. Once that worked, the menu saves the two codes in the config file. |
 
-If the keys are already saved the menu says `API keys found` and goes straight to step 3/3.
+When the codes are saved already, the menu skips that step.
 
 ## 1. Get API credentials
 
@@ -43,14 +43,14 @@ Config options win over environment variables. `api_hash` is a secret: do not co
 
 ## 2. Log in
 
-Easiest: run `phone-app-checker`, choose **2 (log in) → Telegram**. If `api_id` / `api_hash` are missing the menu shows the three steps and the reason, prints the address, tells you what to type in the form, offers to open the page (only on a terminal, only that one address, only after you answer yes), asks for the `api_id` (digits only) and the `api_hash` (32 hex characters, **shown only as mask characters while you type and never printed back**), validates them with a friendly message for the usual mistakes (hash typed as id and the reverse, wrong length), and saves them in the config file (atomic write, mode 600, every other setting kept). Type `b` (or press Enter) at any of those questions to go back. Then it asks how to log in. Or directly:
+Easiest: run `phone-app-checker`, press `3` (with accounts already there, then `n`) and choose Telegram. If `api_id` / `api_hash` are missing the menu says why they are needed, prints the address, tells you what to type in the form, offers to open the page (only on a terminal, only that one address, only after you answer yes), asks for the `api_id` (digits only) and the `api_hash` (32 hex characters, **shown only as mask characters while you type and never printed back**), validates them with a friendly message for the usual mistakes (hash typed as id and the reverse, wrong length), and saves them in the config file once a login worked with them (atomic write, mode 600, every other setting kept). If Telegram refuses them, the menu asks again. Type `b` (or press Enter) at any of those questions to go back. Then it asks how to log in. Or directly:
 
 ```sh
 npm run cli -- login telegram --account tg1 --method qr   # QR code
 npm run cli -- login telegram --account tg1               # phone number + login code
 ```
 
-**QR code** (`--method qr`, mtcute `start({ qrCodeHandler })`): scan with the Telegram app on the phone, *Settings > Devices > Link Desktop Device*. Telegram issues a new login token about every 30 seconds; each one is drawn (replacing the previous code, marked `New QR code (#n)`). If the account has a two-step password you are asked for it after the scan (**not echoed**). If nobody scans within 5 minutes the login ends with an error.
+**QR code** (`--method qr`, mtcute `start({ qrCodeHandler })`): scan with the Telegram app on the phone, *Settings > Devices > Link Desktop Device*. Telegram issues a new login token about every 30 seconds; each one is drawn (replacing the previous code, marked `New QR code (#n)`). If the account has a two-step password you are asked for it after the scan (**not echoed**). If nobody scans within 5 minutes the login ends with an error. In the menu, `Esc` or `b` leaves the wait at any time.
 
 After a successful login the screen says which account was linked (display name and a **masked** phone number, for example `Telegram account linked: An Nguyen (+8490****567).`); the session itself is never shown.
 
@@ -64,14 +64,14 @@ After a successful login the screen says which account was linked (display name 
 | `PHONE_NUMBER_INVALID` | use the international format, for example `+84901234567` |
 | `PHONE_CODE_INVALID` / `PHONE_CODE_EXPIRED` | the code is wrong / expired; check the latest message or log in again |
 | `PASSWORD_HASH_INVALID` | the two-step password is wrong |
-| `API_ID_INVALID` | Telegram rejected the `api_id` / `api_hash`; copy both again from my.telegram.org/apps and replace the saved ones (below) |
+| `API_ID_INVALID` | Telegram rejected the `api_id` / `api_hash`; copy both again from my.telegram.org/apps; the menu asks for them, otherwise replace the saved ones (below) |
 | `PHONE_NUMBER_BANNED`, `USER_DEACTIVATED*` | Telegram does not let this number log in |
 | `PHONE_NUMBER_FLOOD` | too many attempts; wait a few hours |
 | `FROZEN_*` | Telegram has frozen the account; open Telegram on it and appeal (see [Limits](#4-limits-and-caveats)) |
 | nothing for 30 seconds | Telegram did not answer; check the internet connection (some networks block Telegram). The time you take to type or scan does not count |
 | anything else | `Telegram refused the request (<CODE>)`, with the code, and a pointer here |
 
-To **replace saved keys**, edit `apps.telegram.options.apiId` / `apiHash` in the config file (the menu printed its path when it saved them: `api_id and api_hash saved in <path>`), or remove both values so the menu asks again, then log in again.
+To **replace saved keys**, log in from the menu and choose *Change the two Telegram codes* in the list of login methods. The old ones stay until Telegram has accepted the new ones. Without the menu, edit `apps.telegram.options.apiId` / `apiHash` in the config file.
 
 **Phone number + code** (default without `--method`) prompts in the terminal for:
 

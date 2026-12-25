@@ -1,12 +1,15 @@
 import { translator, type Lang, type Translator } from './i18n/index.ts';
 import { APP_SCOPE } from './adapters/index.ts';
 import type { AppConfig, Config } from './config.ts';
+import type { AccountWork, AppWork } from './estimate.ts';
 import type { AccountProgress, ProgressEvent } from './progress.ts';
-import { carryUsage, refreshDay, roomResetAt, roomToday, type AccountState, type Store, type StoredResult } from './store.ts';
+import { carryUsage, refreshDay, roomResetAt, roomToday, settleUsage, type AccountState, type Store, type StoredResult } from './store.ts';
 import { formatDuration, formatLocalTime } from './ui.ts';
 import {
   AccountBanned,
+  FailedPartway,
   LookupFailed,
+  LookupStopped,
   RateLimited,
   redactPhones,
   terminalSafe,
@@ -80,6 +83,12 @@ const CALL_LIMITS: Record<App, CallLimit> = {
 export function callLimits(app: App, config: Pick<AppConfig, 'options'>, count: number): { openMs: number; checkMs: number } {
   const limit = CALL_LIMITS[app];
   return { openMs: limit.open(config.options), checkMs: limit.check(config.options, count) };
+}
+
+/** Batches of one app that may be out at the same time. One Android device serves every Viber account, so Viber never runs two. */
+export function maxParallelBatches(app: App, config: Pick<AppConfig, 'maxParallelAccounts'>): number {
+  const requested = config.maxParallelAccounts;
+  return app === 'viber' || !(requested >= 1) ? 1 : Math.floor(requested);
 }
 
 export type StopReason =
@@ -205,8 +214,12 @@ interface Slot {
   dropped: boolean;
   /** How long the account rested after its last throttle in this run (0 before the first): the next one is longer. */
   throttleRestMs: number;
+  /** End of the rest the platform asked for (0: none). Any other cooldown is our own rest after an error. */
+  limitedUntil: number;
+  /** When a run that goes on waiting may try again after a wait no longer than a normal pause; the stored rest is longer. */
+  shortRestUntil: number | undefined;
   /** Last account state as stored; the dispatcher keeps it current. */
-  state: AccountState | undefined;
+  state: AccountState;
   /** True from handing a batch to this account until its outcome is dealt with. */
   busy: boolean;
   /** Wall time of the last batch that finished this run. */
@@ -223,6 +236,7 @@ interface InFlight {
   batch: PhoneNumber[];
   /** The retry-queue entry this batch belongs to (its numbers may exceed `batch`: the tail was not sent yet). */
   retry: RetryBatch | undefined;
+  dispatchedAt: number;
   /** True once the batch was charged and handed to Session.check; a session that would not open sent nothing. */
   checked: boolean;
   /** When Session.check was called: batch latency is measured from here, not from session opening. */
@@ -387,21 +401,28 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
   }
 
   const slots = new Map<string, Slot>(
-    names.map((name) => [
-      name,
-      {
+    names.map((name) => {
+      const t = now();
+      const stored = store.getAccount(app, name);
+      const state = settleUsage(stored, pacing.batchSize, t);
+      if (stored.batchOut === true) store.saveAccount(state);
+      const slot: Slot = {
         session: undefined,
         closing: undefined,
         consecutiveErrors: 0,
         consecutiveParked: 0,
         dropped: false,
         throttleRestMs: 0,
-        state: undefined,
+        // The store does not say why an account rests, but no error rest is longer than `errorCooldownMs`.
+        limitedUntil: state.cooldownUntil - t > pacing.errorCooldownMs ? state.cooldownUntil : 0,
+        shortRestUntil: undefined,
+        state,
         busy: false,
         lastBatchMs: undefined,
         counts: { yes: 0, not_found: 0, unknown: 0 },
-      },
-    ]),
+      };
+      return [name, slot];
+    }),
   );
   detail(tr('schToCheck', { numbers: needed.length, accounts: names.length }));
 
@@ -434,14 +455,6 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
     detail(tr('schFailedBefore', { count: suspects }));
   }
 
-  // A run that was killed can have had a batch out at midnight, and nobody counted it for the new day.
-  for (const name of names) {
-    const state = store.getAccount(app, name);
-    if (state.batchOut !== true) continue;
-    const sent = Math.min(state.usedToday, pacing.batchSize);
-    store.saveAccount({ ...carryUsage(state, sent, now()), batchOut: false });
-  }
-
   let successes = 0;
   let quarantined = 0;
   /** Batches handed to a session and not yet committed: their numbers are off the queues but still unanswered. */
@@ -459,43 +472,81 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
     const idle = queued() === 0;
     const rows: AccountProgress[] = [];
     for (const [name, slot] of slots) {
-      const state = slot.state;
+      const state = refreshDay(slot.state, t);
       const row: AccountProgress = {
         account: name,
         state: 'waiting',
+        roomToday: Math.max(0, roomToday(state, t, pacing.dailyCap)),
         counts: { ...slot.counts },
         done: slot.counts.yes + slot.counts.not_found + slot.counts.unknown,
       };
       if (slot.lastBatchMs !== undefined) row.lastBatchMs = slot.lastBatchMs;
-      if (slot.dropped || (state !== undefined && state.disabledReason !== null)) {
+      const resting = state.cooldownUntil === slot.limitedUntil ? 'limit' : 'error';
+      if (slot.dropped || state.disabledReason !== null) {
         row.state = 'disabled';
+        row.roomToday = 0;
       } else if (slot.busy) {
         row.state = 'working';
       } else if (idle) {
         row.state = 'done';
-      } else if (state !== undefined) {
-        if (roomToday(state, t, pacing.dailyCap) <= 0) {
-          row.state = 'cooldown';
-          row.waitingUntil = Math.max(state.cooldownUntil, roomResetAt(state, t, pacing.dailyCap));
-        } else if (state.cooldownUntil > t) {
-          row.state = 'cooldown';
-          row.waitingUntil = state.cooldownUntil;
-        } else if (state.nextAllowedAt > t) {
-          row.waitingUntil = state.nextAllowedAt;
-        }
+      } else if (row.roomToday === 0) {
+        const resetAt = roomResetAt(state, t, pacing.dailyCap);
+        row.state = 'cooldown';
+        row.waitingUntil = Math.max(state.cooldownUntil, resetAt);
+        row.waitingFor = state.cooldownUntil > resetAt ? resting : 'daily_cap';
+      } else if (state.cooldownUntil > t) {
+        row.state = 'cooldown';
+        row.waitingUntil = state.cooldownUntil;
+        row.waitingFor = resting;
+      } else if (state.nextAllowedAt > t) {
+        row.waitingUntil = state.nextAllowedAt;
+        row.waitingFor = 'pacing';
       }
       rows.push(row);
     }
     return rows;
   };
+  const { batchSize, dailyCap, minIntervalMs, jitterMs, maxParallelAccounts } = pacing;
+  /** What is left, as plain data for the estimator. The app's options stay out of it: they can hold API secrets. */
+  const workLeft = (): AppWork => {
+    let together = pending.length;
+    let alone = 0;
+    for (const { numbers } of retries) {
+      if (numbers.length === 1) alone += 1;
+      else together += numbers.length;
+    }
+    const running = new Map<Slot, AccountWork['running']>();
+    for (const job of jobs) {
+      running.set(job.slot, { count: job.batch.length, startedAt: job.checkStartedAt });
+      if (job.retry !== undefined) together += job.retry.numbers.length - job.batch.length;
+    }
+    const accounts: AccountWork[] = [];
+    for (const slot of slots.values()) {
+      if (!slot.dropped) accounts.push({ state: slot.state, sessionOpen: slot.session !== undefined, running: running.get(slot) });
+    }
+    return { app, pacing: { batchSize, dailyCap, minIntervalMs, jitterMs, maxParallelAccounts }, together, alone, accounts };
+  };
+  /** When the batches that are out are over at the latest, each by its own time limit. */
+  const batchesEndBy = (): number | undefined => {
+    let latest: number | undefined;
+    for (const { batch, checkStartedAt, dispatchedAt } of jobs) {
+      const { openMs, checkMs } = callLimits(app, pacing, batch.length);
+      latest = Math.max(latest ?? 0, checkStartedAt === undefined ? dispatchedAt + openMs : checkStartedAt + checkMs);
+    }
+    return latest;
+  };
   const progress = (waiting?: ProgressEvent['waiting']): void => {
     if (options.onProgress === undefined) return;
+    const endBy = batchesEndBy();
     options.onProgress({
       app,
       needed: summary.needed,
       remaining: queued() + quarantined,
       ...(waiting === undefined ? {} : { waiting }),
       accounts: accountRows(),
+      work: workLeft(),
+      waitsWhenBlocked: options.wait,
+      ...(endBy === undefined ? {} : { batchesEndBy: endBy }),
     });
   };
   progress();
@@ -539,7 +590,7 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
       lang: options.lang,
     });
     try {
-      return await within(opening, openMs, `the session did not open within ${formatDuration(openMs)}`);
+      return await within(opening, openMs, `the session did not open within ${formatDuration(openMs, translator())}`);
     } catch (error) {
       // A session that still opens after its limit is nobody's: close it instead of leaving it connected.
       void opening.then((session) => closeSession(name, session), () => {});
@@ -562,13 +613,22 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
     return cut;
   };
 
+  /** The stored state as this run acts on it: with the short rest instead of the full one. */
+  const asRested = (slot: Slot, state: AccountState): AccountState =>
+    slot.shortRestUntil === undefined ? state : { ...state, cooldownUntil: slot.shortRestUntil };
+
+  /** When an account that is not disabled can be asked next, as the next run will see it. */
+  const nextRunAt = ({ dropped }: Slot, state: AccountState, t: number): number => {
+    if (dropped || state.disabledReason !== null) return Infinity;
+    const wake = Math.max(state.cooldownUntil, state.nextAllowedAt);
+    return roomToday(state, t, pacing.dailyCap) <= 0 ? Math.max(wake, roomResetAt(state, t, pacing.dailyCap)) : wake;
+  };
+
   // Dispatcher: at most one batch in flight per account and `maxParallel` per app. A worker writes
   // only its own account's charge, right before it sends its batch; otherwise it fills its own job and
   // pushes it to `completions`. The queues and every outcome are handled by this coroutine alone, so
   // each change happens synchronously between awaits and one Store connection is enough.
-  const requested = pacing.maxParallelAccounts;
-  // One Android device serves every Viber account, so Viber never runs two batches at once.
-  const maxParallel = app === 'viber' || !(requested >= 1) ? 1 : Math.floor(requested);
+  const maxParallel = maxParallelBatches(app, pacing);
   let onArrival: (() => void) | undefined;
 
   /**
@@ -612,7 +672,12 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
       job.unsent = true;
       return;
     }
-    const next = { ...state, usedToday: state.usedToday + job.batch.length, nextAllowedAt: t + pacing.minIntervalMs, batchOut: true };
+    const next = {
+      ...state,
+      usedToday: state.usedToday + job.batch.length,
+      nextAllowedAt: t + pacing.minIntervalMs,
+      batchOut: true,
+    };
     try {
       const sent = job.batch.map((n) => n.e164);
       job.notesBefore = store.sentNotes(app, sent);
@@ -624,7 +689,8 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
       job.storeFailed = true;
       throw error;
     }
-    job.slot.state = next;
+    // After a short rest the full one stays stored until this batch is back: a program that is killed meanwhile must not lose it.
+    job.slot.state = asRested(job.slot, next);
     job.checked = true;
     job.checkStartedAt = t;
   };
@@ -632,13 +698,16 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
   const runJob = async (job: InFlight): Promise<void> => {
     const { slot, name, batch } = job;
     try {
+      const wasOpen = slot.session !== undefined;
       const session = (slot.session ??= await openSession(name));
       // Ctrl-C while the session was opening: the batch goes back unsent.
       if (signal?.aborted) job.unsent = true;
       else charge(job);
       if (job.checked) {
+        // The last report said that the session was opening, which has another time limit.
+        if (!wasOpen) progress();
         const { checkMs } = callLimits(app, pacing, batch.length);
-        const result = await within(session.check(batch), checkMs, `no answer within ${formatDuration(checkMs)}`);
+        const result = await within(session.check(batch, signal), checkMs, `no answer within ${formatDuration(checkMs, translator())}`);
         if (!(result instanceof Map)) throw new TypeError('the adapter returned no result map');
         job.answers = result;
       }
@@ -662,6 +731,7 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
       name,
       batch,
       retry,
+      dispatchedAt: now(),
       checked: false,
       checkStartedAt: undefined,
       finishedAt: 0,
@@ -703,7 +773,13 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
     // Re-read: another completion may have lifted this account's cooldown while the batch ran. The batch was
     // charged when it was sent. Whatever its outcome, the pause before the next one counts from here; a session
     // that would not open pauses the account too, so it is not opened again and again.
-    const base = store.getAccount(app, name);
+    let base = store.getAccount(app, name);
+    // Asked again after a short rest: from here on what became of this batch decides how long the account rests.
+    const askedNobody = job.failure instanceof LookupStopped && job.failure.partial.size === 0;
+    if (job.checked && !askedNobody && slot.shortRestUntil !== undefined) {
+      base = { ...base, cooldownUntil: slot.shortRestUntil };
+      slot.shortRestUntil = undefined;
+    }
     const rest = pause();
     const next: AccountState = {
       ...(job.checked ? carryUsage(base, batch.length, finished) : base),
@@ -752,16 +828,24 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
 
     if (job.failed) {
       const { failure } = job;
-      if (failure instanceof RateLimited) {
-        const asked =
-          failure.retryAfterMs !== undefined && Number.isFinite(failure.retryAfterMs) && failure.retryAfterMs > 0
-            ? failure.retryAfterMs
-            : pacing.rateLimitCooldownMs;
+      if (failure instanceof LookupStopped) {
+        // Nothing went wrong, so neither the numbers nor the account are blamed.
+      } else if (failure instanceof RateLimited) {
+        const { retryAfterMs } = failure;
+        const named = retryAfterMs !== undefined && Number.isFinite(retryAfterMs) && retryAfterMs > 0 ? retryAfterMs : pacing.rateLimitCooldownMs;
         // Never sooner than the normal pause, and at least twice as long as after the last throttle of this run,
         // up to the configured cooldown: being throttled again means the last rest was too short.
-        slot.throttleRestMs = Math.max(asked, rest, Math.min(2 * slot.throttleRestMs, pacing.rateLimitCooldownMs));
-        next.cooldownUntil = finished + slot.throttleRestMs;
-        log(tr('schRateLimited', { account: name, time: formatLocalTime(next.cooldownUntil, finished) }));
+        const short = Math.max(named, rest, Math.min(2 * slot.throttleRestMs, pacing.rateLimitCooldownMs));
+        // The configured cooldown is the shortest rest after a throttle. A wait no longer than the normal pause belongs to the
+        // platform's pacing, so a run that goes on may try again after it: it remembers the throttle and rests longer after
+        // the next one. The store always has the full rest, because the next run knows nothing of this one.
+        const full = failure instanceof FailedPartway ? short : Math.max(short, pacing.rateLimitCooldownMs);
+        const isPacing = options.wait && named <= rest;
+        slot.throttleRestMs = isPacing ? short : full;
+        next.cooldownUntil = finished + full;
+        slot.shortRestUntil = slot.throttleRestMs < full ? finished + slot.throttleRestMs : undefined;
+        slot.limitedUntil = finished + slot.throttleRestMs;
+        log(tr('schRateLimited', { account: name, time: formatLocalTime(slot.limitedUntil, tr, finished) }));
       } else if (failure instanceof AccountBanned) {
         next.disabledReason = describeError(failure);
         log(tr('schBanned', { account: name, reason: next.disabledReason ?? '', app }));
@@ -799,7 +883,10 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
             retries.push(entry);
             entry.cooldowns.push({ account: name, set: finished + pacing.errorCooldownMs, previous: next.cooldownUntil });
           }
-          next.cooldownUntil = finished + pacing.errorCooldownMs;
+          const until = finished + pacing.errorCooldownMs;
+          // A session that did not open after a short rest: nothing was sent, so the next run still takes the full one.
+          next.cooldownUntil = slot.shortRestUntil === undefined ? until : Math.max(next.cooldownUntil, until);
+          if (slot.shortRestUntil !== undefined) slot.shortRestUntil = until;
         }
         if (inARow >= MAX_CONSECUTIVE_ERRORS) {
           slot.dropped = true;
@@ -818,7 +905,7 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
       store.saveAccount(next);
       for (const state of lifted) store.saveAccount(state);
     });
-    slot.state = next;
+    slot.state = asRested(slot, next);
     // Mirror the store's upsert rule (an unknown never replaces a yes/not_found) so the report can reuse this map.
     for (const [e164, status] of answers) {
       const current = summary.results.get(e164);
@@ -889,7 +976,7 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
       let cooling = false;
       for (const [name, slot] of slots) {
         if (slot.dropped) continue;
-        const state = currentState(name, t);
+        const state = asRested(slot, currentState(name, t));
         slot.state = state;
         if (state.disabledReason !== null) continue;
         usable += 1;
@@ -942,7 +1029,7 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
           summary.stopped = 'blocked';
           break;
         }
-        log(tr('schAllResting', { time: formatLocalTime(blockedWake, t), count: queued() }));
+        log(tr('schAllResting', { time: formatLocalTime(blockedWake, tr, t), count: queued() }));
         progress({ until: blockedWake, kind: 'cooldown' });
         await wait(blockedWake);
         progress();
@@ -966,6 +1053,13 @@ async function runApp(options: SchedulerOptions, app: App): Promise<AppRunSummar
     }
   }
 
+  // Stopped during a short rest, or while a session opened after one: the time to go on is that of the next run, which
+  // takes the full rest.
+  if ((summary.resumeAt !== undefined || summary.stopped === 'aborted') && [...slots.values()].some((slot) => slot.shortRestUntil !== undefined)) {
+    const t = now();
+    const at = Math.min(...[...slots].map(([name, slot]) => nextRunAt(slot, refreshDay(store.getAccount(app, name), t), t)));
+    if (summary.resumeAt !== undefined || at > t) summary.resumeAt = at;
+  }
   summary.remaining = queued() + quarantined;
   summary.attempted = attempted.size;
   summary.conclusive = refreshed.size;
@@ -1056,7 +1150,7 @@ export function describeRun(summaries: readonly AppRunSummary[], tr: Translator 
       for (const reason of reasons) banner.push(`    - ${reason}`);
     }
     banner.push(
-      resumeAt === undefined ? tr('runResumeHint') : tr('runResumeAt', { time: formatLocalTime(resumeAt, now) }),
+      resumeAt === undefined ? tr('runResumeHint') : tr('runResumeAt', { time: formatLocalTime(resumeAt, tr, now) }),
       bar,
     );
   }

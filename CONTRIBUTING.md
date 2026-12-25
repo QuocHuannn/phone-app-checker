@@ -10,12 +10,14 @@ Thanks for your interest in phone-app-checker. Please read the [Code of Conduct]
 
 ## Licence of contributions
 
-The project is licensed under [GPL-3.0-or-later](LICENSE). By submitting a contribution you agree that it is licensed under GPL-3.0-or-later and that you have the right to submit it. We do not require a CLA or per-file headers; add a `Signed-off-by` line (`git commit -s`) if you want to state this explicitly (Developer Certificate of Origin). If you add a dependency, check its licence is GPL-3.0 compatible and run `npm run licenses` to refresh [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+The project is licensed under [GPL-3.0-or-later](LICENSE). That is the project's own choice; since Baileys 7.3.0 no dependency requires it. By submitting a contribution you agree that it is licensed under GPL-3.0-or-later and that you have the right to submit it. We do not require a CLA or per-file headers; add a `Signed-off-by` line (`git commit -s`) if you want to state this explicitly (Developer Certificate of Origin). If you add a dependency, check its licence is GPL-3.0 compatible and run `npm run licenses` to refresh [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
-Two entries in `package.json` are deliberate:
+Three entries in `package.json` are deliberate:
 
 - `overrides.domutils`: `htmlparser2` 10 (through `@mtcute/html-parser`) only allows the vulnerable `domutils` 3; version 4 fixes the advisories and leaves the parser itself unchanged. Remove it once `@mtcute/html-parser` accepts `htmlparser2` 12.
-- `baileys` is pinned to one exact version. Change it only in its own pull request, after a check with a spare WhatsApp account.
+- `better-sqlite3` is a placeholder of our own (`release/stubs/better-sqlite3`). `@mtcute/node` imports that native module when it loads, but Telegram sessions are opened with `node:sqlite`, so the real one is never needed. With the placeholder nothing has to be downloaded or compiled per platform, and the release ships no native module: `release:build` and `release:verify` fail if one appears. Remove both entries once `@mtcute/node` no longer imports it.
+- `baileys` is pinned to one exact version. Change it only in its own pull request, after a check with a spare WhatsApp account. `tests/adapter-whatsapp-wire.test.ts` runs the real library against an offline stand-in for WhatsApp's servers and shows most breaking changes first.
+- `read-excel-file` is pinned to one exact version too: it reads files that come from strangers. Change it on purpose only, read what changed, and run `tests/xlsx.test.ts`, which feeds it damaged and very large workbooks.
 
 ## Getting set up
 
@@ -43,6 +45,20 @@ Tests never touch your real `~/Library/Application Support/phone-app-checker*` (
 6. Run `npm run typecheck` and `npm test` before opening the pull request. Shell scripts must stay clean under `shellcheck -S warning` (CI runs it) and work with the bash 3.2 that ships with macOS.
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`, `chore:`, `ci:`, `test:`, `refactor:`).
+
+### Dependabot pull requests
+
+The step *Third-party licence notice is up to date* fails on a pull request of Dependabot that changes a package we ship, because [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) lists exact versions and Dependabot cannot write that file. One command makes it green; it reads only `package-lock.json`, so nothing has to be installed. A maintainer runs:
+
+```sh
+gh pr checkout <number>
+npm run licenses
+git diff THIRD_PARTY_LICENSES.md      # versions only? A new package or another licence has to be read first
+git commit -am "chore(deps): update the licence list"
+git push
+```
+
+After that Dependabot no longer rebases the pull request by itself; `@dependabot recreate` as a comment starts it again without this commit. If the command stops with *no entry in LICENSE_OVERRIDES*, read the licence of that package before you add it. Pull requests for development tools do not need this. `baileys` and `read-excel-file` are never merged this way; see [above](#licence-of-contributions).
 
 ## Good first contributions
 

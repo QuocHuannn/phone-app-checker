@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PromptCancelled } from '../src/prompt.ts';
-import { canSelect, guardTerminal, parseKeys, selectMany, selectMenu, type SelectItem } from '../src/select.ts';
+import { canSelect, guardTerminal, parseKeys, selectMenu, type SelectItem } from '../src/select.ts';
 import { createUi, stripAnsi } from '../src/ui.ts';
 import { fakeProcess, fakeTty } from './helpers/fake-tty.ts';
 
@@ -27,6 +27,10 @@ function open(options: { columns?: number; rawMode?: boolean } = {}) {
   return { tty, ui, proc, start };
 }
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 /** The visible text after the last redraw: what a user would see on screen. */
 const lastFrame = (screen: string): string => {
   const frames = stripAnsi(screen).split('\r').filter((part) => part !== '');
@@ -52,8 +56,18 @@ describe('parseKeys', () => {
     ['5', [{ name: 'char', char: '5' }]],
     [`${ESC}[A${ESC}[B\r`, [{ name: 'up' }, { name: 'down' }, { name: 'enter' }]],
     [`${ESC}[1;5C`, []],
-    [`${ESC}[200~`, []],
+    [`${ESC}[5~${ESC}[6~`, [{ name: 'pageup' }, { name: 'pagedown' }]],
+    // Alt and a letter is not Esc followed by that letter's hotkey.
+    [`${ESC}b`, []],
     ['\u0001', []],
+    // An input method replaces what was typed: backspaces and one letter are still key presses.
+    ['\u007f\u007fđ', [{ name: 'backspace' }, { name: 'backspace' }, { name: 'char', char: 'đ' }]],
+    [`x${ESC}[B `, [{ name: 'char', char: 'x' }, { name: 'down' }, { name: 'char', char: ' ' }]],
+    // Dropped or pasted: one text, not a row of hotkeys.
+    ['C:\\Users\\An\\danh-sach.xlsx', [{ name: 'text', text: 'C:\\Users\\An\\danh-sach.xlsx' }]],
+    ['12\r', [{ name: 'text', text: '12\r' }]],
+    ['1\n2\n', [{ name: 'text', text: '1\n2\n' }]],
+    [`${ESC}[200~b${ESC}[201~`, [{ name: 'text', text: `${ESC}[200~b${ESC}[201~` }]],
   ])('%j', (chunk, keys) => {
     expect(parseKeys(chunk)).toEqual(keys);
   });
@@ -166,6 +180,56 @@ describe('selectMenu: arrow keys, number keys, q / Esc', () => {
     const pending = start();
     await tty.send(`${ESC}[B${ESC}[B\r`);
     await expect(pending).resolves.toMatchObject({ value: 'lang' });
+  });
+
+  it('Ctrl+C read together with the key that closed the screen still stops; other keys are not for a screen nobody has seen', async () => {
+    const { tty, start } = open();
+    const first = start();
+    await tty.send('\r\u0003');
+    await expect(first).resolves.toMatchObject({ value: 'check' });
+    await expect(start()).rejects.toBeInstanceOf(PromptCancelled);
+
+    const third = start();
+    await tty.send(`\r${ESC}${ESC}[B0\r`);
+    await expect(third).resolves.toMatchObject({ value: 'check' });
+    const last = start();
+    await tty.send('2');
+    await expect(last).resolves.toMatchObject({ value: 'login' });
+  });
+
+  it('a dropped file never presses the hotkeys in its path, however many chunks it arrives in', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { tty, start } = open();
+    let settled = false;
+    const pending = start().finally(() => (settled = true));
+    await tty.send('/Users/an/1');
+    // The rest of a long path: alone it would be the hotkey of the last row.
+    await tty.send('0');
+    vi.advanceTimersByTime(40);
+    await tty.send('z');
+    expect(settled).toBe(false);
+    await tty.send('2');
+    await expect(pending).resolves.toMatchObject({ value: 'login' });
+  });
+
+  it('a list that takes files returns the dropped text, without the marks and line breaks around it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const tty = fakeTty();
+    const ui = createUi(tty.io.output as never, RICH_ENV);
+    const pending = selectMenu(tty.io, ui, { items: ITEMS, hint: HINT, acceptsText: true }, fakeProcess());
+    await tty.send(`${ESC}[200~C:\\khách hàng\\`);
+    await tty.send(`1.csv\r\n${ESC}[201~`);
+    vi.advanceTimersByTime(40);
+    expect(await pending).toEqual({ picked: false, text: 'C:\\khách hàng\\1.csv' });
+    expect(tty.rawModes).toEqual([true, false]);
+  });
+
+  it('Ctrl+C right after a paste still cancels', async () => {
+    const { tty, start } = open();
+    const pending = start();
+    await tty.send('some text');
+    await tty.send('\u0003');
+    await expect(pending).rejects.toBeInstanceOf(PromptCancelled);
   });
 
   it('leaves one dim echo of the choice and removes the menu from the screen', async () => {
@@ -305,15 +369,6 @@ describe('selectMenu: back key, action keys, disabled rows, wrapped rows', () =>
     expect(await pending).toEqual({ picked: false });
   });
 
-  it('an action key reports the highlighted row without picking it', async () => {
-    const tty = fakeTty();
-    const ui = createUi(tty.io.output as never, RICH_ENV);
-    const pending = selectMenu(tty.io, ui, { items: ITEMS, hint: HINT, actions: [{ key: 'r' }] }, fakeProcess());
-    await tty.send(`${ESC}[B`);
-    await tty.send('R');
-    expect(await pending).toEqual({ picked: false, action: { key: 'r', index: 1 } });
-  });
-
   it('a disabled row can be focused but never picked: Enter and its own key do nothing', async () => {
     const tty = fakeTty();
     const ui = createUi(tty.io.output as never, RICH_ENV);
@@ -353,79 +408,6 @@ describe('selectMenu: back key, action keys, disabled rows, wrapped rows', () =>
     const echo = lastFrame(tty.screen()).split('\n').filter((line) => line.trim() !== '');
     expect(echo.join(' ')).toContain('Scan a QR code with your phone'.split(' ').join(' '));
     for (const line of echo) expect([...line].length).toBeLessThanOrEqual(23);
-  });
-});
-
-describe('selectMany: a checklist', () => {
-  const APPS_LIST: SelectItem<string>[] = [
-    { value: 'telegram', label: 'telegram', detail: 'a, b' },
-    { value: 'whatsapp', label: 'whatsapp' },
-    { value: 'zalo', label: 'zalo' },
-  ];
-  function openMany(options: { checked?: string[]; columns?: number; rows?: number } = {}) {
-    const tty = fakeTty({ columns: options.columns ?? 80, rows: options.rows ?? 24 });
-    const ui = createUi(tty.io.output as never, RICH_ENV);
-    const pending = selectMany(
-      tty.io,
-      ui,
-      { title: 'Which apps?', items: APPS_LIST, hint: '↑↓ move · space ticks · Enter start · b back', ...(options.checked === undefined ? {} : { checked: options.checked }) },
-      fakeProcess(),
-    );
-    pending.catch(() => undefined);
-    return { tty, pending };
-  }
-
-  it('starts with the given rows ticked and Enter returns them in list order', async () => {
-    const { tty, pending } = openMany({ checked: ['zalo', 'telegram'] });
-    await tty.send('\r');
-    expect(await pending).toEqual({ picked: true, values: ['telegram', 'zalo'] });
-  });
-
-  it('Space ticks and unticks the highlighted row', async () => {
-    const { tty, pending } = openMany({ checked: ['telegram', 'whatsapp', 'zalo'] });
-    await tty.send(' '); // untick telegram
-    await tty.send(`${ESC}[B`);
-    await tty.send(' '); // untick whatsapp
-    await tty.send(' '); // tick it again
-    await tty.send('\r');
-    expect(await pending).toEqual({ picked: true, values: ['whatsapp', 'zalo'] });
-  });
-
-  it('shows [x] and [ ] so the state is readable without colour', async () => {
-    const { tty, pending } = openMany({ checked: ['whatsapp'] });
-    await tty.send('q');
-    await pending;
-    const frame = stripAnsi(tty.screen());
-    expect(frame).toMatch(/\[ \] telegram/);
-    expect(frame).toMatch(/\[x\] whatsapp/);
-  });
-
-  it.each(['b', 'q', ESC])('%j cancels without choosing anything', async (key) => {
-    const { tty, pending } = openMany({ checked: ['zalo'] });
-    await tty.send(key);
-    expect(await pending).toEqual({ picked: false });
-  });
-
-  it('Enter with nothing ticked returns an empty list (the caller decides what that means)', async () => {
-    const { tty, pending } = openMany();
-    await tty.send('\r');
-    expect(await pending).toEqual({ picked: true, values: [] });
-  });
-
-  it('restores the terminal after picking: raw mode off, listeners removed', async () => {
-    const { tty, pending } = openMany();
-    await tty.send('\r');
-    await pending;
-    expect(tty.rawModes).toEqual([true, false]);
-    expect(tty.dataListeners()).toBe(0);
-    expect(tty.screen()).toContain(`${ESC}[?25h`);
-  });
-
-  it('Ctrl+C rejects with PromptCancelled and still restores the terminal', async () => {
-    const { tty, pending } = openMany();
-    await tty.send('\u0003');
-    await expect(pending).rejects.toBeInstanceOf(PromptCancelled);
-    expect(tty.rawModes.at(-1)).toBe(false);
   });
 });
 

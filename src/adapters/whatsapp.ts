@@ -1,7 +1,7 @@
-import { randomBytes } from 'node:crypto';
 import { chmod, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import makeWASocket, {
+  AuthFileCorruptError,
   DEFAULT_CONNECTION_CONFIG,
   DisconnectReason,
   fetchLatestWaWebVersion,
@@ -14,9 +14,13 @@ import makeWASocket, {
   type WASocket,
 } from 'baileys';
 import { translator, type Translator } from '../i18n/index.ts';
+import { PromptCancelled } from '../prompt.ts';
 import { QrScreen } from '../qr.ts';
+import { UserError } from '../user-error.ts';
+import { untilStopped } from './login-stop.ts';
 import {
   AccountBanned,
+  FailedPartway,
   RateLimited,
   type Adapter,
   type AdapterContext,
@@ -56,7 +60,9 @@ function readTimeout(options: Record<string, unknown>, key: string, fallback: nu
   const value = options[key];
   if (value === undefined) return fallback;
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 5_000 || value > 900_000) {
-    throw new Error(`apps.whatsapp.options.${key} must be an integer between 5000 and 900000 (milliseconds).`);
+    throw new UserError('errAppOption', [{ setting: `apps.whatsapp.options.${key}` }], {
+      message: `apps.whatsapp.options.${key} must be an integer between 5000 and 900000 (milliseconds).`,
+    });
   }
   return value;
 }
@@ -73,9 +79,10 @@ function readOptions(options: Record<string, unknown>): WhatsAppOptions {
   if (rawPhone !== undefined) {
     const digits = phoneDigits(rawPhone);
     if (digits === undefined) {
-      throw new Error(
-        'apps.whatsapp.options.pairingPhone must be the phone number of the WhatsApp account being linked, in international format: "+", the country code, then the number.',
-      );
+      throw new UserError('errAppOption', [{ setting: 'apps.whatsapp.options.pairingPhone' }], {
+        message:
+          'apps.whatsapp.options.pairingPhone must be the phone number of the WhatsApp account being linked, in international format: "+", the country code, then the number.',
+      });
     }
     pairingPhone = digits;
   }
@@ -193,6 +200,15 @@ function classifyLogin(err: unknown, words: Wording, source: FailureSource = 'co
   return classify(err, words, source);
 }
 
+/** Why there is no pairing code. Only WhatsApp's own answer carries a number in `data`; the rest are connection failures. */
+function classifyPairing(err: unknown, words: Wording): Error {
+  const { data } = err as { data?: unknown };
+  if (typeof data === 'number' && data < 500 && data !== DisconnectReason.loggedOut) {
+    return new WhatsAppError(words.say('whatsappErrPairingRefused', { code: String(data) }), err);
+  }
+  return classifyLogin(err, words, 'reply');
+}
+
 let versionLookup: Promise<[number, number, number] | undefined> | undefined;
 
 /**
@@ -244,51 +260,23 @@ interface Link {
   close(): Promise<void>;
 }
 
-/** `rescan` is true when WhatsApp asked for a fresh code for the same session (see `REG_REFRESH_EVENT`). */
-type QrHandler = (qr: string, sock: WASocket, rescan: boolean) => void | Promise<void>;
-
-/**
- * Since 2026-07-28 WhatsApp sends this notification to a device that is not linked yet right after the phone
- * scans its QR code: the code on screen carries a registration secret that WhatsApp has just retired, the
- * phone reports that it could not link, and no `pair-success` ever follows. WhatsApp Web answers it by
- * generating a new secret and drawing the same session's QR again; Baileys 7.0.0-rc14 drops the notification
- * (WhiskeySockets/Baileys#2737, fixed upstream in 7.2.0 by #3020), so the QR login does it here.
- */
-const REG_REFRESH_EVENT = 'CB:notification,type:companion_reg_refresh';
-
-/** The notification is only valid with one of these two children (as in WhatsApp Web's handler). */
-function isRegRefresh(node: BinaryNode): boolean {
-  return Array.isArray(node.content) && node.content.some((child) => child.tag === 'companion_reg_refresh' || child.tag === 'pair-device-rotate-qr');
-}
+type QrHandler = (qr: string, sock: WASocket) => void | Promise<void>;
 
 /**
  * What WhatsApp sends when it wants a passkey before it links the device (WhiskeySockets/Baileys#2672).
- * Baileys has no answer for it, and 7.0.0-rc14 drops it without a word, so linking would hang until the timeout.
+ * Baileys 7.3.0 has no answer for it and drops it without a word, so linking would hang until the timeout.
  * The raw notification reaches this event whether or not Baileys knows its type.
  */
 const PASSKEY_EVENT = 'CB:notification,type:passkey_prologue_request';
 
 /**
- * The QR payload is `[https://wa.me/settings/linked_devices#]ref,noisePublicKey,identityPublicKey,advSecret[,platform]`;
- * the same payload with the secret replaced, or undefined when it does not have that shape.
- */
-export function withAdvSecret(qr: string, advSecret: string): string | undefined {
-  const split = qr.indexOf('#') + 1;
-  const fields = qr.slice(split).split(',');
-  if (fields.length < 4) return undefined;
-  fields[3] = advSecret;
-  return qr.slice(0, split) + fields.join(',');
-}
-
-/**
  * Open a socket from the credentials in ctx.accountDir and resolve when the connection is
  * open. Rejects with the raw disconnect error, a LinkTimeout, or a QR-handler error. The
- * socket is always terminated on rejection and credentials are flushed first. `refreshOnScan` makes a QR
- * login follow WhatsApp's request for a fresh code after a scan.
+ * socket is always terminated on rejection and credentials are flushed first.
  */
-async function connect(ctx: AdapterContext, timeoutMs: number, onQr?: QrHandler, refreshOnScan = false): Promise<Link> {
+async function connect(ctx: AdapterContext, timeoutMs: number, onQr?: QrHandler): Promise<Link> {
   const { state, saveCreds } = await useMultiFileAuthState(ctx.accountDir);
-  const version = await latestWaVersion();
+  const version = await untilStopped(ctx.signal, latestWaVersion());
 
   const sock = makeWASocket({
     auth: state,
@@ -303,7 +291,10 @@ async function connect(ctx: AdapterContext, timeoutMs: number, onQr?: QrHandler,
 
   let saveChain: Promise<void> = Promise.resolve();
   let saveError: unknown;
+  /** The person left before the connection was open: nothing is saved any more. */
+  let stopped = false;
   sock.ev.on('creds.update', () => {
+    if (stopped) return;
     saveChain = saveChain.then(saveCreds).catch((err: unknown) => {
       saveError = err;
     });
@@ -326,10 +317,10 @@ async function connect(ctx: AdapterContext, timeoutMs: number, onQr?: QrHandler,
   const flush = async (): Promise<void> => {
     await saveChain;
     if (saveError !== undefined) {
-      throw new Error(
-        `Could not save WhatsApp credentials to the account directory: ${errorText(saveError)}`,
-        { cause: saveError },
-      );
+      throw new UserError('errLoginNotSaved', [], {
+        message: `Could not save WhatsApp credentials to the account directory: ${errorText(saveError)}`,
+        cause: saveError,
+      });
     }
   };
 
@@ -369,9 +360,11 @@ async function connect(ctx: AdapterContext, timeoutMs: number, onQr?: QrHandler,
     };
 
     const timer = setTimeout(() => fail(new LinkTimeout()), timeoutMs);
-
-    let advSecret: string | undefined;
-    let currentQr: string | undefined;
+    ctx.signal?.addEventListener('abort', () => {
+      if (settled) return;
+      stopped = true;
+      fail(new PromptCancelled());
+    }, { once: true });
 
     // Only a login passes `onQr`; a device that is already linked is not being asked to link.
     if (onQr && !isLinked(state.creds)) {
@@ -380,37 +373,11 @@ async function connect(ctx: AdapterContext, timeoutMs: number, onQr?: QrHandler,
       });
     }
 
-    if (onQr && refreshOnScan) {
-      sock.ws.on(REG_REFRESH_EVENT, (node: BinaryNode) => {
-        if (opened || settled || !isRegRefresh(node)) return;
-        // Baileys acknowledges a notification only when it can read the account id, which a device that is
-        // not linked yet does not have; the server expects the acknowledgement either way.
-        void sock
-          .sendNode({ tag: 'ack', attrs: { id: node.attrs.id ?? '', to: node.attrs.from ?? '', class: 'notification', type: node.attrs.type ?? '' } })
-          .catch(() => {});
-        if (currentQr === undefined) return;
-        advSecret = randomBytes(32).toString('base64');
-        // Pairing is verified against this secret when the server completes it: keep it in step with the code on screen.
-        sock.authState.creds.advSecretKey = advSecret;
-        sock.ev.emit('creds.update', { advSecretKey: advSecret });
-        const rotated = withAdvSecret(currentQr, advSecret);
-        if (rotated === undefined) return;
-        currentQr = rotated;
-        Promise.resolve(onQr(rotated, sock, true)).catch(fail);
-      });
-    }
-
     sock.ev.on('connection.update', (update: Partial<ConnectionState>) => {
       if (update.isNewLogin) newLogin = true;
       if (update.receivedPendingNotifications) resolveSynced();
 
-      if (update.qr && onQr && !opened && !settled) {
-        // Baileys builds every rotated code with the secret it captured when the first one was made; once
-        // WhatsApp has retired that secret, each code must carry the current one.
-        const qr = advSecret === undefined ? update.qr : (withAdvSecret(update.qr, advSecret) ?? update.qr);
-        currentQr = qr;
-        Promise.resolve(onQr(qr, sock, false)).catch(fail);
-      }
+      if (update.qr && onQr && !opened && !settled) Promise.resolve(onQr(update.qr, sock)).catch(fail);
 
       if (update.connection === 'open' && !opened && !settled) {
         opened = true;
@@ -427,6 +394,19 @@ async function connect(ctx: AdapterContext, timeoutMs: number, onQr?: QrHandler,
       }
     });
   });
+}
+
+/**
+ * Whether the account directory holds a finished login. A damaged credentials file counts as none: nothing in it
+ * can be used, and Baileys refuses to open it, so without this a new login could never replace it.
+ */
+async function hasSavedLogin(dir: string): Promise<boolean> {
+  try {
+    return isLinked((await useMultiFileAuthState(dir)).state.creds);
+  } catch (err) {
+    if (err instanceof AuthFileCorruptError) return false;
+    throw err;
+  }
 }
 
 function isLinked(creds: { account?: unknown }): boolean {
@@ -469,9 +449,10 @@ async function settleWithin(p: Promise<unknown>, ms: number): Promise<void> {
 }
 
 /**
- * The contact-discovery request Baileys' `onWhatsApp` sends. It is sent directly because `onWhatsApp` hands
- * back only the numbers that exist: "not registered", "refused" and "no answer" all come out as a missing
- * number, and it drops the queried number WhatsApp repeats in each answer.
+ * The contact-discovery request Baileys' `onWhatsApp` sends. It is sent directly because `onWhatsApp` (7.3.0
+ * included) hands back only the numbers that exist: "not registered" and "no answer" both come out as a missing
+ * number, a refusal for one number fails the whole batch, one for the whole request looks like an empty result,
+ * and the queried number WhatsApp repeats in each answer is dropped.
  */
 function lookupRequest(digits: Iterable<string>, sid: string): BinaryNode {
   const users = Array.from(digits, (number): BinaryNode => ({
@@ -578,7 +559,8 @@ class WhatsAppSession implements Session {
     const queried = new Set(digitsByNumber.values());
 
     const { sock, closed } = this.link;
-    const reply: BinaryNode | undefined = await Promise.race([
+    // Baileys sends this once: it neither repeats a query nor reconnects by itself, and it throws a 408 after 60 s of silence.
+    const reply: BinaryNode = await Promise.race([
       sock.query(lookupRequest(queried, sock.generateMessageTag())).catch((err: unknown) => {
         throw classify(err, this.words, 'reply');
       }),
@@ -586,8 +568,6 @@ class WhatsAppSession implements Session {
         throw classify(err, this.words);
       }),
     ]);
-    // Baileys resolves with nothing when no reply came in time.
-    if (reply === undefined) throw new WhatsAppError(this.words.say('whatsappErrConnect'), undefined);
 
     const { registered, empty, throttled, failed } = readLookup(reply, queried);
     for (const [e164, digits] of digitsByNumber) {
@@ -599,12 +579,12 @@ class WhatsAppSession implements Session {
     if (throttled) throw new RateLimited(say('whatsappErrThrottled'), undefined, out);
     if (empty) throw new RateLimited(say('whatsappErrNoAnswers', { count: queried.size }));
     if (failed !== undefined) {
-      const message = Number(failed) >= 500 ? say('whatsappErrServer', { code: failed }) : say('whatsappErrGeneric', { reason: failed });
+      const message = Number(failed) >= 500 ? say('whatsappErrServer', { code: failed }) : say('whatsappErrGeneric', { reason: terminalSafe(failed, 60) });
       if (out.size === 0) throw new WhatsAppError(message, undefined);
       // Only RateLimited can hand over answers. The rest is the one an ordinary error gets, and the reason is
       // logged because the scheduler does not print it for this signal.
       this.ctx.log(message);
-      throw new RateLimited(message, this.ctx.pacing.errorCooldownMs, out);
+      throw new FailedPartway(message, this.ctx.pacing.errorCooldownMs, out);
     }
     return out;
   }
@@ -637,8 +617,7 @@ export const whatsappAdapter: Adapter = {
       }
     }
 
-    const { state } = await useMultiFileAuthState(ctx.accountDir);
-    let resumed = isLinked(state.creds);
+    let resumed = await hasSavedLogin(ctx.accountDir);
     if (resumed) {
       ctx.log(say('whatsappSavedCheck'));
     } else {
@@ -648,10 +627,16 @@ export const whatsappAdapter: Adapter = {
     const deadline = Date.now() + options.loginTimeoutMs;
     let pairingRequested = false;
     let qrCount = 0;
-    const screen = new QrScreen({ lang: ctx.lang, write: ctx.log });
+    let shownRef: string | undefined;
+    const screen = new QrScreen({ lang: ctx.lang, write: ctx.log, ...(ctx.signal === undefined ? {} : { waiting: say('spinWaitingLeave') }) });
 
-    const onQr: QrHandler = async (qr, sock, rescan) => {
+    const onQr: QrHandler = async (qr, sock) => {
       if (pairingPhone === undefined) {
+        // A code starts with WhatsApp's reference for it. Baileys draws the same reference again only when WhatsApp
+        // retired the code's secret after a scan: the phone shows an error and has to scan the new drawing.
+        const ref = qr.split(',', 1)[0];
+        const rescan = ref === shownRef;
+        shownRef = ref;
         // Only the newest code is ever on screen: each one replaces the last, and says how long it lasts.
         qrCount += 1;
         if (qrCount === 1) ctx.log(`${say('whatsappQrTitle')}\n  ${say('whatsappQrSteps')}`);
@@ -662,7 +647,7 @@ export const whatsappAdapter: Adapter = {
       if (pairingRequested) return;
       pairingRequested = true;
       const code = await sock.requestPairingCode(pairingPhone).catch((err: unknown) => {
-        throw classifyLogin(err, words, 'reply');
+        throw classifyPairing(err, words);
       });
       const formatted = code.length === 8 ? `${code.slice(0, 4)}-${code.slice(4)}` : code;
       ctx.log(`${say('whatsappPairingCode', { code: formatted })}\n  ${say('whatsappPairingSteps')}`);
@@ -676,11 +661,15 @@ export const whatsappAdapter: Adapter = {
       try {
         if (remaining <= 0) throw new LinkTimeout();
         try {
-          link = await connect(ctx, remaining, onQr, pairingPhone === undefined);
+          link = await connect(ctx, remaining, onQr);
         } finally {
           screen.clear();
         }
       } catch (err) {
+        if (err instanceof PromptCancelled) {
+          if (!resumed) await clearAccountDir(ctx.accountDir);
+          throw err;
+        }
         if (resumed && errorCode(err) === DisconnectReason.loggedOut) {
           // The saved link was revoked or unlinked from the phone: those credentials can never work
           // again, so drop them and pair from scratch instead of failing on them forever.
@@ -702,7 +691,8 @@ export const whatsappAdapter: Adapter = {
         if (pairingPhone === undefined && !resumed && TRANSIENT_CODES.has(errorCode(err) ?? 0) && reconnects < MAX_QR_RECONNECTS && deadline - Date.now() > 10_000) {
           reconnects += 1;
           ctx.log(say('whatsappQrReconnecting', { attempt: reconnects, max: MAX_QR_RECONNECTS }));
-          await new Promise<void>((resolve) => setTimeout(resolve, reconnects * 1_000));
+          // Left meanwhile: the next `connect` says so.
+          await untilStopped(ctx.signal, new Promise<void>((resolve) => setTimeout(resolve, reconnects * 1_000))).catch(() => {});
           continue;
         }
         // The pairing code would run into the same passkey question, so it is no way out of that one.
@@ -716,7 +706,8 @@ export const whatsappAdapter: Adapter = {
         if (!isLinked(link.sock.authState.creds)) {
           throw new WhatsAppError(say('whatsappErrNotLinked', { account: ctx.account }), undefined);
         }
-        if (fresh) await settleWithin(Promise.race([link.synced, link.closed]), POST_LOGIN_SETTLE_MS);
+        // Linked and saved: leaving now only cuts this last wait short.
+        if (fresh) await settleWithin(untilStopped(ctx.signal, Promise.race([link.synced, link.closed])), POST_LOGIN_SETTLE_MS);
         await link.close();
         return;
       } catch (err) {
@@ -730,9 +721,8 @@ export const whatsappAdapter: Adapter = {
     const options = readOptions(ctx.options);
     const words = wording(ctx);
 
-    const { state } = await useMultiFileAuthState(ctx.accountDir);
-    if (!isLinked(state.creds)) {
-      // Empty or half-paired directory (e.g. a re-pair that failed): retrying cannot help, only a
+    if (!(await hasSavedLogin(ctx.accountDir))) {
+      // Empty, damaged or half-paired directory (e.g. a re-pair that failed): retrying cannot help, only a
       // new login can. AccountBanned disables the account so every run does not retry it blindly.
       throw new AccountBanned(words.say('whatsappErrNotLinked', { account: ctx.account }));
     }

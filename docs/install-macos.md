@@ -6,115 +6,121 @@ Vietnamese version: install-macos.vi.md
 >
 > This build has only been tested automatically on a development Mac (macOS 27, Apple Silicon). **Only WhatsApp has been tried against the real service (one account, a few lookups, with version 0.1.0; the code that reads its answers has changed since). Telegram, Zalo, Viber, LINE, Threema and Matrix have not been verified on the live platforms, and the archive has not been tested on your Mac or on macOS 13.5.** A `yes` or `not_found` result is an observation at one point in time. It does not confirm who the person is, whether the account is still active, or that the answer stays the same. Cross-check manually as described in section 12 before you trust any result.
 
-## Quick start: install once, then just type `phone-app-checker`
+## Quick start
 
-1. Install (section 4): `bash ~/Downloads/phone-app-checker-0.3.0-macos-arm64/install.sh`.
-2. Open a **new** Terminal window, type exactly this command and nothing else, then press Enter:
+You need the Terminal once, for the installation. After that you open the program with a double-click.
 
-   ```sh
-   phone-app-checker
-   ```
+1. **Install it** (sections 2 to 4). The installer creates **Phone App Checker.command** in the *Applications* folder of your home folder and asks whether you also want it on the Desktop.
+2. **Open it.** Double-click **Phone App Checker.command**. To find it: in Finder choose *Go → Home*, then *Applications*. A Terminal window opens with the program in it. You can also open Terminal yourself and type `phone-app-checker`, with nothing after it, then press Enter.
+3. **First start.** The program asks for your language once. Then it says what it does and offers to log in your first account or to show the guide.
+4. **Log in an account** that you keep for this work only (press `3` in the main menu). Section 6 has the details for each app.
+5. **Try it with people whose answers you know** (press `5`). Only that shows whether an app's answers can be trusted. See section 12.
+6. **Check your list** (press `1`): drop the Excel or CSV file on the window, press Enter, read the plan, then start.
 
-3. A **menu** appears: a title box with the version, an `Accounts ready:` line showing for each app whether an account is ready, resting or disabled, and a list. The menu is in **English** by default. To switch to Vietnamese, press `L`, then `2` (Tiếng Việt). The choice is remembered (see "Menu language" below). **Use the arrow keys ↑ ↓ and Enter**, or press a menu number (`1`–`7`, `L`, `0`) directly, without Enter. **`b` goes back** on every question (`q` and `Esc` do the same in lists), and pressing Enter takes the answer shown in the prompt. After each task the menu returns to the list. Ctrl-C or Ctrl-D also quit cleanly. If the Terminal does not support colours or arrow keys (for example `NO_COLOR` is set or `TERM=dumb`), or you start the program with `--plain`, the menu falls back to the classic style: type a number and press Enter.
+Keys: `↑` `↓` and Enter, or the key in front of a line. `Esc` or `b` goes back. In the main menu `q` or `0` quits. Ctrl+C stops a check and saves what is done; anywhere else it closes the program.
 
-   **Before you check a real list, start with about 20 numbers whose answers you already know** (section 12). Only a comparison like that shows whether the results can be trusted.
+The pictures below are real screens of the program in a window of 80 x 24, with made-up numbers and made-up answers instead of real apps.
 
-   | Key | Menu item (English label) | What it does |
-   | --- | --- | --- |
-   | 1 | `Check a CSV file` | **Drag the CSV file from Finder into the Terminal window**, or pick one of the **last 5 files** you used, then press Enter. The menu shows a **preview** (which column it will read, how many numbers are usable, which countries, and the columns by number) and asks you to confirm; type a column's number to use that one instead. If other columns hold phone numbers too, the menu names them: make sure it uses the column of the people who agreed. Then tick the apps with the **space bar** and press Enter, and choose where to save the report (by default `<name of the list>-report.csv` next to the CSV file, for example `customers-report.csv`). An earlier report of the same list is updated without a question (when every number in it is in the list and it was not made from another file or phone column), and saved answers of apps you did not tick stay in it. For any other existing file the menu asks before overwriting. If no account is logged in yet, the menu says so and offers to log in now. In the file list, `c` clears the list and stops remembering files. |
-   | 2 | `Log in an app account` | Choose an app and name the account (Enter = `default`). WhatsApp and Telegram also ask how to log in (QR code, or pairing code / phone number + code). Telegram asks for `api_id` and `api_hash` once and saves them to the config file (section 6.1). The QR code appears directly in the window (section 6.0). |
-   | 3 | `View logged-in accounts` | Runs `accounts` (section 8), then lists the accounts. `r` on a resting account says why it rests and asks before ending the rest (leaving it alone is safer); on a disabled one it suggests logging in again. `l` logs in again. |
-   | 4 | `Rebuild the latest report` | Runs `report`: rebuilds the report from saved results, without checking anything new. It covers every app with saved results, even if its account is gone. |
-   | 5 | `View run history` | The last 20 `check` runs, newest first. Enter re-shows that run's own summary and `o` reveals the report. The screen says so when the report file has changed since; when it is gone, the summary is still shown and the run's log is offered instead. Runs are recorded in `runs.json` in the data folder (mode 600, counts only, no numbers). |
-   | 6 | `Guide / warnings` | Short guide and warnings: you need the consent of the person whose number is checked; `not_found` may mean they hid their number; LINE is only meaningful for HK/JP/KR/TW/TH; Zalo only `+84` numbers; risk of account restriction. |
-   | 7 | `Settings` | View and change the theme (`auto` / `dark` / `light` / `high-contrast`, saved to the config file), the menu language, and recent-file remembering (clear and stop); also shows the config and data paths. |
-   | L | `Language / Ngôn ngữ / …` | Change the menu language (see below). |
-   | 0 | `Quit` | Quit. |
+### The main menu
 
-   Each menu item runs the matching command. If a command fails, the menu prints the error and stays open. The menu **only opens when you type `phone-app-checker` with nothing after it**. In scripts, or when you type a sub-command (`check`, `login`, `doctor`, …), everything runs as before (section 8 lists them).
+```text
+╭─ Phone App Checker ──────────────────────────────────────────────────────────
+│ ✔ telegram   tg1     140 of 200 numbers left today
+│ ◷ zalo       zalo1   today's limit is used up, goes on from 25 Dec 00:00
+│
+│ ○ no account yet: whatsapp, viber, line, threema, matrix
+╰──────────────────────────────────────────────────────────────────────────────
+❯ C Continue customers.xlsx (30 checks left)
+  1 Check a new file (Excel or CSV)
+  2 Check one number
+  3 Accounts
+  4 Saved results and history
+  5 Trial run with numbers you know the answers for
+  6 Personal data: erase a person, clear old results
+  7 Settings: apps, limits, language, colours
+  H Guide
+  L Language / Ngôn ngữ / Bahasa / 언어 / 语言: English
+  0 Quit
+↑↓ move · Enter select · or press the key in front of a row · q quit
+```
 
-   **Menu language.** The menu is **English by default**, even on a Mac set to Vietnamese. Press `L` and Enter to choose: `1` English, `2` Tiếng Việt, `3` Bahasa Indonesia, `4` Bahasa Melayu, `5` 한국어, `6` 简体中文. The change takes effect at once and is remembered for the next launch. It is stored in a file called `menu-language` in the data folder `~/Library/Application Support/phone-app-checker`; that file is deleted with the folder when you uninstall with `--purge-data`. To change language for one run without saving it: `phone-app-checker --lang vi`, or set `PHONE_APP_CHECKER_LANG=vi`. Priority: `--lang`, then the environment variable, then the saved choice, then English. An invalid value gives English without an error. Language codes: `en`, `vi`, `id`, `ms`, `ko`, `zh`. If the menu is in a language you cannot read, the line `L. Language / Ngôn ngữ / Bahasa / 언어 / 语言` is always shown on every menu screen. Just type `L`.
+| Key | What it does |
+| --- | --- |
+| C | Goes on with a check that is not finished. The line is only there when there is one. |
+| 1 | Checks a list: an Excel file (`.xlsx`) or a CSV. |
+| 2 | Checks one number. It asks whether the person agreed. No result file is written. |
+| 3 | Your accounts: what each one can still do today, log in, add, remove. |
+| 4 | The last 20 checks with their numbers. Open a result, or make it again from saved answers without asking any app. |
+| 5 | A trial run with people whose answers you know. |
+| 6 | Erases one person from the program, or clears old results. |
+| 7 | Turns apps on and off, changes daily limits, colours, the language and whether recent files are remembered. |
+| H, L, 0 | Guide, language, quit. |
 
-   > **Honesty about translations:** English and Vietnamese are the reference versions of the menu. The **Bahasa Indonesia, Bahasa Melayu, 한국어 and 简体中文 versions are first drafts made by machine translation and have not been reviewed by native speakers.** They may contain mistakes or sound unnatural. The menu, the login screens and the messages of `check`, `report` and `accounts` are translated; `doctor` stays in English, and this guide is in English. If you are a native speaker and see a mistake, please report it so it can be fixed.
+### The plan
 
-   **What you will see on each screen.** These are text captures from an automated test run in an 80x24 window. They are illustrations only and were **not** run with real accounts. Colours and icons look different in a real Terminal.
+Nothing is looked up before you have seen this and pressed Enter:
 
-   - *Main menu*: title box with the version, the status of each app (`✔` ready accounts and the count, `◷ … resting until 16:32`, `✖ … disabled`, `○` none yet), a list, and a key-hint line at the bottom.
+```text
+╭─ What this check will do ────────────────────────────────────────────────────
+│ List      customers.xlsx, sheet "December"
+│ Phone     "Phone"
+│ Consent   "Agreed", 10 rows not looked up
+│ Numbers   61 rows: 50 different numbers, 0 repeated, 1 wrong, 10 without
+│           consent
+│ Result    customers-result.xlsx (and .csv)
+│ ⚠ 4 rows are unclear, so not looked up: "call back".
+│ APP            TO ASK   SAVED   MOST A DAY   EARLIEST FINISH
+│ [x] telegram       50       0          200   about 2 min
+│ [x] zalo           50       0           30   about 2 days
+│ ⚠ Today zalo can only be asked about 30, the other 20 on later days.
+│ Only look up people who agreed to it.
+╰──────────────────────────────────────────────────────────────────────────────
+❯ Start, and stop at today's limit
+  Start, and wait until all is done (computer stays on and plugged in)
+  Choose apps
+  Change the phone column
+  Choose the consent column
+  Go through the unclear answers
+  Change the sheet
+  Change where the result is saved
+```
 
-     ```text
-     ╭─ Phone App Checker 0.3.0 ─────────────────────────────────────────────
-     │ Accounts ready:
-     │ ✔ telegram 1 account · ✔ whatsapp 1 account · ○ zalo none
-     │ ○ viber none · ○ line none · ○ threema none · ○ matrix none
-     ╰───────────────────────────────────────────────────────────────────────
+- **Phone** is the column the program will read. Check that it holds the numbers of the people who agreed, not those of staff or relatives. If the program cannot tell, it asks you.
+- **Consent.** If your list has a column that says who agreed, choose it here. Then only rows with a clear yes are looked up. Without it, everybody in the list is.
+- **Start, and stop at today's limit** is the safe choice. Tomorrow you press `C` to go on. *Start, and wait* keeps running, for days if it has to. The program keeps the Mac from falling asleep by itself, but leave it plugged in with the lid open.
+- The times are estimates. An app that slows an account down makes them longer.
 
-     ❯ 1 Check a CSV file
-       2 Log in an app account
-       ...
-       0 Quit
-     ↑↓ move · Enter select · q quit · 1-7, L, 0
-     ```
+While a check runs you see each account, what it has done and when it is expected to end. Press Ctrl+C **once** to stop: the program finishes the numbers it has just sent, saves the result and shows the closing screen. A notification tells you when a check ends.
 
-   - *Telegram login* (menu `2` → Telegram): there are **3 steps**, shown one after another, and the first screen explains **why keys are needed**. Telegram requires every login program to have an `api_id` and `api_hash`. They are free, you create them once, and each person creates their own. This tool does not ship shared keys, because that breaks Telegram's rules and could get accounts banned. **The QR code only appears in Step 3, right after the keys are saved.** If keys are already saved, the screen shows `API keys found` and jumps to Step 3.
+### The end of a check
 
-     ```text
-     Step 1/3 - Get your free Telegram API keys (one-time)
-     Telegram needs an api_id and an api_hash (obtained once, free):
-       1) Open https://my.telegram.org/apps and sign in with the phone number of the
-       account used for checking.
-       ...
-       Why keys? Telegram requires them from every program that logs in to Telegram.
-       The QR code appears in Step 3, right after the keys are saved.
-     Open https://my.telegram.org/apps in your browser now? (y/N; y = yes, n = no):
-     Account name (Enter = default, b = back):
-     Step 2/3 - Save the keys
-     ...
-     Step 3/3 - Scan the QR code (or enter phone + code)
-     ```
+```text
+╭─ ⚠ Today: 80 of 100 checks done ─────────────────────────────────────────────
+│ APP       YES  NOT FOUND  STILL MISSING  WHY
+│ telegram   28         22              0
+│ zalo       16         14             20  daily limit reached, more tomorrow
+│
+│ The rest is remembered. From 25 Dec 00:00, press C in the main menu to go on;
+│ finished numbers are not asked again.
+│ Not looked up, of 61 rows: 1 with a wrong number, 10 without consent.
+│ "Not found" can also mean that the person hides their number from search.
+│ Result file: /Users/an/phone-checks/customers-result.xlsx (with a .csv
+│ copy beside it)
+╰──────────────────────────────────────────────────────────────────────────────
+❯ O Open the result file
+  F Show it in its folder
+  0 Main menu
+```
 
-     Step 1 prints <https://my.telegram.org/apps>, explains what to fill in the form (`App title` and `Short name` can be anything, `Platform: Other`), and asks whether to open that page. The Mac only opens the browser if you answer **y**; Enter means no. Then you name the account. Step 2 asks for `api_id` (digits only), then `api_hash` (32 characters, `0-9` and `a-f`). While you type or paste the hash, only `••••` is shown, never the value. Mistakes get a clear message, for example pasting the `api_hash` into the `api_id` field, or a wrong length. Type `b` in these fields to go back. Step 3: choose the QR code or phone number + code. When the scan is done, the screen shows the linked account name and the phone number **partly masked**. The session itself is never shown.
+One *check* is one number on one app. If an account needs you, `3` on this screen leads straight to it.
 
-   - *Waiting for QR scan / connecting*: a spinner shows `⠋ Connecting to Telegram...` and `⠋ Waiting for you to scan the code...`. These only appear in an interactive Terminal; through a pipe or a log file nothing extra is printed.
-   - *Telegram rejects something*: each error is one clear sentence, for example `Telegram rejected the api_id / api_hash (API_ID_INVALID). Copy both values again from https://my.telegram.org/apps, …`. `FLOOD_WAIT` tells you how long to wait.
-   - *QR window check*: before a QR login starts, the menu checks that the Terminal window is big enough. If not, it says how many columns x rows the code needs (for example `This window is 80 x 24; the code needs 68 x 39.`) and waits: enlarge the window (or press Cmd+minus to shrink the text) and press Enter, type `c` to use the pairing code instead (where the app has one), or `b` to go back.
-   - *Checking in progress* (menu `1`): a live panel with one row per account (state, how many numbers done, results so far, time of the last batch), the speed, the estimated finish time and the path of the run log. It redraws about once a second:
+The result is a new Excel file next to your list: every row and column of yours, then one column per app. Your own file is not changed. If the result file already holds your own notes, or belongs to another list, the program asks before it replaces it.
 
-     ```text
-     ╭─ Checking customers.csv · 4 numbers ────────────────────────────────────────
-     │ Elapsed 3 s · 149/min
-     │
-     │ APP       ACCOUNT  STATE   DONE  RESULTS    LAST
-     │ telegram  a        ✔ done  4/4   0y 4nf 0u  0.7s
-     │ zalo      z        ✔ done  3/3   0y 3nf 0u  0.7s
-     │ ● working  ○ waiting  ◷ cooldown  ✖ disabled  ✔ done
-     │
-     │ ████████████████████████████  100%  7 of 7 checks (4 numbers x 2 apps)
-     │ yes 0 · not_found 7 · unknown 0
-     │ Ctrl+C finishes this batch and saves the report.
-     │ Log: <data folder>/check-<timestamp>.log
-     ╰──────────────────────────────────────────────────────────────────────────────
-     ```
+### Language and colours
 
-     `0y 4nf 0u` means 0 yes, 4 not_found, 0 unknown. The row is colour-coded by state (working and done green, cooldown yellow, disabled red, an idle wait dim) and the legend under the rows names every icon: `◷` means **resting only** — a cooldown or a wait with a known resume time — while a plainly waiting account shows `○`. An account that is resting shows the local time it resumes (for example `resting until 14:05`). The panel disappears when the run ends and leaves the summary in its place. It shrinks on a short window. In a plain Terminal (`--plain`, `NO_COLOR`) the same facts are printed as timestamped lines instead, for example `05:54 progress 100% 7/7 | telegram 4/4, zalo 3/3`. Press Ctrl-C once: the run finishes the current batch, stops and saves the report. That is a normal stop, not a failure. The run log (`check-<timestamp>.log` in the data folder, the last 5 are kept) holds the per-batch lines.
-   - *Summary*: `Done in 3 s · 4 numbers · 0 unfinished`, a coloured table (`yes` green, `not_found` yellow, `invalid` red, `unknown`/`skipped` dimmed), `Accounts used: telegram a · zalo z`, then a final box. After it, press Enter to return to the menu, or `o` to show the report in Finder.
-   - *Result box* (the last thing printed):
-
-     ```text
-     ╭─ Report saved to /tmp/ux/customers-report.csv ────────────────────────
-     │ ⚠ INCOMPLETE: the report is NOT final. Lookups without a fresh answer:
-     │ 2.
-     │ zalo: 2 inconclusive (1 attempted, 1 conclusive)
-     │   - daily cap: every usable account reached its daily limit
-     │ More numbers can be checked from 25 Dec 00:00.
-     │ Run the same check again with the same file to continue; finished
-     │ numbers are not repeated.
-     │
-     │ Next: open the file with Excel or Numbers (double-click it).
-     │ To show it in Finder, type: open -R '/tmp/ux/customers-report.csv'
-     ╰───────────────────────────────────────────────────────────────────────
-     ```
-
-     A *lookup* is one number on one app. If every lookup has a result, the box is green and has no `INCOMPLETE` part. If some are missing, the box is yellow and says why, app by app, and from what time you can go on; the warning line is **bold and red**, and the report is **not final**: run the same command again to continue. Numbers already done are not asked again. Very long paths are cut on the left (for example `…/Customers/report.csv`) so the box does not break; the last line then shows the full path instead of the `open -R` command.
+- **Language.** The first start asks once. Press `L` to change it later; the choice is remembered. For one run only: `phone-app-checker --lang vi`, or set `PHONE_APP_CHECKER_LANG=vi`. The codes are `en`, `vi`, `id`, `ms`, `ko` and `zh`. **Indonesian, Malay, Korean and Chinese are drafts that no native speaker has reviewed.** The `doctor` command is in English only.
+- **Colours.** `7` → *Theme*. *Automatic* follows the window when Terminal says whether it is light or dark; when it does not, the program uses colours that can be read on both.
+- **No colours or arrow keys?** With `NO_COLOR`, `TERM=dumb` or `--plain` the same menus are numbered lists: type what is in front of a line, then Enter.
 
 ---
 
@@ -126,7 +132,7 @@ Vietnamese version: install-macos.vi.md
 4. [Install](#4-install)
 5. [First-time setup and `doctor`](#5-first-time-setup-and-doctor)
 6. [Log in accounts for each app](#6-log-in-accounts-for-each-app)
-7. [The list of numbers (CSV file)](#7-the-list-of-numbers-csv-file)
+7. [The list of numbers (Excel or CSV)](#7-the-list-of-numbers-excel-or-csv)
 8. [Run checks, view reports, view accounts](#8-run-checks-view-reports-view-accounts)
 9. [Reading the results in the report](#9-reading-the-results-in-the-report)
 10. [Where the data lives](#10-where-the-data-lives)
@@ -201,6 +207,7 @@ The installer does not need an administrator password (it does not use `sudo`):
 4. Removes macOS's "downloaded from the Internet" mark (quarantine) from the installed copy, so Gatekeeper does not block it.
 5. Creates the `phone-app-checker` command in `~/.local/bin` and, if needed, adds a small block to `~/.zprofile` (or `~/.bash_profile`) so Terminal can find it. The shell file is written to a temporary file in the same folder, then renamed over the original (permissions kept; never left half-written). The block sits between `# >>> phone-app-checker >>>` and `# <<< phone-app-checker <<<` and is removed when you uninstall.
 6. Runs `phone-app-checker --version` and `phone-app-checker doctor` (see section 5).
+7. Creates **Phone App Checker.command** in `~/Applications`, the file you double-click to open the program. It asks whether you also want it on the Desktop: type `y` and Enter for yes, only Enter for no.
 
 At the end, the installer prints the install path, the config file path, and how to delete older copies if there are any. **The first summary line never says "done" by itself**:
 
@@ -217,7 +224,7 @@ phone-app-checker --version
 
 It must print `0.3.0`. If it says `command not found`, see section 14.
 
-Then type `phone-app-checker` on its own to open the menu (see "Quick start" at the top). Sections 5 to 8 describe the same tasks as typed commands, and work alongside the menu.
+Then double-click **Phone App Checker.command** in the *Applications* folder of your home folder, or type `phone-app-checker` on its own (see "Quick start" at the top). Sections 5 to 8 describe the same tasks as typed commands, and work alongside the menu.
 
 Running the same install command several times is safe. While **any** `phone-app-checker` command is running (`check`, `login`, `report`, `accounts`, `account-reset`, `doctor`), installing, reinstalling or uninstalling is **refused** (after about 3 seconds of waiting, it prints the process ID). The reverse also holds: while an install or uninstall runs, those commands refuse to start. Wait for the other side to finish, then try again (section 14). **If an install was cut off suddenly** (power loss, force-quitting Terminal, `kill -9`), running `install.sh` again is **refused**, because a leftover lock file `maintenance.lock` (in `~/Library/Application Support/phone-app-checker-lifecycle/`) remains. The error message gives the full path of that file. Do this in order: (1) make sure no `install.sh`, `uninstall.sh` or `phone-app-checker` command is running (`ps aux | grep phone-app-checker`; after a restart, nothing is running); (2) delete the `maintenance.lock` file named in the message (`rm ~/Library/Application\ Support/phone-app-checker-lifecycle/maintenance.lock`). The program **deliberately does not delete this file itself**; (3) run `install.sh` again from the downloaded package. It then restores any leftover old copy (`~/Applications/phone-app-checker/.replaced.<version>.*`) and cleans up the temporary `.incoming.*` folders. While you wait, `phone-app-checker --version` still runs, but the other commands refuse to start and name the file to delete. If a `phone-app-checker` command that does not belong to this program already exists in `~/.local/bin`, the installer stops and does not overwrite it. Rename or delete it, then run the installer again.
 
@@ -241,7 +248,7 @@ open -e ~/Library/Application\ Support/phone-app-checker/checker.config.json
 
 Places you will usually need to edit:
 
-**a) Telegram `apiId` / `apiHash`** (required if you use Telegram). **Easiest: you do not need to edit the file.** Menu 2 → Telegram asks for these two values and saves them (section 6.1). To fill them in by hand, get them at <https://my.telegram.org/apps> using the phone number of the account you will check with (full steps: section 6.1). Put them in exactly this place: `apiId` is a number (no quotes), and `apiHash` goes inside double quotes:
+**a) Telegram `apiId` / `apiHash`** (required if you use Telegram). **Easiest: you do not need to edit the file.** Logging in to Telegram from the menu (`3`) asks for these two values and saves them (section 6.1). To fill them in by hand, get them at <https://my.telegram.org/apps> using the phone number of the account you will check with (full steps: section 6.1). Put them in exactly this place: `apiId` is a number (no quotes), and `apiHash` goes inside double quotes:
 
 ```json
 "telegram": {
@@ -255,11 +262,11 @@ Places you will usually need to edit:
 
 (In the real file, other keys such as `batchSize` and `dailyCap` sit in the same `telegram` block. Keep them. Only change `apiId` and `apiHash`.)
 
-**b) Turn each app on or off** with `"enabled": true` or `false`. By default Telegram, WhatsApp and Zalo are **on**; Viber, LINE, Threema and Matrix are **off**. In the menu you can still tick an app that is off, once it has an account.
+**b) Turn each app on or off** with `"enabled": true` or `false`, or in the menu: `7` → *Apps and daily limits*, where you can also change how many numbers an account may look up in a day. By default Telegram, WhatsApp and Zalo are **on**; Viber, LINE, Threema and Matrix are **off**. In the menu you can still tick an app that is off, once it has an account.
 
 **c) `defaultRegion`** (default `"VN"`): the country used for numbers written without a country code, for example `0901234567`.
 
-**d) `theme`** (default `"auto"`): the colours of the menu and dashboards — `auto` detects the Terminal background (`COLORFGBG`, dark fallback), or set `"dark"`, `"light"` or `"high-contrast"`. Menu item 7 changes and saves the same setting; `--theme <mode>` overrides it for one run.
+**d) `theme`** (default `"auto"`): the colours. `auto` follows the window when Terminal says whether it is light or dark (`COLORFGBG`), and otherwise uses colours that can be read on both. Or set `"dark"`, `"light"` or `"high-contrast"`. In the menu: `7` → *Theme*. `--theme <mode>` overrides it for one run.
 
 Rules when editing JSON: keep the `"`, `,`, `{` and `}` characters (quotes must be straight quotes), and no extra comma after the last item. If the syntax is wrong, `doctor` reports `FAIL config` with the position (line, column). The program deliberately does not print the file contents, so your `apiHash` is never exposed. Keys **outside the `options` block** that are not in the sample file are rejected, so a typo is not silently ignored. Inside `options` you may add app-specific settings (for example `adbPath` for Viber). `batchSize` and `dailyCap` must be whole numbers ≥ 1. `defaultRegion` must be a real country code (`VN`, `GB`, **not** `UK`). Time values are milliseconds and at most one year. `dataDir` must not be empty. A file saved from Notepad (with a BOM) still reads correctly. To restore the original: rename the current config file (for example add `.bak`), then run `phone-app-checker doctor`; the program creates a new file.
 
@@ -299,24 +306,26 @@ Check at any time:
 phone-app-checker accounts
 ```
 
-Each account line shows `ready`, `cooling down until …` (resting, see "Rate limiting" in section 14), `DISABLED: <reason>` (needs a person to act), or `no session: log in again` (the saved login is gone).
+Each account line shows `ready`, `cooling down until …` (resting, see "Rate limiting" in section 14), `waits until …` (the clock shows an earlier day than the one the account last worked on), `DISABLED: <reason>` (needs a person to act), or `no session: log in again` (the saved login is gone).
 
 Detailed guides, prompts and error meanings for each app are in the documentation folder of the installed copy: `~/Applications/phone-app-checker/current/app/docs/`. Open it with `open ~/Applications/phone-app-checker/current/app/docs`.
 
 ### 6.0 If the QR code does not appear or cannot be scanned
 
 - The QR code is drawn in **fixed colours** (pure black on white, with a white border), so it scans in both dark and light Terminal themes. Hold the phone at a comfortable distance and keep the screen bright.
-- A WhatsApp code is about 35 lines tall and about 70 columns wide. If the Terminal window is too small (the default 80x24 is **not enough**), the program does **not** draw a cut or broken code. It prints how many columns × rows are needed. Make the window bigger (drag it or use the green full-screen button), or press **Cmd + minus** to make the text smaller. The code appears by itself once the window is big enough.
+- A WhatsApp code is about 35 lines tall and about 70 columns wide. The window of **Phone App Checker.command** opens at 100 x 40, which is enough. An ordinary Terminal window of 80 x 24 is **not**: the program then does not draw a cut or broken code but says how many columns and lines it needs. Drag a corner of the window, or make the text smaller (in Terminal: **Cmd + minus**).
 - Codes change all the time (WhatsApp about every 20 seconds, Telegram about every 30 seconds). A new code replaces the old one in place. Scan the code that is currently showing.
 - If `NO_COLOR` is set or you are not in a Terminal, the program prints a text version made of `##` characters with a note. That version only works on a **light** background.
 
 ### 6.1 Telegram
 
-Menu **2 → Telegram** does all of the following without editing any file:
+From the menu, press `3` (with accounts already there, then `n`) and choose Telegram. You do not have to edit any file:
 
-1. **Step 1/3 – get the keys (once, free).** If you do not have `api_id` / `api_hash` yet, the menu explains why they are needed, prints <https://my.telegram.org/apps>, and asks whether to open that page in the browser (answer `y`; the browser only opens if you agree). On the page: log in with the phone number of the account you will check with, fill in the form (**App title** and **Short name** can be anything, for example `Checker` and `checker1`; **Platform**: choose `Other`; leave the other fields empty), then click **Create application**. Copy the `api_id` (a short number) and the `api_hash` (32 characters).
-2. **Step 2/3 – save the keys.** Type or paste the `api_id` (digits only), then the `api_hash` (exactly 32 characters, `0-9` and `a-f`). The `api_hash` **is not shown while you type** (only `••••`, so you can see the paste worked), and it is never printed again. Type `b` or press Enter to go back from any field. The menu checks the format, shows a clear error if you made a mistake, then saves the keys to the config file (written atomically, permissions 600, other settings unchanged). If keys are already saved, the menu shows `API keys found` and skips these two steps. *(The old way still works: fill them in by hand as in section 5a, or set the environment variables `TELEGRAM_API_ID` / `TELEGRAM_API_HASH`. A value in the file takes priority.)*
-3. **Step 3/3 – scan the QR code (or use phone number + code).** Choice `1)` scans the QR code with the Telegram app (the default): *Settings → Devices → Link Desktop Device*. Choice `2)` enters your phone number, then the Telegram code sent to you. The Telegram QR code changes about every 30 seconds (each new code replaces the old one). If the account has two-step verification, the program asks for the password after the scan; typing does not show characters. When the scan is done, the screen shows the account name and the phone number, partly masked. If nobody scans within 5 minutes, you get an error and must run it again. For choice 2: enter the phone number in international format (`+84…`), then the Telegram code sent to you (typing shows no characters), then the two-step password if there is one.
+1. **A name for the account.** Only you see it. Enter takes the one on offer (`tg1`).
+2. **Two codes of Telegram, once.** Telegram requires an `api_id` and an `api_hash` from every program that logs in. They are free, and you create your own; this program ships none, because shared ones break Telegram's rules and could get accounts banned. The program shows <https://my.telegram.org/apps> and offers to open it in the browser. On the page: log in with the phone number of the account you will use for checking, fill in the form (**App title** and **Short name** can be anything, for example `Checker` and `checker1`; **Platform**: `Other`; leave the rest empty), then click **Create application**. Copy both codes into the program. The `api_hash` is not shown while you paste it. Both are saved in the config file on this Mac and not asked again. *(You can also fill them in by hand, section 5a, or set `TELEGRAM_API_ID` and `TELEGRAM_API_HASH`. A value in the file wins.)*
+3. **Log in**, in one of two ways. *Scan a QR code*: in Telegram on the phone, *Settings → Devices → Link Desktop Device*. The code changes about every 30 seconds; after 5 minutes without a scan the login ends. *Type the login code*: enter the phone number with its country code (`+84…`), then the code Telegram sends you. If the account has a two-step password, the program asks for it; it is not shown while you type. The first choice on offer is the one that works in your window.
+
+At the end you see what the account can do today.
 
 Run it directly: `phone-app-checker login telegram --account tg1 --method qr` (or leave out `--method` to enter a phone number + code). Press Ctrl-C to cancel.
 
@@ -328,9 +337,9 @@ Brand-new Telegram accounts are often restricted quickly. Use the account normal
 phone-app-checker login whatsapp --account wa1
 ```
 
-Menu **2** asks: `1)` link by phone number: enter the 8-character pairing code shown on the phone (**recommended**, the default, press Enter), or `2)` scan a QR code.
+From the menu, press `3` (with accounts already there, then `n`) and choose WhatsApp. There are two ways, and Enter takes the first:
 
-- **Pairing code (recommended):** the menu asks for the phone number of the WhatsApp account to link (with its country code; a wrong number is asked again), then prints an 8-character code in the form `ABCD-1234`. On the phone: *WhatsApp → Settings → Linked devices → Link a device → Link with phone number instead*, then enter the code. You do not need to edit the config file. Run it directly: `phone-app-checker login whatsapp --account wa1 --method code --phone +84901234567`. When it is done, the menu prints `Logged in...` once and suggests **choose 1 to check a CSV file**. If WhatsApp asks the account for a **passkey**, the program says so and stops: it does not support passkeys, so use another dedicated account.
+- **Pairing code (recommended):** the program asks for the phone number of the WhatsApp account, then shows an 8-character code in the form `ABCD-1234`. On the phone: *WhatsApp → Settings → Linked devices → Link a device → Link with phone number*, then enter the code. You do not need to edit the config file. Run it directly: `phone-app-checker login whatsapp --account wa1 --method code --phone +84901234567`. If WhatsApp asks the account for a **passkey**, the program says so and stops: it does not support passkeys, so use another dedicated account.
 - **QR:** the Terminal prints a **QR** code (see 6.0). The first code is valid for about 60 seconds, later codes for about 20 seconds; a new code replaces the old one. From 28/07/2026, WhatsApp requires a new code immediately after a scan. The program handles this (the phone may show an error once, so scan the new code that appears). **Not yet confirmed on a real phone**: if the QR still fails, use the pairing code.
 
 ### 6.3 Zalo (Vietnamese `+84` numbers only)
@@ -392,7 +401,7 @@ phone-app-checker login matrix --account mx1
 
 The program asks for the homeserver (Enter = `https://matrix.org`), the username and the password (not shown while you type, used once and never saved). It may also ask you to accept the identity server's terms. To include Matrix when you do not name the apps, set `"enabled": true` for `matrix` in the config file.
 
-## 7. The list of numbers (CSV file)
+## 7. The list of numbers (Excel or CSV)
 
 Create a working folder **inside your home folder, not in a synced folder**, and keep the list file there:
 
@@ -403,32 +412,34 @@ cd ~/phone-checks
 
 > **Do not keep customer files in `Documents`, `Desktop`, iCloud Drive, Dropbox, Google Drive…** On many Macs `Desktop` and `Documents` sync to iCloud automatically (even if you do not remember enabling it), so customers' numbers get copied to a third-party service. macOS also asks Terminal for permission when it reads those folders (section 14, `Operation not permitted`). `~/phone-checks` avoids both problems. If you want to use *Downloads* or *Desktop* only to receive files, copy the file to `~/phone-checks` and delete the original.
 
-The file is a CSV (export from Excel or Numbers: *Save As / Export → CSV UTF-8*), one customer per line. Example `customers.csv`:
+The list is an Excel file (`.xlsx`) or a CSV, with one person per row and a row of titles:
 
-```csv
-name,phone
-An,+84901234567
-Binh,+84 90 765 4321
-Chi,+82 10-1234-5678
-```
+| Name | Phone | Agreed |
+| --- | --- | --- |
+| An | 0901234567 | yes |
+| Binh | +84 90 765 4321 | 24/12/2026 |
+| Chi | +82 10-1234-5678 | no |
 
-- The phone column is detected from its header: a plain or customer phone title (`phone`, `mobile`, `Customer phone`, …) first, then other phone titles, then an app's name. A title that names somebody else (referrer, store, staff, recipient, emergency contact) comes last, and a column with almost no valid numbers is passed over. If other columns also hold phone numbers, the program names them; check that it uses the right one. To choose it yourself, type the column's number in the menu preview, or on the command line: `--column phone` or `--column 2` (column 2, counting from 1).
-- Separators `,` `;` or Tab, Windows or old-Mac line endings, UTF-8 files with a BOM, and Excel's *Unicode Text* export (UTF-16 with a BOM) are all handled. An `.xlsx` file (not a CSV) or UTF-16 without a BOM is refused, with a message to save again as *CSV UTF-8*. If the first line has the same number of `,` and `;` and later lines cannot be separated, the program stops with `Cannot tell how the columns are separated` instead of guessing. Save again as *CSV UTF-8 (Comma delimited)*, use simple column headers, or keep only the phone column.
+- **Excel.** You need nothing special: a title above the table and numbers that lost their first `0` are understood. If several sheets have phone numbers, the program asks which one. Old `.xls` files, `.xlsb` files and files with a password cannot be read; save them as an *Excel Workbook (.xlsx)* without a password.
+- **The phone column** is found from its title: a plain or customer phone title (`phone`, `mobile`, `Customer phone`, …) first, then other phone titles, then an app's name. A title that names somebody else (referrer, store, staff, recipient, emergency contact) comes last. If other columns hold phone numbers too, the program names them. To use another one, choose *Change the phone column* in the plan, or `--column phone` or `--column 2` on the command line (column 2, counting from 1).
+- **The consent column** says who agreed. Choose it in the plan, or with `--consent-column "Agreed"`. A clear yes is `yes`, `x`, `ok`, `1`, a ticked cell or a date. A clear no blocks the number, also when it stands on another row with a yes. Empty cells and unclear answers are left out; the program shows you the unclear ones, and you decide.
+- **CSV.** Separators `,` `;` or Tab, Windows or old-Mac line endings, UTF-8 and Excel's *Unicode Text* are understood. If the columns cannot be told apart, the program stops with `Cannot tell how the columns are separated` instead of guessing: save it again as *CSV UTF-8*, or use the Excel file.
+
 - Numbers without a country code (for example `0901234567`) are read using `defaultRegion` (default Vietnam). Write international numbers in full, as `+country-code…`.
-- **Be careful with Excel. It is the number one cause of wrong numbers:**
+- **Be careful when Excel saves a CSV. It is the number one cause of wrong numbers.** Give the program the `.xlsx` file itself where you can. If you need a CSV:
   - **Format the phone column as *Text* before you paste or type numbers** (select the column → *Format Cells → Text*; when you open a `.csv` with *Data → From Text/CSV*, choose *Text* for that column). Otherwise Excel drops the leading `0` (`0901…` becomes `901…`; the tool still reads `901234567` as a Vietnamese number through `defaultRegion`), and turns long numbers into scientific notation (`8.49E+10`).
   - Export with **CSV UTF-8 (Comma delimited)**.
   - Digits lost to scientific notation **cannot be recovered**. The program records them as `invalid` and does not guess. Export again from the original data, which still has all the digits. Do not fill in missing digits yourself.
   - Writing numbers as `+84…` avoids most of these problems.
 - A duplicate number is checked only once. A cell that is not a valid phone number is recorded as `invalid`.
 - If there are **no valid numbers at all** (wrong column, or everything is `invalid`), `check` stops at once with exit code `1`: `no valid phone numbers (N invalid); check --column …`. It does **not** create a report. This is an error, not a finished run.
-- Names and other columns in the input file are **not** copied into the report. The report only contains the `input` column (the original phone cell) and the result columns.
+- An Excel result (`.xlsx`) keeps every row and column of your list. A CSV result only has the `input` column (the original phone cell) and the answers.
 
 ## 8. Run checks, view reports, view accounts
 
 Always run these commands from the working folder (section 7). Dragging a file into the Terminal window fills in its path.
 
-> Do not want to remember commands? Type `phone-app-checker` on its own to use the menu (menu item 1 = `check`, 3 = `accounts`, 4 = `report`, 5 = run history, 7 = Settings; `doctor` is a command only, no longer a menu item).
+> You do not have to remember commands: everything here except `doctor` is in the menu too. This section is for scripts and for people who prefer typing.
 
 **First time: run a small batch with someone sitting next to you**, using a file of about 20 staff numbers whose status you know for each app (section 12). **Do not** use the real customer list:
 
@@ -438,7 +449,7 @@ phone-app-checker check staff.csv --apps telegram --out staff-telegram.csv --no-
 
 - `--no-wait`: if every account is resting or has used its daily limit, the run **stops** instead of sleeping for days, and says from what time more numbers can be checked (Mac's local time).
 - **Keep the Mac plugged in** and do not close the lid. **When the Mac sleeps, the process is frozen** (it checks nothing, but the clock keeps running); it resumes when the Mac wakes.
-- To stop: press **Ctrl-C exactly once, then wait**. The program finishes the current batch, writes the report and exits (code 130). This can take from a few tens of seconds to a few minutes. Closing the window also stops the run gently, but you will not see the result. Do not press Ctrl-C a second time or force-quit (Force Quit / `kill -9`): saved results are not lost, but the running batch may be asked again, and temporary contacts on the Viber device may be left behind (section 12, step C). Run the same command again to continue.
+- To stop: press **Ctrl-C exactly once, then wait**. The program finishes the current batch, writes the report and exits (code 130). This can take from a few tens of seconds to a few minutes; the program says how long at most. Closing the window also stops the run gently, but you will not see the result. Do not press Ctrl-C a second time or force-quit (Force Quit / `kill -9`): saved results are not lost, but the running batch may be asked again, and temporary contacts on the Viber device may be left behind (section 12, step C). Run the same command again to continue.
 
 After a successful small trial (section 12), run the real list:
 
@@ -446,11 +457,13 @@ After a successful small trial (section 12), run the real list:
 phone-app-checker check customers.csv --out report.csv
 ```
 
+- **An Excel result:** let the name end in `.xlsx`, for example `phone-app-checker check customers.xlsx --out customers-result.xlsx --consent-column "Agreed"`. Any other name gives a CSV. (The menu writes both.)
+- **Look first:** `--dry-run` shows what the check would ask and how long it would take, without asking any app.
 - Limit the apps: `--apps telegram,zalo`. In a new report the other app columns are `skipped`; when `--out` is an earlier report, their saved answers stay in it.
 - `--max-age 7`: reuse `yes`/`not_found` results younger than 7 days. `--max-age 0`: check everything again. The default comes from `maxAgeDays` in the config (30 days). WhatsApp `not_found` answers saved by version 0.3.0 or older are always asked again (section 10). Results dated in the **future** (for example because the Mac clock was set back) are never reused, even with a very large `--max-age`.
 - `--out` must not be the input file. Its folder must exist. An old report written by this tool is updated; a file with the same name that this tool did not write is refused unless you add `--force` (do not use `--force` unless you are sure).
 - Progress and results are saved to the database after **each batch**. Run the same command again to resume where it stopped; numbers that already have results are not asked again. A re-check that gets no answer does **not** overwrite an old `yes`/`not_found` result, but it also does **not** make the old result new. See the `<app>_checked_at` and `<app>_stale` columns (section 9). Numbers in a failed batch are remembered. The next run checks them **last and one at a time**, so the healthy numbers that shared the batch get answers first. Otherwise numbers never tried come first, then the ones tried longest ago (a number that was sent but got no answer counts as tried).
-- Each account has a daily limit (`dailyCap`) and a pause between batches (`minIntervalMs`). **Every number sent counts, even when the lookup fails.** **Daily throughput ≈ number of accounts × `dailyCap`**: one Telegram account with the default `dailyCap` of 200 needs about 50 days for 10,000 numbers. When every account has reached its limit and `--no-wait` is not used, `check` **sleeps and waits**, possibly for days. To stop the Mac sleeping on its own: `caffeinate -i phone-app-checker check customers.csv --out report.csv` (keeps the Mac awake; keep it plugged in and the lid open).
+- Each account has a daily limit (`dailyCap`) and a pause between batches (`minIntervalMs`). **Every number sent counts, even when the lookup fails.** **Daily throughput ≈ number of accounts × `dailyCap`**: one Telegram account with the default `dailyCap` of 200 needs about 50 days for 10,000 numbers. When every account has reached its limit and `--no-wait` is not used, `check` **sleeps and waits**, possibly for days. The program keeps the Mac from falling asleep by itself while a check runs; keep it plugged in and the lid open.
 - **Read the end of the run, do not just look at the exit code.** Exit code `0` only means the command finished and wrote the report. It does **not** mean every number has a fresh result (`130` means interrupted, `1` means an error or no valid numbers). If lookups still lack a fresh result, the end of the screen shows an **INCOMPLETE** warning with the reasons (section 9). With `--plain`, and in the run log, each app also has a line `needed N, attempted …, conclusive …, inconclusive …`.
 
 Rebuild the report from saved results, **without using the network** and without asking any app:
@@ -497,7 +510,7 @@ Keep in mind: both `yes` and `not_found` are the result of **one question asked 
 
 ### The INCOMPLETE box
 
-If some lookups still have no fresh `yes`/`not_found` answer at the end of a `check`, the last thing on the screen says so. On a colour Terminal and in the menu that is the yellow closing box shown at the top of this guide. With `--plain`, or when the output goes to a file, it is this block:
+If some lookups still have no fresh `yes`/`not_found` answer at the end of a `check`, the last thing on the screen says so. In the menu that is the closing screen shown at the top of this guide. For the typed command on a colour Terminal it is a yellow box that starts with `INCOMPLETE`. With `--plain`, or when the output goes to a file, it is this block:
 
 ```
 ========================================================================
@@ -518,6 +531,7 @@ This means: **the report is not complete. Do not use it as a final result.** Com
 | `~/Applications/phone-app-checker/<version>/` | The program (only copied here; no data is written here) | Older versions are kept so you can roll back |
 | `~/Applications/phone-app-checker/current` | Link to the version in use | Changes when another version is installed |
 | `~/.local/bin/phone-app-checker` | The `phone-app-checker` command | Removed on uninstall |
+| `~/Applications/Phone App Checker.command` (and on the Desktop, if you wanted it) | The file you double-click | Removed on uninstall |
 | `~/.zprofile` or `~/.bash_profile` | The PATH block between `# >>> phone-app-checker >>>` and `# <<< phone-app-checker <<<` (added only when needed) | The block is removed on uninstall; an empty file created by the installer is also removed |
 | `~/Library/Application Support/phone-app-checker/checker.config.json` | Your configuration | **Kept** after updates and normal uninstalls. Deleted only with `--purge-data` |
 | `~/Library/Application Support/phone-app-checker/data/checker.db` | Every checked number, results, times, account states | As above |
@@ -527,7 +541,7 @@ This means: **the report is not complete. Do not use it as a final result.** Com
 | `~/Library/Application Support/phone-app-checker/data/check.lock.reclaim` | Exists only for a moment while an old lock is being reclaimed | If left behind → section 14 ("Lock recovery was interrupted") |
 | `~/Library/Application Support/phone-app-checker-lifecycle/` (**outside** the data and install folders) | `shared/<pid>.…` for each running command; `maintenance.lock` while installing or uninstalling | Cleaned up automatically; if `maintenance.lock` is left behind → section 14 |
 | `~/Applications/phone-app-checker/.incoming.*`, `.replaced.*` | A copy being written, or an old copy kept temporarily during an install | Deleted when the install finishes; if left behind, run `install.sh` again |
-| Your working folder (for example `~/phone-checks`) | Input CSV files and `report.csv` | You manage them. **Not** in `Documents`, `Desktop` or any synced folder |
+| Your working folder (for example `~/phone-checks`) | Your lists and the result files | You manage them. **Not** in `Documents`, `Desktop` or any synced folder |
 
 The data folder and `dataDir` must be a dedicated folder, **not synced**, and **outside** `~/Applications/phone-app-checker`: customer data and login sessions **must not be in a synced folder**. The program refuses (even with a marker file present) when `PHONE_APP_CHECKER_HOME` or `dataDir` is `Documents`, `Desktop`, `Downloads`, `Library`, `Applications`, `Movies`, `Music`, `Pictures`, `Public`, `.local`, `.config`, `Library/Application Support`, `.local/bin`, the home folder or one of its parents, or equal to or containing the install folder. Use a dedicated subfolder. It also refuses **synced folders and anything inside them**: iCloud Drive (`~/Library/Mobile Documents`, `~/iCloud Drive`), `~/Library/CloudStorage/*` (Dropbox, Google Drive, OneDrive, Box managed by macOS), and `~/Dropbox*`, `~/Google Drive*` (`~/GoogleDrive*`), `~/OneDrive*`, `~/Box`, `~/Box Sync`, `~/Box Drive` (even when they are symlinks to another disk). Good choices: `~/phone-checks`, or keep the default. Desktop and Documents may sync to iCloud without the program detecting it, so do not put data there.
 
@@ -549,6 +563,8 @@ Open the data folder: `open ~/Library/Application\ Support/phone-app-checker`. T
 - `report.csv` and customer lists contain real phone numbers. Keep them in a non-synced folder and delete them when no longer needed. When you need to send a trial report to someone else, use **only numbers of staff who have agreed** (section 12).
 - Use **dedicated SIMs/accounts you can afford to lose**. Every app here is accessed through unofficial software, and accounts can be restricted or permanently banned. Do not use a personal number or a number that serves your business.
 - Only check numbers of people who have agreed to be contacted. The program does not verify that consent. Legal responsibility and compliance rest with you.
+- **When a person asks you to delete their data:** press `6` in the menu, or run `phone-app-checker erase`. It removes the person from everything the program keeps on this Mac and names your own files that still have the number. You delete those yourself, as well as copies in backups, cloud storage and email. The apps have received the number when it was looked up; that cannot be undone.
+- **Clear old results regularly:** `6` in the menu, or `phone-app-checker purge --older-than 90`.
 - Start with the default (slow) speed. Increase `batchSize` and `dailyCap` step by step, and watch `phone-app-checker accounts`. The real limits of each platform **have not been verified**.
 - Do not run two `check`/`login` commands at once. The program blocks this with `check.lock` (a second WhatsApp connection may get the account disabled). The lock only covers one process on **this Mac**. The data folder must be on a local, non-synced disk (not iCloud, not a network drive). If a process is forced to stop midway, the program cannot guarantee "no repeated queries" or "no leftover contacts". See section 8.
 
@@ -570,7 +586,11 @@ Reminder: the `doctor` result only covers offline readiness.
 
 **Step B: for each app you want to try** (section 6): did the login succeed? Does `phone-app-checker accounts` show `ready`? (Only a real `login` proves an account works.)
 
-**Step C: a trial file of about 20 numbers of staff who have agreed**, each person's status for each app known for certain (include a few people who turned on the privacy setting "do not allow finding me by phone number", if any, and record that group separately). Create `staff.csv` in `~/phone-checks` (column `phone`), then run a **small batch, one app at a time, with `--no-wait`, Mac plugged in**:
+**Step C: a trial with about 20 staff who have agreed**, whose apps you know for certain (include a few people who turned on the privacy setting "do not allow finding me by phone number", if any).
+
+The easiest way is `5` in the menu. It makes an empty Excel file for you to fill in (`yes`, `no`, or empty when you do not know), asks the apps, and shows how many answers are right, wrong or missing, with the row numbers of the wrong ones. A person hidden from search can be a wrong "not found" even with an account.
+
+To see the answers themselves, create `staff.csv` in `~/phone-checks` (column `phone`) and check it, **one app at a time, with `--no-wait`, Mac plugged in**:
 
 ```sh
 phone-app-checker check staff.csv --apps telegram --out staff-telegram.csv --no-wait
@@ -702,13 +722,13 @@ An earlier install or uninstall was interrupted while it held the maintenance lo
 You are running an older build on data that a newer build has already upgraded (section 10). Install the newer build again, or put the database copy back (section 13). Only rename `checker.db` (and `-wal`/`-shm`) so the older build can create a new one if you accept losing the saved results.
 
 **`no valid phone numbers (N invalid)` / `Cannot find a phone column` / `Cannot tell how the columns are separated`**
-The program stops before asking any app. Open the CSV file, check the phone column, use `--column phone` or `--column 2`, and save again as *CSV UTF-8 (Comma delimited)* (section 7). Also check whether Excel changed the numbers to scientific notation. The message deliberately does not print phone numbers from the file.
+The program stops before asking any app. Open the file and check the phone column. In the menu you can choose the column yourself; on the command line use `--column phone` or `--column 2`. For a CSV, try the Excel file instead (section 7). Also check whether Excel changed the numbers to scientific notation. The message deliberately does not print phone numbers from the file.
 
 **`INCOMPLETE`**
 This is not an error. It is a warning that results are not complete yet. See "The INCOMPLETE box" in section 9.
 
 **Rate limiting (throttling): `cooling down until …`, `rate limit`, `FLOOD_WAIT`, many `unknown` numbers**
-The app has asked the program to slow down. The account rests for a few hours up to 24 hours (Telegram, WhatsApp and Matrix 6 hours, Zalo and LINE 24 hours, Viber 12 hours, Threema 1 hour, unless the app names a time). If the app asks for only a few seconds, the account still rests for its normal pause, and longer each time it happens again. This is a protection mechanism, not a bug. Check the status with `phone-app-checker accounts`. What to do: wait, then run `check` again (`unknown` numbers are retried); add more accounts; lower `batchSize` or `dailyCap`, or raise `minIntervalMs` in the config file; do not use brand-new accounts. If you see `DISABLED` (for example `PEER_FLOOD`, or a WhatsApp device was unlinked), a person has to act: check the phone and the account, then log in again with `login <app> --account <name>`, or run `phone-app-checker account-reset <app> <name>` after the cause is fixed. Large lists can take several days; see `caffeinate` and `--no-wait` in section 8.
+The app has asked the program to slow down. The account rests for a few hours up to 24 hours (Telegram, WhatsApp and Matrix 6 hours, Zalo and LINE 24 hours, Viber 12 hours, Threema 1 hour, unless the app names a time). If the app asks for a shorter time, the account still rests that long. This is a protection mechanism, not a bug. Check the status with `phone-app-checker accounts`. What to do: wait, then run `check` again (`unknown` numbers are retried); add more accounts; lower `batchSize` or `dailyCap`, or raise `minIntervalMs` in the config file; do not use brand-new accounts. If you see `DISABLED` (for example `PEER_FLOOD`, or a WhatsApp device was unlinked), a person has to act: check the phone and the account, then log in again with `login <app> --account <name>`, or run `phone-app-checker account-reset <app> <name>` after the cause is fixed. Large lists can take several days; see `caffeinate` and `--no-wait` in section 8.
 
 **`adb not found` / "no Android device ready" (Viber only)**
 Install the Android platform-tools (they provide `adb`) and make sure `adb version` runs; alternatively set `apps.viber.options.adbPath`. Connect the Android device or start the emulator. `adb devices` must list the device with status `device`. Details: `~/Applications/phone-app-checker/current/app/docs/viber-setup.md`. If you do not use Viber, set `"enabled": false`.

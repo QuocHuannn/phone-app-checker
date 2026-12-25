@@ -168,6 +168,9 @@ class Sim {
     }
   }
 
+  /** When an account may be asked again after a short wait, in this run. */
+  private readonly shortRests = new Map<string, number>();
+
   adapter(app: App): Adapter {
     const rng = this.appRng[app];
     const cfg = this.config.apps[app];
@@ -191,7 +194,10 @@ class Sim {
             if (batch.length === 0) this.violation(`${app}/${ctx.account}: empty batch`);
             if (batch.length > cfg.batchSize) this.violation(`${app}/${ctx.account}: batch of ${batch.length} > ${cfg.batchSize}`);
             if (state.disabledReason !== null) this.violation(`${app}/${ctx.account}: used while disabled`);
-            if (state.cooldownUntil > now) this.violation(`${app}/${ctx.account}: used during cooldown`);
+            // One lookup after a short wait the platform named: the full rest stays stored until it is back.
+            const shortRest = this.shortRests.get(ctx.account + app) ?? Infinity;
+            this.shortRests.delete(ctx.account + app);
+            if (state.cooldownUntil > now && now < shortRest) this.violation(`${app}/${ctx.account}: used during cooldown`);
             if (now - last < cfg.minIntervalMs) this.violation(`${app}/${ctx.account}: used ${now - last} ms after its last lookup`);
             // The database already knows about this very lookup: a crash from here on loses neither charge nor pause.
             if (state.day !== localDay(now) || state.usedToday !== attempted) {
@@ -219,7 +225,9 @@ class Sim {
               const k = rng.int(batch.length + 1);
               for (const n of batch.slice(0, k)) answers.set(n.e164, truth(n));
               this.record(app, batch, answers);
-              throw new RateLimited(`throttled ${k}`, rng.chance(0.5) ? rng.range(1000, 30 * 60_000) : undefined, answers);
+              const named = rng.chance(0.5) ? rng.range(1000, 30 * 60_000) : undefined;
+              if (named !== undefined && named <= cfg.minIntervalMs + cfg.jitterMs) this.shortRests.set(ctx.account + app, this.clock.now() + named);
+              throw new RateLimited(`throttled ${k}`, named, answers);
             }
             if (roll < 0.07) throw new Error(`network down while checking ${batch[0]?.e164}`);
             if (roll < 0.073 && ctx.account === 'b') {
@@ -252,6 +260,8 @@ class Sim {
   /** One scheduler run over the same store (a process start). */
   async runOnce(wait: boolean): Promise<AppRunSummary[]> {
     this.abort = new AbortController();
+    // Only the run that was told about a short wait may use it.
+    this.shortRests.clear();
     this.runs += 1;
     const startedAt = this.clock.now();
     const needed = new Map(APPS.map((app) => [app, selectPending({ store: this.store, numbers: this.numbers, maxAgeMs: MAX_AGE_MS }, app, startedAt)]));
@@ -468,7 +478,8 @@ describe('scheduler soak', () => {
     expect(chaotic.runs - chaotic.incompleteRuns, 'runs that ended complete').toBeGreaterThan(0);
     expect(chaotic.report(false)).toBe(clean.report(false));
     expect(chaotic.definitiveCount()).toBe(clean.definitiveCount());
-  }, 120_000);
+    // A guard against a hang only: a shared runner with two cores needs two minutes for 10,000 numbers.
+  }, 400_000);
 
   it('poison numbers: only the poison stays unanswered, nothing is lost, nothing wrong is stored', async () => {
     const s = sim({ seed: 77, total: 4000, kill: true, poisonPerApp: 8, killEvery: 60 });

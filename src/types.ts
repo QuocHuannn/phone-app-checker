@@ -55,6 +55,12 @@ export interface AdapterContext {
   lang?: Lang;
   /** What the person chose for this login (menu choices or command-line flags). Only `login` reads it. */
   loginChoice?: LoginChoice;
+  /**
+   * Aborted when the person leaves a login that is waiting, never while a question is open: those have their own way
+   * back. Only `login` reads it: it then closes its connection, saves nothing any more, sends no logout and rejects with
+   * `PromptCancelled`. A login whose credentials are being saved already is finished instead.
+   */
+  signal?: AbortSignal;
 }
 
 export interface Session {
@@ -62,9 +68,10 @@ export interface Session {
    * Check a batch. Return a status per E.164; numbers missing from the map are
    * treated as `unknown`. Throw RateLimited / AccountBanned to signal account state. An adapter that
    * sends one request per number and stops part-way throws LookupFailed for any other error, and names
-   * the numbers it did not ask for in `unasked`.
+   * the numbers it did not ask for in `unasked`. `stop` is aborted at the first Ctrl+C: such an adapter then sends no
+   * further request and throws LookupStopped. An adapter that asks about the whole batch at once finishes it.
    */
-  check(numbers: PhoneNumber[]): Promise<Map<string, CheckStatus>>;
+  check(numbers: PhoneNumber[], stop?: AbortSignal): Promise<Map<string, CheckStatus>>;
   close(): Promise<void>;
 }
 
@@ -90,6 +97,12 @@ export class RateLimited extends Error {
   }
 }
 
+/**
+ * An ordinary failure, not a throttle, that hands over the answers it already has or says how soon to try again. The
+ * account rests for `retryAfterMs`, which the adapter chose, and not for the long rest after a throttle.
+ */
+export class FailedPartway extends RateLimited {}
+
 /** Account is logged out, banned, or otherwise unusable until a human intervenes. */
 export class AccountBanned extends Error {
   readonly partial: Map<string, CheckStatus>;
@@ -111,6 +124,14 @@ export class LookupFailed extends Error {
     super(message, options);
     this.name = 'LookupFailed';
     this.partial = partial;
+  }
+}
+
+/** The person stopped the run in the middle of the batch. Nothing failed: what is not in `partial` was not asked. */
+export class LookupStopped extends LookupFailed {
+  constructor(partial: Map<string, CheckStatus>) {
+    super('stopped before every number was asked', partial);
+    this.name = 'LookupStopped';
   }
 }
 

@@ -13,7 +13,7 @@ The two newest adapters are the best templates: [`src/adapters/threema.ts`](../s
 
 ## The interface
 
-`src/types.ts` defines `Adapter` (`login`, `open`) and `Session` (`check`). A session answers `yes` or `not_found` for the numbers it could check and leaves the rest out (they stay `unknown`). Signal throttling with `RateLimited` (optionally with a wait time) and an unusable account with `AccountBanned`; both may carry the partial answers already obtained. Anything else is a plain `Error`, which the scheduler handles with `errorCooldownMs`. Never convert an error, or a missing answer, into `not_found`. The messages of `RateLimited` and `AccountBanned` are shown to the user: translate them with `ctx.lang`.
+`src/types.ts` defines `Adapter` (`login`, `open`) and `Session` (`check`). A session answers `yes` or `not_found` for the numbers it could check and leaves the rest out (they stay `unknown`). Signal throttling with `RateLimited` (optionally with a wait time) and an unusable account with `AccountBanned`; both may carry the partial answers already obtained. An app that is asked number by number uses `askOneByOne` (`src/adapters/one-by-one.ts`) and passes the `stop` signal of `check` on to it, so that no further number is asked after Ctrl-C. Anything else is a plain `Error`, which the scheduler handles with `errorCooldownMs`. Never convert an error, or a missing answer, into `not_found`. The messages of `RateLimited` and `AccountBanned` are shown to the user: translate them with `ctx.lang`. An error a person can do something about, such as a setting that is missing, is a `UserError` (`src/user-error.ts`): `message` is the English text of the command line, the menu shows the catalog text of `key`.
 
 ## Touchpoints
 
@@ -27,7 +27,8 @@ The two newest adapters are the best templates: [`src/adapters/threema.ts`](../s
 | `src/config.ts` | `DEFAULT_APPS` entry: `enabled: false`, pacing, `maxParallelAccounts: 1` |
 | `src/scheduler.ts` | `CALL_LIMITS` entry: the longest `open` and `check` may take. Several times what a slow but working platform needs; the batch is already charged when it expires. Give your own requests a shorter time limit |
 | `src/doctor.ts` | `ADAPTER_PACKAGE` entry (`undefined` for a first-party adapter with no package) |
-| `src/menu.ts` | `QR_MAX_MODULES` entry (`0` when the login shows no QR code) |
+| `src/estimate.ts` | `TYPICAL_MS` entry: how long opening the account and one batch usually take, for the plan before a check |
+| `src/result-workbook.ts` | `APP_NAMES` entry: the name as the app writes it |
 | `src/i18n/{en,vi,id,ms,ko,zh}.ts` | every new message key in all six catalogs (`satisfies Catalog`) |
 | `tests/scheduler-soak.test.ts` | the `PACING` entry (or fall back to `DEFAULT_APPS`) |
 
@@ -35,7 +36,8 @@ The two newest adapters are the best templates: [`src/adapters/threema.ts`](../s
 
 | File | What to add |
 | --- | --- |
-| `src/menu.ts` | `LOGIN_HINTS` entry (a `Partial`) and its message key |
+| `src/menu/login.ts` | `QR_MAX_MODULES` entry when the login shows a QR code, and the app in the check for room in `askLogin`; `LOGIN_HINTS` entry when the login needs something unusual; `needOf` when it needs something else than a phone with the app; `NAME_PREFIXES` for a short account name |
+| `src/menu/accounts.ts` | `RECORDED`: the messages your adapter gives `AccountBanned`, so that the accounts screen can say what to do; `UNLINK_PATHS`: where the app lists its logged-in computers; `WITHOUT_PHONE` |
 | `checker.config.example.json` | the app block, `enabled: false` |
 | `.github/ISSUE_TEMPLATE/bug_report.yml` | the app in the dropdown |
 | `src/csv.ts` | optional: the app's name in `WEAK_HINT`, so a column titled with it can be detected. It must stay a weak hint, ranked after every phone title, because such a column often says yes or no |

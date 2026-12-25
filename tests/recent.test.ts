@@ -158,6 +158,19 @@ describe('opting out', () => {
     again.add(b);
     expect(again.list()).toEqual([]);
   });
+
+  it('enable records again after a disable, from an empty list, also after a restart', () => {
+    const [a, b] = [csv('a.csv'), csv('b.csv')] as [string, string];
+    const recent = open();
+    recent.add(a);
+    recent.disable();
+    recent.enable();
+    expect(recent.list()).toEqual([]);
+    const again = open();
+    expect(again.enabled).toBe(true);
+    again.add(b);
+    expect(again.list().map(({ path }) => path)).toEqual([b]);
+  });
 });
 
 describe('privacy', () => {

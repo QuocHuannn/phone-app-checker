@@ -1935,3 +1935,135 @@ describe.skipIf(process.platform !== 'darwin')('~/.zprofile created by the insta
     expect(readFileSync(zprofile(), 'utf8')).toBe('');
   });
 });
+
+describe.skipIf(process.platform !== 'darwin')('double-click launcher', () => {
+  const MARK = '# phone-app-checker launcher: created by install.sh, removed by uninstall.sh';
+  const inApplications = (): string => join(home, 'Applications', 'Phone App Checker.command');
+  const onDesktop = (): string => join(home, 'Desktop', 'Phone App Checker.command');
+  const uninstall = () => run(join(base(), 'current', 'uninstall.sh'));
+
+  /** What Terminal does with a double-clicked file, minus the window. */
+  function open(launcher: string, env: Record<string, string> = {}) {
+    const result = spawnSync(launcher, [], { env: baseEnv(env), encoding: 'utf8', input: '\n', timeout: 30_000 });
+    return { status: result.status, stdout: result.stdout };
+  }
+
+  /** Runs install.sh on a terminal of its own (`expect` comes with macOS) and types `answer` if it asks. */
+  function installInTerminal(bundle: string, answer: string) {
+    const steps = [
+      'set timeout 25',
+      'spawn /bin/bash $env(SCRIPT)',
+      // Line breaks matter: on one line, `expect` takes the whole block for one pattern.
+      'expect {\n "only Enter for no: " { send "$env(ANSWER)\\r"; exp_continue }\n timeout { exit 99 }\n eof\n}',
+      'exit [lindex [wait] 3]',
+    ];
+    return spawnSync('/usr/bin/expect', ['-c', steps.join('\n')], {
+      env: baseEnv({ SCRIPT: join(bundle, 'install.sh'), ANSWER: answer }),
+      encoding: 'utf8',
+      timeout: 30_000,
+    });
+  }
+
+  it('install creates it for the owner only, ready to open, and says where it is; a script gets no Desktop copy', () => {
+    mkdirSync(join(home, 'Desktop'));
+    const result = install(makeBundle('0.1.0'));
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain(`Double-click to open: ${inApplications()}`);
+    expect(lstatSync(inApplications()).mode & 0o777).toBe(0o700);
+    expect(readFileSync(inApplications(), 'utf8').split('\n').slice(0, 2)).toEqual(['#!/bin/bash', MARK]);
+    expect(spawnSync('/usr/bin/xattr', [inApplications()], { encoding: 'utf8' }).stdout).not.toContain('quarantine');
+    expect(result.stdout).not.toContain('on the Desktop?');
+    expect(readdirSync(join(home, 'Desktop'))).toEqual([]);
+    expect(readdirSync(base()).sort()).toEqual(['.created-profiles', '0.1.0', 'current']);
+  });
+
+  it('opens the menu of the installed version in a window with a title and room for a QR code', () => {
+    expect(install(makeBundle('0.1.0')).status).toBe(0);
+    writeFileSync(log, '');
+    const opened = open(inApplications());
+    expect(opened.status).toBe(0);
+    expect(opened.stdout.startsWith('\u001b]0;Phone App Checker\u0007\u001b[8;40;100t')).toBe(true);
+    expect(logged().map((call) => [call.argv, call.home])).toEqual([[[], defaultHome]]);
+    expect(opened.stdout).not.toContain('press Enter');
+  });
+
+  it('holds the window with a readable message after an error, not after Ctrl-C', () => {
+    expect(install(makeBundle('0.1.0')).status).toBe(0);
+    const failed = open(inApplications(), { STUB_EXIT: '1' });
+    expect(failed.status).toBe(1);
+    expect(failed.stdout).toContain('Phone App Checker stopped because of an error (code 1). Read the message above, then press Enter to finish.');
+    expect(failed.stdout).toContain('Hãy đọc thông báo ở trên, rồi nhấn Enter');
+    expect(open(inApplications(), { STUB_EXIT: '130' }).stdout).not.toContain('press Enter');
+
+    rmSync(command());
+    const missing = open(inApplications());
+    expect(missing.status).toBe(127);
+    expect(missing.stdout).toContain('Phone App Checker is not installed');
+    expect(missing.stdout).toContain('press Enter');
+  });
+
+  it('asks a person about the Desktop: yes makes a copy that later installs refresh, only Enter makes none', () => {
+    mkdirSync(join(home, 'Desktop'));
+    const declined = installInTerminal(makeBundle('0.1.0'), '');
+    expect(declined.status, declined.stdout).toBe(0);
+    expect(declined.stdout).toContain('Also put a double-click launcher on the Desktop?');
+    expect(existsSync(onDesktop())).toBe(false);
+
+    const accepted = installInTerminal(makeBundle('0.1.0', 'again'), 'y');
+    expect(accepted.status, accepted.stdout).toBe(0);
+    expect(accepted.stdout).toContain(`Double-click to open: ${onDesktop()}`);
+    const text = readFileSync(inApplications(), 'utf8');
+    expect(readFileSync(onDesktop(), 'utf8')).toBe(text);
+    expect(lstatSync(onDesktop()).mode & 0o777).toBe(0o700);
+
+    for (const file of [inApplications(), onDesktop()]) writeFileSync(file, `#!/bin/bash\n${MARK}\necho old\n`);
+    const refreshed = installInTerminal(makeBundle('0.1.1'), '');
+    expect(refreshed.status, refreshed.stdout).toBe(0);
+    expect(refreshed.stdout).not.toContain('on the Desktop?');
+    for (const file of [inApplications(), onDesktop()]) expect(readFileSync(file, 'utf8')).toBe(text);
+  });
+
+  it('uninstall removes both files', () => {
+    mkdirSync(join(home, 'Desktop'));
+    expect(installInTerminal(makeBundle('0.1.0'), 'y').status).toBe(0);
+    const result = uninstall();
+    expect(result.status, result.stderr).toBe(0);
+    expect(existsSync(inApplications())).toBe(false);
+    expect(existsSync(onDesktop())).toBe(false);
+    expect(result.stdout).toContain(`Removed ${onDesktop()}`);
+  });
+
+  it('never overwrites or removes a file of the same name that is not ours', () => {
+    const mine = join(home, 'mine.command');
+    // The marker inside a longer line, or behind a link, does not make a file ours.
+    writeFileSync(mine, `${MARK}\n`);
+    mkdirSync(join(home, 'Applications'));
+    mkdirSync(join(home, 'Desktop'));
+    writeFileSync(inApplications(), `echo mine "${MARK}"\n`);
+    symlinkSync(mine, onDesktop());
+
+    const installed = installInTerminal(makeBundle('0.1.0'), 'y');
+    expect(installed.status, installed.stdout).toBe(0);
+    expect(installed.stdout).toContain(`Kept: ${inApplications()}`);
+    const removed = uninstall();
+    expect(removed.status, removed.stderr).toBe(0);
+    expect(removed.stdout).toContain(`Kept ${inApplications()}`);
+    expect(readFileSync(inApplications(), 'utf8')).toBe(`echo mine "${MARK}"\n`);
+    expect(readlinkSync(onDesktop())).toBe(mine);
+    expect(readFileSync(mine, 'utf8')).toBe(`${MARK}\n`);
+  });
+});
+
+describe.skipIf(process.platform !== 'darwin')('native code gate of the release', () => {
+  it('finds machine code for any system by its content, and nothing else', () => {
+    const stage = join(root, 'stage');
+    mkdirSync(join(stage, 'app', 'some package'), { recursive: true });
+    copyFileSync('/usr/bin/true', join(stage, 'app', 'some package', 'renamed.dat'));
+    writeFileSync(join(stage, 'app', 'addon-for-linux'), Buffer.from('7f454c4602010100000000000000000003003e0001000000', 'hex'));
+    writeFileSync(join(stage, 'app', 'module.wasm'), Buffer.from('0061736d01000000', 'hex'));
+    writeFileSync(join(stage, 'app', 'index.js'), 'export default 1;\n');
+    const result = spawnSync('/bin/bash', ['-c', 'set -euo pipefail; . "$1"; native_files "$2"', 'bash', resolve('scripts/native-code.sh'), stage], { encoding: 'utf8' });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout.trim().split('\n')).toEqual(['app/addon-for-linux', 'app/some package/renamed.dat']);
+  });
+});

@@ -1,8 +1,9 @@
-import { chmodSync, closeSync, constants, fchmodSync, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, renameSync, rmSync, statfsSync } from 'node:fs';
+import { chmodSync, closeSync, constants, fchmodSync, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statfsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { assertSafeAppRoot } from './paths.ts';
 import type { App, CheckStatus } from './types.ts';
+import { UserError } from './user-error.ts';
 
 export interface StoredResult {
   status: CheckStatus;
@@ -19,7 +20,7 @@ export interface AccountState {
   name: string;
   /** Epoch ms until which the account must rest after rate limiting or an error. */
   cooldownUntil: number;
-  /** Set when the account was banned/logged out; cleared by login or account-reset. */
+  /** Set when the account was banned, logged out or removed (`REMOVED`); cleared by login or account-reset. */
   disabledReason: string | null;
   /** Local calendar day (YYYY-MM-DD) that usedToday refers to. */
   day: string;
@@ -37,6 +38,31 @@ export interface AccountState {
 }
 
 const SCHEMA_VERSION = 4;
+
+const DATABASE_FILE = 'checker.db';
+
+/** `disabledReason` of an account whose login was removed: its row stays only for today's usage and rests. */
+const REMOVED = 'removed';
+
+/** Every table with a row per person, and when that row was written: what erasing and purging go through. */
+const PERSON_TABLES = [
+  { table: 'results', time: 'checked_at' },
+  { table: 'failed_checks', time: 'last_failed_at' },
+  { table: 'unanswered_checks', time: 'sent_at' },
+] as const;
+
+/** Which rows to count or delete: those of one person, or all from before a moment (epoch ms). */
+export type StoredSelection = { e164: string } | { before: number };
+
+/** What the database holds for a selection. */
+export interface StoredTraces {
+  /** Distinct phone numbers. */
+  people: number;
+  /** Stored results, one per person and app. */
+  answers: number;
+  /** Notes about lookups that got no answer or failed. */
+  attempts: number;
+}
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -85,10 +111,19 @@ export function roomToday(state: AccountState, now: number, dailyCap: number): n
 
 /** Epoch ms of the first local midnight after `now` at which the account has room again. */
 export function roomResetAt(state: AccountState, now: number, dailyCap: number): number {
-  const today = refreshDay(state, now);
+  const { day, usedToday } = refreshDay(state, now);
   let at = nextLocalMidnight(now);
-  while (roomToday(today, at, dailyCap) <= 0) at = nextLocalMidnight(at);
-  return at;
+  while (localDay(at) < day) at = nextLocalMidnight(at);
+  return localDay(at) === day && usedToday >= dailyCap ? nextLocalMidnight(at) : at;
+}
+
+/**
+ * The account as a run that starts at `now` finds it. A batch that is still marked as out was cut off when the program
+ * was killed: it can have gone on past midnight, and nobody counted it for the new day.
+ */
+export function settleUsage(state: AccountState, batchSize: number, now: number): AccountState {
+  if (state.batchOut !== true) return refreshDay(state, now);
+  return { ...carryUsage(state, Math.min(state.usedToday, batchSize), now), batchOut: false };
 }
 
 interface ResultRow {
@@ -148,7 +183,7 @@ function toState(row: AccountRow): AccountState {
 const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
 
 const linkError = (path: string): Error =>
-  new Error(`${path} is a symbolic link or not a directory; refusing to use it. Point dataDir at a real directory.`);
+  new UserError('errFolderLink', [{ path }], { message: `${path} is a symbolic link or not a directory; refusing to use it. Point dataDir at a real directory.` });
 
 function describeOpenError(path: string, error: unknown): Error {
   const code = (error as NodeJS.ErrnoException).code;
@@ -157,7 +192,7 @@ function describeOpenError(path: string, error: unknown): Error {
 }
 
 /** SQLite primary result codes that say nothing against the file itself. */
-const SQLITE_TROUBLE: Record<number, 'space' | 'access' | 'busy'> = {
+const SQLITE_TROUBLE: Record<number, DatabaseTrouble> = {
   3: 'access', // PERM
   5: 'busy', // BUSY
   6: 'busy', // LOCKED
@@ -187,38 +222,49 @@ function diskIsFull(path: string): boolean {
   }
 }
 
+/** The disk is full, the file cannot be read or written, or another program is using it. */
+export type DatabaseTrouble = 'space' | 'access' | 'busy';
+
+/** What keeps the database at `path` from being used, when that says nothing against the file itself. */
+export function databaseTrouble(path: string, error: unknown): DatabaseTrouble | undefined {
+  const { code = '', errcode = 0 } = error as NodeJS.ErrnoException & { errcode?: number };
+  if (code !== 'ERR_SQLITE_ERROR') return FS_TROUBLE[code];
+  const primary = errcode & 0xff;
+  // A full disk also shows as "I/O error" (10) or "unable to open" (14), depending on the file system.
+  return (primary === 10 || primary === 14) && diskIsFull(path) ? 'space' : SQLITE_TROUBLE[primary];
+}
+
 /**
  * What went wrong and what to do about it, which SQLite's own wording never says. Only a file that is corrupt or
  * not ours is called damaged: whoever moves a healthy database aside loses answers, usage and ban flags.
  */
 function describeDatabaseError(path: string, error: unknown): Error {
-  const { code = '', errcode = 0 } = error as NodeJS.ErrnoException & { errcode?: number };
-  const sqlite = code === 'ERR_SQLITE_ERROR';
-  const primary = errcode & 0xff;
-  let trouble = sqlite ? SQLITE_TROUBLE[primary] : FS_TROUBLE[code];
-  // A full disk also shows as "I/O error" (10) or "unable to open" (14), depending on the file system.
-  if (sqlite && (primary === 10 || primary === 14) && diskIsFull(path)) trouble = 'space';
-  if (!sqlite && trouble === undefined) return error instanceof Error ? error : new Error(String(error));
+  const trouble = databaseTrouble(path, error);
+  if (trouble === undefined && (error as NodeJS.ErrnoException).code !== 'ERR_SQLITE_ERROR') return error instanceof Error ? error : new Error(String(error));
   const reason = error instanceof Error ? error.message : String(error);
   const advice = {
     space: 'The disk is full. Your saved results are intact: free some space and try again.',
     access: 'It cannot be read or written here. Your saved results are intact: check that the disk is connected and not full, and that you may write to this folder, then try again.',
     busy: 'Another program is using it. Your saved results are intact: close other windows of this program and try again.',
   };
-  return new Error(
-    `Cannot open the results database ${path}: ${reason}. ` +
+  const key = trouble === undefined ? 'errDbDamaged' : ({ space: 'errDbSpace', access: 'errDbAccess', busy: 'errDbBusy' } as const)[trouble];
+  return new UserError(key, [{ path }], {
+    message:
+      `Cannot open the results database ${path}: ${reason}. ` +
       (trouble === undefined
         ? 'The file may be damaged or not a database. ' +
           'It was left untouched: restore a backup, or move it aside to start a new one (earlier results are then not reused).'
         : advice[trouble]),
-    { cause: error },
-  );
+    cause: error,
+  });
 }
 
 function assertOwnedByUs(path: string, uid: number): void {
   const current = process.getuid?.();
   if (current !== undefined && uid !== current) {
-    throw new Error(`${path} is owned by uid ${uid}, not by the current user (${current}); refusing to store customer data there.`);
+    throw new UserError('errFolderForeign', [{ path }], {
+      message: `${path} is owned by uid ${uid}, not by the current user (${current}); refusing to store customer data there.`,
+    });
   }
 }
 
@@ -237,7 +283,7 @@ export function ensureDataDirectory(dir: string): void {
   }
   try {
     const stat = fstatSync(fd);
-    if (!stat.isDirectory()) throw new Error(`${dir} is not a directory`);
+    if (!stat.isDirectory()) throw new UserError('errFolderUnusable', [{ path: dir }], { message: `${dir} is not a directory` });
     assertOwnedByUs(dir, stat.uid);
     if ((stat.mode & 0o777) !== 0o700) fchmodSync(fd, 0o700);
   } finally {
@@ -266,7 +312,7 @@ function ensurePrivateFile(path: string, create: boolean): void {
     return;
   }
   if (stat.isSymbolicLink()) throw linkError(path);
-  if (!stat.isFile()) throw new Error(`${path} is not a regular file`);
+  if (!stat.isFile()) throw new UserError('errDbDamaged', [{ path }], { message: `${path} is not a regular file` });
   assertOwnedByUs(path, stat.uid);
   if ((stat.mode & 0o777) !== 0o600) chmodSync(path, 0o600);
 }
@@ -291,7 +337,15 @@ function nameBackup(temporary: string, path: string, version: number): string {
     }
     return backup;
   }
-  throw new Error(`${MAX_BACKUPS} backups of ${path} already exist; remove some before it can be upgraded`);
+  throw new UserError('errDbBackups', [{ path }], { message: `${MAX_BACKUPS} backups of ${path} already exist; remove some before it can be upgraded` });
+}
+
+/** Copies of the database that upgrades left in `dataDir`, one that was never finished included. */
+export function upgradeBackups(dataDir: string): string[] {
+  const names = readdirSync(dataDir).filter((name) => name.startsWith(DATABASE_FILE));
+  return names
+    .filter((name) => /^\.(?:v\d+(?:-\d+)?\.bak|backup\.tmp(?:-wal|-shm|-journal)?)$/.test(name.slice(DATABASE_FILE.length)))
+    .map((name) => join(dataDir, name));
 }
 
 /**
@@ -348,6 +402,8 @@ export class Store {
       // Looked at before anything is written: switching the journal mode already rewrites the file
       // header, which a database from a newer version must not see.
       this.assertSupportedVersion();
+      // Deleted rows are overwritten, not just marked as free space: they hold phone numbers.
+      this.db.exec('PRAGMA secure_delete = ON');
       this.db.exec('PRAGMA journal_mode = WAL');
       this.upgradeBackup = this.migrate(path);
     } catch (error) {
@@ -364,7 +420,7 @@ export class Store {
    */
   static open(dataDir: string): Store {
     ensureDataDirectory(dataDir);
-    const path = join(dataDir, 'checker.db');
+    const path = join(dataDir, DATABASE_FILE);
     ensurePrivateFile(path, true);
     for (const suffix of SIDECAR_SUFFIXES) ensurePrivateFile(path + suffix, false);
     let store: Store;
@@ -390,7 +446,7 @@ export class Store {
   private assertSupportedVersion(): number {
     const version = this.schemaVersion();
     if (version > SCHEMA_VERSION) {
-      throw new Error(`Database was written by a newer version (schema ${version}, supported ${SCHEMA_VERSION})`);
+      throw new UserError('errDbNewer', [], { message: `Database was written by a newer version (schema ${version}, supported ${SCHEMA_VERSION})` });
     }
     return version;
   }
@@ -604,6 +660,12 @@ export class Store {
     return new Map(rows.map((row) => [row.e164, row.failures]));
   }
 
+  /** Numbers whose last failed lookup was at `since` or later. */
+  failedSince(app: App, since: number): Set<string> {
+    const rows = this.stmt('SELECT e164 FROM failed_checks WHERE app = ? AND last_failed_at >= ?').all(app, since) as unknown as { e164: string }[];
+    return new Set(rows.map(({ e164 }) => e164));
+  }
+
   recordFailedChecks(app: App, e164s: Iterable<string>, failedAt: number): void {
     const stmt = this.stmt(
       `INSERT INTO failed_checks (e164, app, failures, last_failed_at) VALUES (?, ?, 1, ?)
@@ -612,6 +674,60 @@ export class Store {
     this.transaction(() => {
       for (const e164 of e164s) stmt.run(e164, app, failedAt);
     });
+  }
+
+  /** The `WHERE` clause and its parameter that pick the rows of `selection` in one of `PERSON_TABLES`. */
+  private static condition(selection: StoredSelection, time: string): { where: string; value: string | number } {
+    return 'e164' in selection ? { where: 'e164 = ?', value: selection.e164 } : { where: `${time} < ?`, value: selection.before };
+  }
+
+  /** Whether nothing was ever recorded. Opening makes the file, and `doctor` does so at the end of an installation. */
+  isEmpty(): boolean {
+    return [...PERSON_TABLES.map(({ table }) => table), 'accounts'].every((table) => this.stmt(`SELECT 1 FROM ${table} LIMIT 1`).get() === undefined);
+  }
+
+  private count(from: string, values: (string | number)[]): number {
+    const row = this.stmt(`SELECT COUNT(*) AS n FROM ${from}`).get(...values);
+    return Number(row?.n ?? 0);
+  }
+
+  /** What is stored for `selection`. */
+  traces(selection: StoredSelection): StoredTraces {
+    const picked = PERSON_TABLES.map(({ table, time }) => ({ table, ...Store.condition(selection, time) }));
+    const [answers = 0, ...attempts] = picked.map(({ table, where, value }) => this.count(`${table} WHERE ${where}`, [value]));
+    const everyone = picked.map(({ table, where }) => `SELECT e164 FROM ${table} WHERE ${where}`).join(' UNION ');
+    return {
+      people: this.count(`(${everyone})`, picked.map(({ value }) => value)),
+      answers,
+      attempts: attempts.reduce((sum, n) => sum + n, 0),
+    };
+  }
+
+  /**
+   * Delete the rows of `selection` and return what they were. Copies of them can remain in the free space of the file
+   * and in its WAL until `compact`.
+   */
+  deleteTraces(selection: StoredSelection): StoredTraces {
+    return this.transaction(() => {
+      const traces = this.traces(selection);
+      for (const { table, time } of PERSON_TABLES) {
+        const { where, value } = Store.condition(selection, time);
+        this.stmt(`DELETE FROM ${table} WHERE ${where}`).run(value);
+      }
+      return traces;
+    });
+  }
+
+  /**
+   * Rewrite the database file without its free space and empty its WAL, so that nothing deleted is left in either.
+   * `secure_delete` is not enough: databases from before it was on hold old copies in their free pages. False when
+   * another connection was still reading, which keeps the WAL and the old pages in place.
+   */
+  compact(): boolean {
+    // The rewritten copy goes through a temporary database, which must not become a file with everybody's numbers.
+    this.db.exec('PRAGMA temp_store = MEMORY');
+    this.db.exec('VACUUM');
+    return Number(this.db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get()?.busy ?? 0) === 0;
   }
 
   getAccount(app: App, name: string): AccountState {
@@ -626,13 +742,13 @@ export class Store {
     return toState(row);
   }
 
-  /** All accounts that have state recorded, ordered by app then name. */
+  /** All accounts that have state recorded, ordered by app then name; removed ones are left out. */
   listAccounts(): AccountState[] {
     const rows = this.stmt(
       `SELECT app, name, cooldown_until, disabled_reason, day, used_today, next_allowed_at,
               last_batch_ms, avg_batch_ms, batches_done
-         FROM accounts ORDER BY app, name`,
-    ).all() as unknown as AccountRow[];
+         FROM accounts WHERE disabled_reason IS NOT ? ORDER BY app, name`,
+    ).all(REMOVED) as unknown as AccountRow[];
     return rows.map(toState);
   }
 
@@ -662,6 +778,14 @@ export class Store {
   }
 
   /**
+   * A new login fixes what disabled the account, and nothing else: the app asked it to slow down, and a login is no
+   * answer to that. Rests, the pause and today's usage stay; only `resetAccount` ends a rest.
+   */
+  recordLogin(app: App, name: string): void {
+    this.stmt('UPDATE accounts SET disabled_reason = NULL WHERE app = ? AND name = ?').run(app, name);
+  }
+
+  /**
    * Clear cooldown, ban flag and pacing delay. Today's usage is kept so resetting
    * cannot be used to bypass the daily cap.
    */
@@ -671,6 +795,23 @@ export class Store {
          WHERE app = ? AND name = ?`,
     ).run(app, name);
     return Number(result.changes) > 0;
+  }
+
+  /**
+   * Forget an account whose login was removed. What it used today and its rests are kept, out of sight, until they
+   * have passed: logging in again under the same name must not start a new daily cap. False when nothing was recorded.
+   */
+  removeAccount(app: App, name: string, now: number): boolean {
+    return this.transaction(() => {
+      const marked = this.stmt('UPDATE accounts SET disabled_reason = ? WHERE app = ? AND name = ?').run(REMOVED, app, name);
+      this.stmt('DELETE FROM accounts WHERE disabled_reason = ? AND day < ? AND cooldown_until <= ? AND next_allowed_at <= ?').run(
+        REMOVED,
+        localDay(now),
+        now,
+        now,
+      );
+      return Number(marked.changes) > 0;
+    });
   }
 
   close(): void {

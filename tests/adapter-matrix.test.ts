@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addressHash, matrixAdapter, normalizeServerUrl } from '../src/adapters/matrix.ts';
 import type { Lang } from '../src/i18n/index.ts';
+import { PromptCancelled } from '../src/prompt.ts';
 import { AccountBanned, RateLimited, type AdapterContext, type PhoneNumber } from '../src/types.ts';
 
 // Test doubles for the two prompts only; the adapter, its HTTP mapping and its file writes are real.
@@ -13,7 +14,8 @@ const prompts = vi.hoisted(() => ({
   asked: [] as string[],
 }));
 
-vi.mock('../src/prompt.ts', () => ({
+vi.mock('../src/prompt.ts', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   askVisible: async (question: string) => {
     prompts.asked.push(question);
     return prompts.visible.shift() ?? '';
@@ -504,7 +506,7 @@ describe('matrix login()', () => {
       ['a wrong password', json(403, { errcode: 'M_FORBIDDEN' }), 'Matrix từ chối tên đăng nhập hoặc mật khẩu; chưa lưu gì'],
       ['a throttled login', json(429, { errcode: 'M_LIMIT_EXCEEDED' }), 'Hãy đợi một giờ rồi thử lại'],
       ['a server error', json(500, { errcode: 'M_UNKNOWN' }), 'Đăng nhập vào máy chủ Matrix matrix.example bị lỗi (HTTP 500 M_UNKNOWN)'],
-      ['a network failure', new Error('getaddrinfo ENOTFOUND'), 'Không kết nối được tới máy chủ Matrix matrix.example (getaddrinfo ENOTFOUND)'],
+      ['a network failure', new Error('getaddrinfo ENOTFOUND'), 'Không kết nối được tới máy chủ Matrix matrix.example (ENOTFOUND)'],
     ])('explains %s in the language of the login', async (_name, reply, wanted) => {
       route(LOGIN, reply);
       answer();
@@ -657,5 +659,78 @@ describe('matrix login()', () => {
       await expect(matrixAdapter.login(ctx())).rejects.toThrow(/did not take the terms agreement.*nothing was saved/);
       expect(existsSync(credentialsFile())).toBe(false);
     });
+  });
+});
+
+describe('leaving a matrix login', () => {
+  /** Every request is answered, except that `stopAt` stops the login first, and hangs when `hangs`. */
+  function server(stop: AbortController, stopAt: string, hangs: boolean): void {
+    const answers: Record<string, unknown> = {
+      [LOGIN]: { access_token: HOMESERVER_TOKEN, user_id: USER_ID },
+      [OPENID]: { access_token: OPENID_TOKEN },
+      [REGISTER]: { token: IDENTITY_TOKEN },
+      [HASH_DETAILS]: { algorithms: ['sha256'], lookup_pepper: PEPPER },
+      [LOGOUT]: {},
+    };
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      const key = `${init?.method ?? 'GET'} ${input}`;
+      calls.push({ key, headers: new Headers(init?.headers), body: undefined });
+      if (key === stopAt) {
+        stop.abort();
+        stop.abort();
+        if (hangs) return new Promise(() => {});
+      }
+      return json(200, answers[key]);
+    });
+    prompts.visible.push('', 'alice');
+    prompts.hidden.push(PASSWORD);
+  }
+
+  it.each([
+    ['while a server is asked', OPENID, true],
+    ['just as the last answer comes', HASH_DETAILS, false],
+  ])('%s saves nothing and sends nothing more, not even a logout', async (_name, stopAt, hangs) => {
+    const stop = new AbortController();
+    server(stop, stopAt, hangs);
+    await expect(matrixAdapter.login({ ...ctx(), signal: stop.signal })).rejects.toBeInstanceOf(PromptCancelled);
+    expect(keysCalled().at(-1)).toBe(stopAt);
+    expect(existsSync(join(dir, 'credentials.json'))).toBe(false);
+  });
+
+  it('once it is saved, the login is complete', async () => {
+    const stop = new AbortController();
+    server(stop, LOGOUT, false);
+    await matrixAdapter.login({ ...ctx(), signal: stop.signal });
+    expect(existsSync(join(dir, 'credentials.json'))).toBe(true);
+  });
+});
+
+describe('text of a server on the terminal', () => {
+  const EVIL = '\u001b]0;X\u0007\u001b[2J\u202e';
+
+  it('a terms address and an error code cannot send control characters, and the agreement keeps the address as it is', async () => {
+    const url = `${IDENTITY}/terms${EVIL}.html?lang=en&v=2#top`;
+    route(LOGIN, json(200, { access_token: HOMESERVER_TOKEN, user_id: USER_ID }));
+    route(OPENID, json(200, { access_token: OPENID_TOKEN }));
+    route(REGISTER, json(200, { token: IDENTITY_TOKEN }));
+    route(HASH_DETAILS, json(403, { errcode: 'M_TERMS_NOT_SIGNED' }));
+    route(TERMS_GET, json(200, { policies: { a: { en: { url } }, b: { en: { url: `${IDENTITY}/plain.html?lang=en&v=2#top` } } } }));
+    route(TERMS_POST, json(400, { errcode: `M_BAD${EVIL}` }));
+    route(LOGOUT, json(200, {}));
+    prompts.visible.push('', 'alice', 'y');
+    prompts.hidden.push(PASSWORD);
+    const error = await matrixAdapter.login(ctx()).catch((caught: unknown) => caught);
+    expect((error as Error).message).toContain('HTTP 400 M_BAD');
+    expect(`${logs.join('')}${(error as Error).message}`).not.toMatch(/[\u001b\u0007\u202e]/);
+    expect(logs).toContain(`  ${IDENTITY}/plain.html?lang=en&v=2#top`);
+    expect(callsTo(TERMS_POST)[0]?.body).toEqual({ user_accepts: [url, `${IDENTITY}/plain.html?lang=en&v=2#top`] });
+  });
+
+  it('nor can the failure of a lookup', async () => {
+    const matrix = await session();
+    route(LOOKUP, json(500, { errcode: `M_UNKNOWN${EVIL}` }));
+    await expect(matrix.check([A])).rejects.toThrow('M_UNKNOWN');
+    expect(logs.join('')).toContain('M_UNKNOWN');
+    expect(logs.join('')).not.toMatch(/[\u001b\u0007\u202e]/);
   });
 });

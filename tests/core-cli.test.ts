@@ -4,11 +4,12 @@ import { Writable } from 'node:stream';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createProgram, main, type CliDeps } from '../src/cli.ts';
+import { translator } from '../src/i18n/index.ts';
 import { CURRENT_CONFIG_VERSION } from '../src/config.ts';
 import { DOCTOR_FOOTER } from '../src/doctor.ts';
-import { Store } from '../src/store.ts';
+import { localDay, nextLocalMidnight, Store } from '../src/store.ts';
 import { APPS, AccountBanned, type Adapter, type App, type CheckStatus } from '../src/types.ts';
-import { displayWidth } from '../src/ui.ts';
+import { displayWidth, formatLocalTime } from '../src/ui.ts';
 import { COLS, REPORT_HEADER, reportLine } from './helpers/report-rows.ts';
 
 const NOW = Date.UTC(2026, 9, 8, 5, 0, 0);
@@ -170,7 +171,9 @@ describe('check', () => {
     await run(['check', env.csv, '--out', env.out, '--apps', 'telegram']);
     expect(readFileSync(env.out, 'utf8').split('\n')[1]).toContain('0901234567,+84901234567,VN,yes');
     await run(['check', env.csv, '--out', env.out, '--apps', 'telegram', '--column', 'second']);
-    expect(readFileSync(env.out, 'utf8').split('\n')[1]).toContain('0912345678,+84912345678,VN,yes');
+    // Other people: the result of the first column is not replaced by theirs.
+    expect(readFileSync(env.out, 'utf8').split('\n')[1]).toContain('+84901234567');
+    expect(readFileSync(join(env.dir, 'report-2.csv'), 'utf8').split('\n')[1]).toContain('0912345678,+84912345678,VN,yes');
   });
 
   describe('terminal output of untrusted CSV titles', () => {
@@ -422,6 +425,21 @@ describe('accounts and account-reset', () => {
     expect(listing).not.toContain('x'.repeat(301));
   });
 
+  it('says until when an account waits while the clock shows a day before the one it counts, and nothing else', async () => {
+    const store = Store.open(join(env.dir, 'data'));
+    const tomorrow = nextLocalMidnight(NOW);
+    store.saveAccount({ ...store.getAccount('zalo', 'z'), day: localDay(tomorrow), usedToday: 3, cooldownUntil: NOW + 60_000 });
+    store.saveAccount({ ...store.getAccount('telegram', 'a'), day: localDay(tomorrow), usedToday: 3, cooldownUntil: tomorrow + 60_000 });
+    store.close();
+    await run(['accounts']);
+    const listing = env.printed.join('\n');
+    expect(listing).toContain(`waits until ${formatLocalTime(tomorrow, translator(), NOW)}`);
+    expect(listing).toMatch(/zalo\s+z\s+waits until .*3\/30/);
+    // The later of the two counts.
+    expect(listing).toMatch(/telegram\s+a\s+cooling down until /);
+    expect(listing).not.toContain('ready');
+  });
+
   it('does not call an account ready whose session is gone', async () => {
     await run(['check', env.csv, '--out', env.out]);
     rmSync(join(env.dir, 'data', 'sessions', 'zalo', 'z'), { recursive: true });
@@ -505,6 +523,44 @@ describe('login', () => {
     expect(login?.helpInformation()).toContain('--method <method>');
     expect(login?.helpInformation()).toContain('--phone <number>');
     expect(login?.helpInformation()).not.toContain('--lang');
+  });
+});
+
+describe('login to an account that has to rest', () => {
+  const HOUR = 60 * 60 * 1000;
+  const seed = (state: { cooldownUntil: number; disabledReason?: string }) => {
+    const store = Store.open(join(env.dir, 'data'));
+    store.saveAccount({ ...store.getAccount('telegram', 'a'), day: '2026-10-08', usedToday: 7, nextAllowedAt: NOW + 60_000, ...state });
+    store.close();
+  };
+  const state = () => {
+    const store = Store.open(join(env.dir, 'data'));
+    try {
+      return store.getAccount('telegram', 'a');
+    } finally {
+      store.close();
+    }
+  };
+
+  it('does not end the rest and says until when it lasts; account-reset does end it', async () => {
+    seed({ cooldownUntil: NOW + 5 * HOUR, disabledReason: 'logged out' });
+    await run(['login', 'telegram', '--account', 'a']);
+    expect(state()).toMatchObject({ disabledReason: null, cooldownUntil: NOW + 5 * HOUR, nextAllowedAt: NOW + 60_000, usedToday: 7 });
+    expect(env.logs.filter((line) => line.includes('has to rest until'))).toEqual([expect.stringContaining(formatLocalTime(NOW + 5 * HOUR, translator(), NOW))]);
+
+    // The next check leaves it alone.
+    await run(['check', env.csv, '--out', env.out, '--apps', 'telegram', '--no-wait']);
+    expect(env.calls).toEqual([]);
+
+    await run(['account-reset', 'telegram', 'a']);
+    expect(state()).toMatchObject({ cooldownUntil: 0, nextAllowedAt: 0, usedToday: 7 });
+  });
+
+  it('says nothing about a rest that is over', async () => {
+    seed({ cooldownUntil: NOW - 1 });
+    await run(['login', 'telegram', '--account', 'a']);
+    expect(env.logs.join('\n')).toContain('Logged in telegram');
+    expect(env.logs.join('\n')).not.toContain('rest until');
   });
 });
 
@@ -739,7 +795,7 @@ describe('answers a report already had', () => {
     await run(['check', env.csv, '--out', env.out, '--apps', 'zalo']);
     writeFileSync(env.out, `\uFEFF${readFileSync(env.out, 'utf8').replaceAll('\n', '\r\n')}`);
     await run(['check', env.csv, '--out', env.out, '--apps', 'telegram']);
-    expect(statuses()).toMatchObject({ telegram: 'yes', zalo: 'yes' });
+    expect(statuses(join(env.dir, 'report-2.csv'))).toMatchObject({ telegram: 'yes', zalo: 'yes' });
   });
 
   it('stay when the report is rebuilt for another app', async () => {
@@ -853,6 +909,18 @@ describe('stopping a check by force', () => {
       process.exitCode = undefined;
     }
     expect(env.exits).toEqual(exits);
+    // Two numbers on Telegram.
+    expect(env.logs.filter((line) => line.includes('about 4 min at most'))).toHaveLength(1);
+  });
+});
+
+describe('every app turned off', () => {
+  it.each(['check', 'report'])('%s says so and what to do, and asks nobody', async (command) => {
+    const apps = Object.fromEntries(APPS.map((app) => [app, { enabled: false }]));
+    writeFileSync(env.config, JSON.stringify({ dataDir: join(env.dir, 'data'), apps }));
+    await expect(run([command, env.csv, '--out', env.out])).rejects.toThrow('No apps are enabled. Enable some in checker.config.json or pass --apps.');
+    expect(env.calls).toEqual([]);
+    expect(existsSync(env.out)).toBe(false);
   });
 });
 
@@ -876,6 +944,12 @@ describe('run logs', () => {
     await check(RICH);
     expect(logs()).toHaveLength(5);
     expect(logs().slice(0, 4)).toEqual([4, 5, 6, 7].map((n) => `check-2020-01-0${n}.log`));
+  });
+
+  it('are for the eyes of their owner only', async () => {
+    await check(RICH);
+    const [log = ''] = logs();
+    expect(statSync(join(env.dir, 'data', log)).mode & 0o777).toBe(0o600);
   });
 
   it('a log that cannot be created leaves neither the run lock nor the database behind', async () => {
@@ -1033,8 +1107,8 @@ describe('version, doctor and app home', () => {
     expect(statSync(join(home, 'data', 'checker.db')).isFile()).toBe(true);
     expect(env.logs.filter((line) => line.startsWith('First run: created'))).toHaveLength(1);
     expect(env.printed).toEqual([
-      'No accounts yet. Log in first (menu item 2, or run: phone-app-checker login <app> --account <name>).',
-      'No accounts yet. Log in first (menu item 2, or run: phone-app-checker login <app> --account <name>).',
+      'No accounts yet. Log in first (menu item 3, or run: phone-app-checker login <app> --account <name>).',
+      'No accounts yet. Log in first (menu item 3, or run: phone-app-checker login <app> --account <name>).',
     ]);
   });
 

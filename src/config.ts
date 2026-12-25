@@ -3,9 +3,11 @@ import { createRequire } from 'node:module';
 import type { isSupportedCountry } from 'libphonenumber-js/max';
 import { join, resolve } from 'node:path';
 import { writePrivateFileAtomic } from './private-file.ts';
+import type { MessageArgs, MessageKey } from './i18n/index.ts';
 import type { App, PacingSettings } from './types.ts';
 import { APPS, terminalSafe } from './types.ts';
 import { THEME_MODES, type ThemeMode } from './ui.ts';
+import { reworded, UserError } from './user-error.ts';
 
 export interface AppConfig extends PacingSettings {
   /** App-specific options (e.g. Telegram apiId/apiHash, Viber adb serial). */
@@ -118,6 +120,12 @@ export const DEFAULT_APPS: Record<App, AppConfig> = {
   },
 };
 
+/** The daily cap an app starts with, and whether `dailyCap` is above it: a higher one makes a blocked account more likely. */
+export function compareDailyCap(app: App, dailyCap: number): { standard: number; above: boolean } {
+  const standard = DEFAULT_APPS[app].dailyCap;
+  return { standard, above: dailyCap > standard };
+}
+
 export const DEFAULT_CONFIG_FILE = 'checker.config.json';
 
 /** Environment variable that switches the CLI to release mode: config and data live in this directory. */
@@ -171,7 +179,7 @@ function configVersionOf(config: Record<string, unknown>): number {
   const version = config.configVersion;
   if (version === undefined) return 1;
   if (typeof version !== 'number' || !Number.isInteger(version) || version < 1) {
-    throw new Error('configVersion must be a whole number (1, 2, ...)');
+    throw new UserError('errCfgCount', [{ setting: 'configVersion' }], { message: 'configVersion must be a whole number (1, 2, ...)' });
   }
   return version;
 }
@@ -184,9 +192,9 @@ function configVersionOf(config: Record<string, unknown>): number {
 export function migrateConfigObject(config: Record<string, unknown>): Record<string, unknown> {
   const version = configVersionOf(config);
   if (version > CURRENT_CONFIG_VERSION) {
-    throw new Error(
-      `the config file needs a newer version of this program (configVersion ${version}, supported ${CURRENT_CONFIG_VERSION}); upgrade instead of editing it`,
-    );
+    throw new UserError('errCfgNewer', [], {
+      message: `the config file needs a newer version of this program (configVersion ${version}, supported ${CURRENT_CONFIG_VERSION}); upgrade instead of editing it`,
+    });
   }
   let migrated = config;
   for (const step of CONFIG_STEPS.slice(version - 1)) migrated = step(migrated);
@@ -233,14 +241,15 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function fail(message: string): never {
-  throw new Error(`Config error: ${message}`);
+/** `message` is for the command line; the menu says `key`. */
+function fail<K extends MessageKey>(message: string, key: K, ...args: MessageArgs<K>): never {
+  throw new UserError(key, args, { message: `Config error: ${message}` });
 }
 
-/** "line L, column C" for a 0-based offset into `text`. */
-function lineColumn(text: string, offset: number): string {
+/** 1-based place of a 0-based offset into `text`. */
+function lineColumn(text: string, offset: number): { line: number; column: number } {
   const before = text.slice(0, offset);
-  return `line ${before.split('\n').length}, column ${before.length - before.lastIndexOf('\n')}`;
+  return { line: before.split('\n').length, column: before.length - before.lastIndexOf('\n') };
 }
 
 const CURLY_QUOTES = /[\u2018\u2019\u201C\u201D]/;
@@ -250,67 +259,109 @@ const CURLY_QUOTES = /[\u2018\u2019\u201C\u201D]/;
  * which in a config file can be an API hash. Only a position, or the one thing a non-technical user
  * is likely to have done (typed curly quotes in TextEdit), is reported.
  */
-function jsonSyntaxProblem(text: string, error: unknown): string {
+function failOnSyntax(file: string, text: string, error: unknown): never {
   const curly = CURLY_QUOTES.exec(text);
   if (curly !== null) {
-    return `not valid JSON: curly quotes at ${lineColumn(text, curly.index)}; use plain straight quotes (")`;
+    const at = lineColumn(text, curly.index);
+    fail(`${file}: not valid JSON: curly quotes at line ${at.line}, column ${at.column}; use plain straight quotes (")`, 'errCfgQuotes', at);
   }
   const reason = error instanceof Error ? error.message : '';
   const position = /\bposition (\d+)/.exec(reason);
-  return position?.[1] === undefined
-    ? 'not valid JSON (check quotes, commas and braces near your last edit)'
-    : `not valid JSON at ${lineColumn(text, Number(position[1]))}`;
+  if (position?.[1] === undefined) fail(`${file}: not valid JSON (check quotes, commas and braces near your last edit)`, 'errCfgSyntax');
+  const at = lineColumn(text, Number(position[1]));
+  fail(`${file}: not valid JSON at line ${at.line}, column ${at.column}`, 'errCfgSyntaxAt', at);
 }
 
 function mergeApp(app: App, base: AppConfig, raw: unknown): AppConfig {
   if (raw === undefined) return { ...base, options: { ...base.options } };
-  if (!isPlainObject(raw)) fail(`apps.${app} must be an object`);
+  if (!isPlainObject(raw)) fail(`apps.${app} must be an object`, 'errCfgGroup', { setting: `apps.${app}` });
   const input = raw;
   for (const key of Object.keys(input)) {
     if (key !== 'enabled' && key !== 'options' && key !== 'maxParallelAccounts' && !(PACING_KEYS as readonly string[]).includes(key)) {
-      fail(`unknown setting "${key}" in apps.${app}`);
+      fail(`unknown setting "${key}" in apps.${app}`, 'errCfgUnknown', { setting: `apps.${app}.${key}` });
     }
   }
   const merged: AppConfig = { ...base, options: { ...base.options } };
   if (input.enabled !== undefined) {
-    if (typeof input.enabled !== 'boolean') fail(`apps.${app}.enabled must be true/false`);
+    if (typeof input.enabled !== 'boolean') fail(`apps.${app}.enabled must be true/false`, 'errCfgSwitch', { setting: `apps.${app}.enabled` });
     merged.enabled = input.enabled;
   }
   for (const key of PACING_KEYS) {
     const value = input[key];
+    const setting = `apps.${app}.${key}`;
     if (value === undefined) continue;
     if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
-      fail(`apps.${app}.${key} must be a non-negative number`);
+      fail(`${setting} must be a non-negative number`, WHOLE_NUMBER_KEYS.includes(key) ? 'errCfgCount' : 'errCfgNumber', { setting });
     }
-    if (WHOLE_NUMBER_KEYS.includes(key) && !Number.isInteger(value)) fail(`apps.${app}.${key} must be a whole number`);
+    if (WHOLE_NUMBER_KEYS.includes(key) && !Number.isInteger(value)) fail(`${setting} must be a whole number`, 'errCfgCount', { setting });
     if (!WHOLE_NUMBER_KEYS.includes(key) && value > MAX_DURATION_MS) {
-      fail(`apps.${app}.${key} must be at most ${MAX_DURATION_MS} (one year, in milliseconds)`);
+      fail(`${setting} must be at most ${MAX_DURATION_MS} (one year, in milliseconds)`, 'errCfgTooLong', { setting, max: MAX_DURATION_MS });
     }
     merged[key] = value;
   }
-  if (merged.batchSize < 1) fail(`apps.${app}.batchSize must be >= 1`);
-  if (merged.dailyCap < 1) fail(`apps.${app}.dailyCap must be >= 1`);
-  if (merged.rateLimitCooldownMs < 1) fail(`apps.${app}.rateLimitCooldownMs must be >= 1`);
+  for (const key of ['batchSize', 'dailyCap', 'rateLimitCooldownMs'] as const) {
+    if (merged[key] < 1) fail(`apps.${app}.${key} must be >= 1`, 'errCfgCount', { setting: `apps.${app}.${key}` });
+  }
   const maxParallelAccounts = input.maxParallelAccounts;
   if (maxParallelAccounts !== undefined) {
     if (typeof maxParallelAccounts !== 'number' || !Number.isInteger(maxParallelAccounts) || maxParallelAccounts < 1) {
-      fail(`apps.${app}.maxParallelAccounts must be a whole number >= 1`);
+      fail(`apps.${app}.maxParallelAccounts must be a whole number >= 1`, 'errCfgCount', { setting: `apps.${app}.maxParallelAccounts` });
     }
     if (app === 'viber' && maxParallelAccounts > 1) {
-      fail('apps.viber.maxParallelAccounts must be 1: all Viber accounts share the one Android device');
+      fail('apps.viber.maxParallelAccounts must be 1: all Viber accounts share the one Android device', 'errCfgViberOne');
     }
     merged.maxParallelAccounts = maxParallelAccounts;
   }
   if (input.options !== undefined) {
-    if (!isPlainObject(input.options)) fail(`apps.${app}.options must be an object`);
+    if (!isPlainObject(input.options)) fail(`apps.${app}.options must be an object`, 'errCfgGroup', { setting: `apps.${app}.options` });
     Object.assign(merged.options, input.options);
   }
   return merged;
 }
 
+/**
+ * The settings in a config document of the current version, checked and completed with the defaults; `dataDir` is still as
+ * written. Throws a `Config error` on the first setting that cannot be used. Whatever writes a config runs it first: a
+ * file it refuses would keep every command, the menu included, from starting.
+ */
+export function readConfigObject(raw: Record<string, unknown>): Config {
+  for (const key of Object.keys(raw)) {
+    if (!TOP_LEVEL_KEYS.includes(key)) fail(`unknown setting "${key}"`, 'errCfgUnknown', { setting: key });
+  }
+  const defaultRegion = raw.defaultRegion ?? 'VN';
+  if (typeof defaultRegion !== 'string' || !/^[A-Z]{2}$/.test(defaultRegion)) {
+    fail('defaultRegion must be a 2-letter country code such as "VN"', 'errCfgRegion');
+  }
+  // "UK" is not ISO (the United Kingdom is "GB"): an unknown code would silently mark every
+  // national number in the CSV invalid.
+  if (!lp().isSupportedCountry(defaultRegion)) fail(`defaultRegion "${defaultRegion}" is not a known country code (for example VN, SG, US, GB)`, 'errCfgRegion');
+  const dataDir = raw.dataDir ?? './data';
+  if (typeof dataDir !== 'string' || dataDir.trim() === '') fail('dataDir must be a non-empty string', 'errCfgDataDir');
+  const maxAgeDays = raw.maxAgeDays ?? 30;
+  if (typeof maxAgeDays !== 'number' || !Number.isFinite(maxAgeDays) || maxAgeDays < 0) {
+    fail('maxAgeDays must be a non-negative number', 'errCfgNumber', { setting: 'maxAgeDays' });
+  }
+  const theme = (raw.theme ?? 'auto') as ThemeMode;
+  if (!(THEME_MODES as readonly string[]).includes(theme)) fail(`theme must be one of ${THEME_MODES.join(', ')}`, 'errCfgTheme', { choices: THEME_MODES.join(', ') });
+
+  const rawApps = raw.apps ?? {};
+  if (!isPlainObject(rawApps)) fail('apps must be an object', 'errCfgGroup', { setting: 'apps' });
+  for (const key of Object.keys(rawApps)) {
+    if (!(APPS as readonly string[]).includes(key)) fail(`unknown app "${key}" in apps`, 'errCfgUnknown', { setting: `apps.${key}` });
+  }
+  const apps = {} as Record<App, AppConfig>;
+  for (const app of APPS) apps[app] = mergeApp(app, DEFAULT_APPS[app], rawApps[app]);
+  return { defaultRegion, dataDir, maxAgeDays, theme, apps };
+}
+
 /** Config file that `loadConfig(path, home)` reads: an explicit `path` is cwd-relative, else `<home or cwd>/checker.config.json`. */
 export function configFilePath(path?: string, home?: string): string {
   return path !== undefined ? resolve(path) : join(home === undefined ? process.cwd() : resolve(home), DEFAULT_CONFIG_FILE);
+}
+
+function sayUpgraded(backup: string): void {
+  // A path from the user's disk can carry ESC/CR/LF/bidi: print a bounded, stripped copy.
+  process.stderr.write(`Config migrated to format version ${CURRENT_CONFIG_VERSION}. The previous file was kept at ${terminalSafe(backup, 512)}\n`);
 }
 
 /**
@@ -321,10 +372,10 @@ export function configFilePath(path?: string, home?: string): string {
  * `dataDir` is anchored at `<home>`. An explicit `path` is always cwd-relative.
  *
  * A file with an older `configVersion` (absent = 1) is upgraded in place: the original is kept
- * as `checker.config.json.v<old>.bak` (mode 0600, never overwritten) and one stderr line names
- * the backup, so menu users see it too. A newer `configVersion` fails instead of downgrading.
+ * as `checker.config.json.v<old>.bak` (mode 0600, never overwritten) and `onUpgrade` hears its
+ * name; by default one stderr line says it. A newer `configVersion` fails instead of downgrading.
  */
-export function loadConfig(path?: string, home?: string): Config {
+export function loadConfig(path?: string, home?: string, onUpgrade: (backup: string) => void = sayUpgraded): Config {
   const base = home === undefined ? process.cwd() : resolve(home);
   const file = configFilePath(path, home);
   let raw: Record<string, unknown> = {};
@@ -333,19 +384,19 @@ export function loadConfig(path?: string, home?: string): Config {
     try {
       text = readFileSync(file, 'utf8');
     } catch (error) {
-      fail(`${file}: cannot read (${(error as NodeJS.ErrnoException).code ?? 'read error'})`);
+      fail(`${file}: cannot read (${(error as NodeJS.ErrnoException).code ?? 'read error'})`, 'errCfgRead');
     }
     try {
       // Notepad and some exporters save UTF-8 with a byte order mark, which JSON.parse rejects.
       raw = JSON.parse(text.replace(/^\uFEFF/, '')) as Record<string, unknown>;
     } catch (error) {
-      fail(`${file}: ${jsonSyntaxProblem(text, error)}`);
+      failOnSyntax(file, text, error);
     }
   } else if (path !== undefined) {
-    fail(`${file} not found`);
+    fail(`${file} not found`, 'fileNotFound', { path: file });
   }
 
-  if (!isPlainObject(raw)) fail(`${file} must contain a JSON object`);
+  if (!isPlainObject(raw)) fail(`${file} must contain a JSON object`, 'errCfgShape');
   // An older file upgrades in memory first; it is only replaced once the result validates below,
   // so a bad setting never turns a readable file into a rewritten broken one.
   let upgrade: { version: number; text: string } | undefined;
@@ -355,35 +406,10 @@ export function loadConfig(path?: string, home?: string): Config {
       if (version < CURRENT_CONFIG_VERSION) upgrade = { version, text };
       raw = migrateConfigObject(raw);
     } catch (error) {
-      fail(`${file}: ${(error as Error).message}`);
+      throw reworded(error, `Config error: ${file}: ${(error as Error).message}`);
     }
   }
-  for (const key of Object.keys(raw)) {
-    if (!TOP_LEVEL_KEYS.includes(key)) fail(`unknown setting "${key}"`);
-  }
-  const defaultRegion = raw.defaultRegion ?? 'VN';
-  if (typeof defaultRegion !== 'string' || !/^[A-Z]{2}$/.test(defaultRegion)) {
-    fail('defaultRegion must be a 2-letter country code such as "VN"');
-  }
-  // "UK" is not ISO (the United Kingdom is "GB"): an unknown code would silently mark every
-  // national number in the CSV invalid.
-  if (!lp().isSupportedCountry(defaultRegion)) fail(`defaultRegion "${defaultRegion}" is not a known country code (for example VN, SG, US, GB)`);
-  const dataDir = raw.dataDir ?? './data';
-  if (typeof dataDir !== 'string' || dataDir.trim() === '') fail('dataDir must be a non-empty string');
-  const maxAgeDays = raw.maxAgeDays ?? 30;
-  if (typeof maxAgeDays !== 'number' || !Number.isFinite(maxAgeDays) || maxAgeDays < 0) {
-    fail('maxAgeDays must be a non-negative number');
-  }
-  const theme = (raw.theme ?? 'auto') as ThemeMode;
-  if (!(THEME_MODES as readonly string[]).includes(theme)) fail(`theme must be one of ${THEME_MODES.join(', ')}`);
-
-  const rawApps = raw.apps ?? {};
-  if (!isPlainObject(rawApps)) fail('apps must be an object');
-  for (const key of Object.keys(rawApps)) {
-    if (!(APPS as readonly string[]).includes(key)) fail(`unknown app "${key}" in apps`);
-  }
-  const apps = {} as Record<App, AppConfig>;
-  for (const app of APPS) apps[app] = mergeApp(app, DEFAULT_APPS[app], rawApps[app]);
+  const config = readConfigObject(raw);
 
   if (upgrade !== undefined) {
     let backup: string;
@@ -391,15 +417,12 @@ export function loadConfig(path?: string, home?: string): Config {
       backup = writeConfigBackup(file, upgrade.version, upgrade.text);
       writePrivateFileAtomic(file, `${JSON.stringify(raw, null, 2)}\n`);
     } catch (error) {
-      fail(`${file}: cannot save the upgraded config (${(error as NodeJS.ErrnoException).code ?? 'write error'})`);
+      fail(`${file}: cannot save the upgraded config (${(error as NodeJS.ErrnoException).code ?? (error as Error).message})`, 'errCfgNotUpgraded');
     }
-    // A path from the user's disk can carry ESC/CR/LF/bidi: print a bounded, stripped copy.
-    process.stderr.write(
-      `Config migrated to format version ${CURRENT_CONFIG_VERSION}. The previous file was kept at ${terminalSafe(backup, 512)}\n`,
-    );
+    onUpgrade(backup);
   }
 
-  return { defaultRegion, dataDir: resolve(base, dataDir), maxAgeDays, theme, apps };
+  return { ...config, dataDir: resolve(base, config.dataDir) };
 }
 
 /** Account names become directory names, so keep them to a safe alphabet. */
@@ -407,7 +430,9 @@ const ACCOUNT_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
 
 export function assertAccountName(name: string): void {
   if (!ACCOUNT_NAME_PATTERN.test(name)) {
-    throw new Error(`Invalid account name "${name}": use 1-32 letters, digits, "-" or "_", starting with a letter or digit`);
+    throw new UserError('accountNameInvalid', [], {
+      message: `Invalid account name "${name}": use 1-32 letters, digits, "-" or "_", starting with a letter or digit`,
+    });
   }
 }
 

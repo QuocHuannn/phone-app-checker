@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { describe, expect, it } from 'vitest';
-import { openUrl, revealPath, TELEGRAM_APPS_URL } from '../src/open-url.ts';
+import { openFile, openUrl, revealPath, TELEGRAM_APPS_URL } from '../src/open-url.ts';
 
 interface Call {
   command: string;
@@ -11,21 +11,17 @@ interface Call {
 /** A spawner that records the call and ends the "process" with `exit` (or an error). */
 function fakeSpawn(outcome: { exit?: number; error?: Error; throws?: Error } = { exit: 0 }) {
   const calls: Call[] = [];
-  let unrefs = 0;
   const spawn = (command: string, args: string[], options: unknown) => {
     calls.push({ command, args, options });
     if (outcome.throws) throw outcome.throws;
-    const child = new EventEmitter() as EventEmitter & { unref: () => void };
-    child.unref = () => {
-      unrefs += 1;
-    };
+    const child = new EventEmitter();
     queueMicrotask(() => {
       if (outcome.error) child.emit('error', outcome.error);
       else child.emit('exit', outcome.exit ?? 0);
     });
     return child as never;
   };
-  return { calls, spawn: spawn as never, unrefs: () => unrefs };
+  return { calls, spawn: spawn as never };
 }
 
 describe('openUrl', () => {
@@ -33,7 +29,6 @@ describe('openUrl', () => {
     const f = fakeSpawn();
     await expect(openUrl(TELEGRAM_APPS_URL, { platform: 'darwin', stdoutIsTTY: true, spawn: f.spawn })).resolves.toBe(true);
     expect(f.calls).toEqual([{ command: '/usr/bin/open', args: ['https://my.telegram.org/apps'], options: { stdio: 'ignore', detached: true } }]);
-    expect(f.unrefs()).toBe(1);
   });
 
   it('never starts anything when stdout is not a terminal (scripts, pipes, cron)', async () => {
@@ -79,7 +74,6 @@ describe('revealPath', () => {
     const f = fakeSpawn();
     await expect(revealPath('/tmp/report.csv', { platform: 'darwin', stdoutIsTTY: true, spawn: f.spawn })).resolves.toBe(true);
     expect(f.calls).toEqual([{ command: '/usr/bin/open', args: ['-R', '/tmp/report.csv'], options: { stdio: 'ignore', detached: true } }]);
-    expect(f.unrefs()).toBe(1);
   });
 
   it('never starts anything when stdout is not a terminal, on another platform, or for an empty path', async () => {
@@ -102,5 +96,17 @@ describe('revealPath', () => {
       const f = fakeSpawn(outcome);
       await expect(revealPath('/tmp/report.csv', { platform: 'darwin', stdoutIsTTY: true, spawn: f.spawn })).resolves.toBe(false);
     }
+  });
+});
+
+describe('openFile', () => {
+  it('opens a table with the program the user has for it, and nothing that could be a program', async () => {
+    const f = fakeSpawn();
+    const deps = { platform: 'darwin', stdoutIsTTY: true, spawn: f.spawn } as const;
+    await expect(openFile('/tmp/khách-ket-qua.xlsx', deps)).resolves.toBe(true);
+    expect(f.calls).toEqual([{ command: '/usr/bin/open', args: ['/tmp/khách-ket-qua.xlsx'], options: { stdio: 'ignore', detached: true } }]);
+    for (const path of ['/Applications/Calculator.app', '/tmp/run.command', '/tmp/a.xlsx.sh', '']) await expect(openFile(path, deps)).resolves.toBe(false);
+    await expect(openFile('/tmp/a.csv', { ...deps, platform: 'linux' })).resolves.toBe(false);
+    expect(f.calls).toHaveLength(1);
   });
 });

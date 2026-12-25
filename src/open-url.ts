@@ -11,7 +11,7 @@ export interface OpenUrlDeps {
   /** Whether stdout is a terminal: a script or a pipe never gets a browser window. */
   stdoutIsTTY?: boolean;
   /** Process spawner (a test seam). */
-  spawn?: (command: string, args: string[], options: { stdio: 'ignore'; detached: true }) => Pick<ChildProcess, 'once' | 'unref'>;
+  spawn?: (command: string, args: string[], options: { stdio: 'ignore'; detached: true }) => Pick<ChildProcess, 'once'>;
 }
 
 /**
@@ -29,7 +29,28 @@ export function openUrl(url: string, deps: OpenUrlDeps = {}): Promise<boolean> {
     const child = start('/usr/bin/open', [url], { stdio: 'ignore', detached: true });
     child.once('error', () => resolve(false));
     child.once('exit', (code) => resolve(code === 0));
-    child.unref();
+  } catch {
+    resolve(false);
+  }
+  return promise;
+}
+
+/** Whether this computer has a known way to open a file and to show it in its folder. */
+export function canOpenFiles(platform: NodeJS.Platform = process.platform): boolean {
+  return platform === 'darwin';
+}
+
+/** Run macOS `/usr/bin/open`, no shell involved (the path is one argument); true when it accepted the path. */
+function openPath(args: string[], deps: OpenUrlDeps): Promise<boolean> {
+  const tty = deps.stdoutIsTTY ?? process.stdout.isTTY === true;
+  if (!canOpenFiles(deps.platform) || !tty || args.at(-1) === '') return Promise.resolve(false);
+  const start = deps.spawn ?? spawn;
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  try {
+    // Never unref'd: nothing else keeps the menu running while it waits for the answer, so the whole program would end here.
+    const child = start('/usr/bin/open', args, { stdio: 'ignore', detached: true });
+    child.once('error', () => resolve(false));
+    child.once('exit', (code) => resolve(code === 0));
   } catch {
     resolve(false);
   }
@@ -37,24 +58,17 @@ export function openUrl(url: string, deps: OpenUrlDeps = {}): Promise<boolean> {
 }
 
 /**
- * Reveal `path` in Finder with macOS `/usr/bin/open -R`, no shell involved (the path is one argument).
- * Resolves true when `open` accepted it. Refuses (false, nothing started) on other platforms and when
- * stdout is not a terminal — the caller then prints the folder path instead. Any existing path is
- * allowed: the report location was already validated when it was written.
+ * Show `path` in its folder (Finder). Resolves false, with nothing started, on a platform without a known way and when
+ * stdout is not a terminal - the caller then prints the path instead. Any existing path is allowed: showing runs nothing.
  */
 export function revealPath(path: string, deps: OpenUrlDeps = {}): Promise<boolean> {
-  const platform = deps.platform ?? process.platform;
-  const tty = deps.stdoutIsTTY ?? process.stdout.isTTY === true;
-  if (platform !== 'darwin' || !tty || path === '') return Promise.resolve(false);
-  const start = deps.spawn ?? spawn;
-  const { promise, resolve } = Promise.withResolvers<boolean>();
-  try {
-    const child = start('/usr/bin/open', ['-R', path], { stdio: 'ignore', detached: true });
-    child.once('error', () => resolve(false));
-    child.once('exit', (code) => resolve(code === 0));
-    child.unref();
-  } catch {
-    resolve(false);
-  }
-  return promise;
+  return openPath(['-R', path], deps);
+}
+
+/** Tables only: opening any other kind of file could start a program. */
+const OPENABLE = /\.(?:xlsx|csv)$/i;
+
+/** Open a table in the program the user has for it. Resolves false like `revealPath`, and for anything that is not a table. */
+export function openFile(path: string, deps: OpenUrlDeps = {}): Promise<boolean> {
+  return OPENABLE.test(path) ? openPath([path], deps) : Promise.resolve(false);
 }

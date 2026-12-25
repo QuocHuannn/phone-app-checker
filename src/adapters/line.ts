@@ -1,12 +1,14 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Writable } from 'node:stream';
-import { createInterface } from 'node:readline/promises';
 import { BaseClient } from '@evex/linejs/base';
 import { FileStorage } from '@evex/linejs/storage';
-import { translator, type Translator } from '../i18n/index.ts';
+import { translator, type Lang } from '../i18n/index.ts';
+import { askHidden, askVisible } from '../prompt.ts';
 import { QrScreen } from '../qr.ts';
+import { UserError } from '../user-error.ts';
+import { assertNotStopped, untilStopped } from './login-stop.ts';
 import { askOneByOne } from './one-by-one.ts';
+import { reasonIn } from './reason.ts';
 import {
   AccountBanned,
   RateLimited,
@@ -16,6 +18,7 @@ import {
   type PhoneNumber,
   type Session,
   maskPhone,
+  terminalSafe,
 } from '../types.ts';
 
 const SETUP_DOC = 'docs/line-setup.md';
@@ -102,7 +105,7 @@ function readStringOption(ctx: AdapterContext, key: string): string | undefined 
   const value = ctx.options[key];
   if (value === undefined) return undefined;
   if (typeof value !== 'string') {
-    throw new Error(`apps.line.options.${key} must be a string. See ${SETUP_DOC}.`);
+    throw new UserError('errAppOption', [{ setting: `apps.line.options.${key}` }], { message: `apps.line.options.${key} must be a string. See ${SETUP_DOC}.` });
   }
   return value;
 }
@@ -110,9 +113,9 @@ function readStringOption(ctx: AdapterContext, key: string): string | undefined 
 function readLoginMode(ctx: AdapterContext): LoginMode {
   const value = readStringOption(ctx, 'loginMode') ?? 'qr';
   if (!isLoginMode(value)) {
-    throw new Error(
-      `Unsupported LINE login mode "${value}". Set apps.line.options.loginMode to "qr" or "password". See ${SETUP_DOC}.`,
-    );
+    throw new UserError('errAppOption', [{ setting: 'apps.line.options.loginMode' }], {
+      message: `Unsupported LINE login mode "${value}". Set apps.line.options.loginMode to "qr" or "password". See ${SETUP_DOC}.`,
+    });
   }
   return value;
 }
@@ -120,9 +123,9 @@ function readLoginMode(ctx: AdapterContext): LoginMode {
 function readDevice(ctx: AdapterContext): LineDevice {
   const value = readStringOption(ctx, 'device') ?? 'DESKTOPWIN';
   if (!isLineDevice(value)) {
-    throw new Error(
-      `Unsupported LINE device "${value}". Set apps.line.options.device to one of ${DEVICES.join(', ')}. See ${SETUP_DOC}.`,
-    );
+    throw new UserError('errAppOption', [{ setting: 'apps.line.options.device' }], {
+      message: `Unsupported LINE device "${value}". Set apps.line.options.device to one of ${DEVICES.join(', ')}. See ${SETUP_DOC}.`,
+    });
   }
   return value;
 }
@@ -170,37 +173,21 @@ function loadAuth(ctx: AdapterContext): SavedAuth {
   return { authToken, device };
 }
 
-/** Prompt on the terminal; `hidden` suppresses echo (passwords). */
-async function prompt(question: string, hidden = false): Promise<string> {
+/** Ask one of the login details; `ask` decides whether the answer is shown. */
+async function prompt(ask: (question: string) => Promise<string>, question: string): Promise<string> {
   if (!process.stdin.isTTY) {
     throw new Error(`LINE login needs an interactive terminal (stdin is not a TTY). See ${SETUP_DOC}.`);
   }
-  let muted = false;
-  const output = new Writable({
-    write(chunk, encoding, callback) {
-      if (!muted) process.stdout.write(chunk, encoding);
-      callback();
-    },
-  });
-  const rl = createInterface({ input: process.stdin, output, terminal: true });
-  try {
-    const pending = rl.question(question);
-    muted = hidden;
-    const answer = await pending;
-    if (hidden) process.stdout.write('\n');
-    return answer.trim();
-  } finally {
-    rl.close();
-  }
+  return (await ask(question)).trim();
 }
 
 /**
  * Make library or server text safe to show. linejs up to 3.6.5 puts every response header, including the next
  * access token, and the response body into its message, so those parts are cut off; whatever still looks like a
- * token, key or phone number (a long unbroken run) is masked.
+ * token, key or phone number (a long unbroken run) is masked. Control characters go first: they could split such a run.
  */
 function scrub(text: string): string {
-  return text
+  return terminalSafe(text, Number.POSITIVE_INFINITY)
     .replace(/\s*\b(?:headers|body)=[\s\S]*$/i, '')
     .replace(/[A-Za-z0-9+/_=.:-]{24,}/g, '***')
     .replace(/\+?\d{7,}/g, '***');
@@ -251,7 +238,7 @@ function classify(facts: ErrorFacts): ErrorClass {
 }
 
 function describe(facts: ErrorFacts): string {
-  const parts = [facts.code ?? facts.type ?? 'unknown error'];
+  const parts = [terminalSafe(facts.code ?? facts.type ?? 'unknown error', 60)];
   if (facts.reason) parts.push(scrub(facts.reason).slice(0, 120));
   return parts.join(': ');
 }
@@ -283,8 +270,9 @@ function sessionError(error: unknown, ctx: AdapterContext, lookup?: { e164: stri
 }
 
 /** Why a login failed before LINE issued a token, with what to do next. */
-function loginError(error: unknown, mode: LoginMode, say: Translator): Error {
-  const reason = reasonOf(error);
+function loginError(error: unknown, mode: LoginMode, lang: Lang | undefined): Error {
+  const say = translator(lang);
+  const reason = reasonIn(lang, error, reasonOf(error));
   if (isServiceFailure(error)) return new Error(say('lineErrService'));
   const facts = errorFacts(error);
   // linejs reports a code nobody scanned as its own TimeoutError; the last long poll can end the same way.
@@ -308,9 +296,16 @@ function loginError(error: unknown, mode: LoginMode, say: Translator): Error {
  * because LINE ends it when it issues a new one.
  */
 function createClient(ctx: AdapterContext, device: LineDevice, onToken: (authToken: string) => void): BaseClient {
+  const { signal } = ctx;
   // LINE's encrypted gateway has answered empty 404s since 2026-11-18; linejs' maintainers advise the
   // ordinary endpoint until it recovers (evex-dev/linejs#280). That is still HTTPS.
-  const client = new BaseClient({ device, storage: createStorage(ctx.accountDir), legy: { encrypted: false } });
+  const client = new BaseClient({
+    device,
+    storage: createStorage(ctx.accountDir),
+    legy: { encrypted: false },
+    // linejs has no way to end a login that waits for a scan, so its requests are ended.
+    ...(signal === undefined ? {} : { fetch: async (request: Request) => fetch(request, { signal: AbortSignal.any([request.signal, signal]) }) }),
+  });
   client.on('update:authtoken', onToken);
   return client;
 }
@@ -328,8 +323,9 @@ class LineSession implements Session {
     this.ctx = ctx;
   }
 
-  async check(numbers: PhoneNumber[]): Promise<Map<string, CheckStatus>> {
+  async check(numbers: PhoneNumber[], stop?: AbortSignal): Promise<Map<string, CheckStatus>> {
     return askOneByOne(numbers, {
+      stop,
       ask: (e164) => this.lookUp(e164),
       explain: (error, e164, partial) => sessionError(error, this.ctx, { e164, partial }),
     });
@@ -361,30 +357,31 @@ export const lineAdapter: Adapter = {
     const mode = readLoginMode(ctx);
     const device = readDevice(ctx);
     const say = translator(ctx.lang);
-    const screen = new QrScreen({ lang: ctx.lang, write: ctx.log });
+    const screen = new QrScreen({ lang: ctx.lang, write: ctx.log, ...(ctx.signal === undefined ? {} : { waiting: say('spinWaitingLeave') }) });
     let qrCount = 0;
 
     const credentials =
       mode === 'password'
-        ? { email: await prompt(say('lineEmailPrompt')), password: await prompt(say('linePasswordPrompt'), true) }
+        ? { email: await prompt(askVisible, say('lineEmailPrompt')), password: await prompt(askHidden, say('linePasswordPrompt')) }
         : undefined;
 
     let saved = false;
     const client = createClient(ctx, device, (authToken) => {
-      if (!authToken) return;
+      if (!authToken || (!saved && ctx.signal?.aborted === true)) return;
       saveAuth(ctx.accountDir, { authToken, device });
       saved = true;
     });
     client.on('qrcall', (url) => {
+      if (ctx.signal?.aborted === true) return;
       qrCount += 1;
       if (qrCount === 1) ctx.log(say('lineQrTitle'));
       // The link is part of the block the screen redraws, so rotating or removing the code removes it too.
-      const link = say('lineQrUrl', { url });
+      const link = say('lineQrUrl', { url: terminalSafe(url, Number.POSITIVE_INFINITY) });
       screen.show(url, qrCount > 1 ? `${say('qrRefreshed', { count: qrCount })}\n${link}` : link);
     });
     client.on('pincall', (pin) => {
       screen.clear();
-      ctx.log(say('linePin', { pin }));
+      ctx.log(say('linePin', { pin: terminalSafe(pin, 40) }));
     });
 
     // The saved login keeps its refresh token in this file; a login that fails must leave it as it was.
@@ -399,17 +396,17 @@ export const lineAdapter: Adapter = {
     };
     try {
       // Neither call asks for the profile afterwards, as linejs' own helpers do: nothing here needs it.
-      if (credentials === undefined) await client.loginProcess.withQrCode({});
-      else await client.loginProcess.withPassword(credentials);
-      if (!saved) throw new Error('LINE issued no access token');
+      await untilStopped(ctx.signal, credentials === undefined ? client.loginProcess.withQrCode({}) : client.loginProcess.withPassword(credentials));
+      if (!saved) throw new Error('LINE issued no access token'); // `loginError` below puts it into words.
     } catch (error) {
       if (!saved) {
         writePrivateFile(storageFile, storageBefore);
-        throw loginError(error, mode, say);
+        assertNotStopped(ctx.signal);
+        throw loginError(error, mode, ctx.lang);
       }
       // LINE has issued the token and it is on disk. Failing now would make a first login throw it away
       // and send the person back to the QR code, which ends this very session.
-      ctx.log(say('lineSavedUnchecked', { reason: reasonOf(error) }));
+      if (ctx.signal?.aborted !== true) ctx.log(say('lineSavedUnchecked', { reason: reasonIn(ctx.lang, error, reasonOf(error)) }));
     } finally {
       screen.clear();
       console.log = consoleLog;

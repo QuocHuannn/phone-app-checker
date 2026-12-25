@@ -265,7 +265,7 @@ export class QrScreen {
     const ui = createUi(this.stream, this.env);
     if (!ui.rich) return;
     const frames = ui.icons.spinner;
-    const line = (): string => ui.cyan(truncate(`${frames[this.waitFrame++ % frames.length] as string} ${text}`, ui.columns - 1, ui.icons.ellipsis));
+    const line = (): string => ui.accent(truncate(`${frames[this.waitFrame++ % frames.length] as string} ${text}`, ui.columns - 1, ui.icons.ellipsis));
     this.stream.write(`${line()}\n`);
     this.shownRows = (this.shownRows ?? 0) + 1;
     this.waitTimer = setInterval(() => this.stream.write(`\u001b[1A\r\u001b[2K${line()}\n`), 120);

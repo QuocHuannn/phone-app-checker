@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { inspect } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { phoneHash, threemaAdapter } from '../src/adapters/threema.ts';
-import { AccountBanned, LookupFailed, RateLimited, type AdapterContext, type PhoneNumber } from '../src/types.ts';
+import { PromptCancelled } from '../src/prompt.ts';
+import { AccountBanned, LookupFailed, LookupStopped, RateLimited, type AdapterContext, type PhoneNumber } from '../src/types.ts';
 
 // Test doubles for the two hidden/visible prompts only; the adapter, its HTTP mapping and its file writes are real.
 const prompts = vi.hoisted(() => ({
@@ -13,7 +14,8 @@ const prompts = vi.hoisted(() => ({
   asked: [] as string[],
 }));
 
-vi.mock('../src/prompt.ts', () => ({
+vi.mock('../src/prompt.ts', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   askVisible: async (question: string) => {
     prompts.asked.push(question);
     return prompts.visible.shift() ?? '';
@@ -154,6 +156,14 @@ describe('threema check()', () => {
     expect(result.get(A.e164)).toBe('yes');
     expect(result.get(B.e164)).toBe('not_found');
     expect(requests).toHaveLength(2);
+  });
+
+  it('asks nobody else once the run was stopped, and says who was not asked', async () => {
+    const stop = new AbortController();
+    vi.stubGlobal('fetch', async () => (stop.abort(), reply(200, 'ABCD1234')));
+    const error = await (await session()).check([A, B], stop.signal).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(LookupStopped);
+    expect(error).toMatchObject({ partial: new Map([[A.e164, 'yes']]), unasked: [B.e164] });
   });
 
   it.each(['', 'short', 'ABCD12345', 'abcd1234', '<html>error</html>'])('refuses a 200 whose body is not a Threema ID (%j)', async (body) => {
@@ -315,7 +325,7 @@ describe('threema login()', () => {
   it.each([
     ['a refusal', reply(401), 'Threema từ chối Gateway ID hoặc mã bí mật; chưa lưu gì'],
     ['a server error', reply(500), 'Threema Gateway trả về HTTP 500'],
-    ['a network failure', new Error('getaddrinfo ENOTFOUND'), 'Không kết nối được tới Threema Gateway (getaddrinfo ENOTFOUND)'],
+    ['a network failure', new Error('getaddrinfo ENOTFOUND'), 'Không kết nối được tới Threema Gateway (ENOTFOUND)'],
   ])('explains %s in the language of the login', async (_name, answered, wanted) => {
     replies = [answered];
     answer(GATEWAY_ID, SECRET);
@@ -360,4 +370,33 @@ describe('threema login()', () => {
     expect(requests).toEqual([]);
     expect(existsSync(join(dir, 'credentials.json'))).toBe(false);
   });
+});
+
+describe('leaving a threema login', () => {
+  it.each(['while Threema is asked', 'just as Threema says yes'])('%s saves nothing, also when it is stopped twice', async (when) => {
+    const stop = new AbortController();
+    let sent: AbortSignal | null | undefined;
+    vi.stubGlobal('fetch', async (_input: URL, init?: RequestInit) => {
+      sent = init?.signal;
+      stop.abort();
+      stop.abort();
+      return when.startsWith('just') ? reply(200, '42') : new Promise(() => {});
+    });
+    prompts.visible.push(GATEWAY_ID);
+    prompts.hidden.push(SECRET);
+    await expect(threemaAdapter.login({ ...ctx(), signal: stop.signal })).rejects.toBeInstanceOf(PromptCancelled);
+    expect(sent?.aborted).toBe(true);
+    expect(existsSync(join(dir, 'credentials.json'))).toBe(false);
+  });
+});
+
+it('a network error is shown without control characters', async () => {
+  vi.stubGlobal('fetch', async () => {
+    throw new Error('refused \u001b]0;X\u0007by \u001b[2Jproxy');
+  });
+  prompts.visible.push(GATEWAY_ID);
+  prompts.hidden.push(SECRET);
+  const error = await threemaAdapter.login(ctx()).catch((caught: unknown) => caught);
+  expect((error as Error).message).toMatch(/refused\s+by\s+proxy/);
+  expect((error as Error).message).not.toMatch(/[\u001b\u0007]/);
 });

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Clean-room verification of the macOS portable release archive (checks V1-V20).
+# Clean-room verification of the macOS portable release archive (checks V1-V21).
 # Usage: npm run release:verify [-- path/to/phone-app-checker-<version>-macos-arm64.tar.gz]
 # Everything runs inside a temp directory with an empty environment (no Node on PATH, temp HOME whose
 # data path contains a space, simulated browser quarantine, installed bundle read-only while it is used).
@@ -7,6 +7,7 @@ set -euo pipefail
 
 SYSTEM_PATH=/usr/bin:/bin:/usr/sbin:/sbin
 MARK_BEGIN='# >>> phone-app-checker >>>'
+LAUNCHER_MARK='# phone-app-checker launcher: created by install.sh, removed by uninstall.sh'
 QUARANTINE_VALUE='0083;5f5e1000;Safari;00000000-0000-0000-0000-000000000000'
 # Documented minimum macOS; keep equal to MACOS_FLOOR in scripts/build-release.sh.
 MACOS_FLOOR=13.5
@@ -46,6 +47,8 @@ sha_of() {
 main() {
   root="$(cd -P "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
   [ "$(uname -s)" = "Darwin" ] || { printf 'verify-release: macOS only.\n' >&2; exit 1; }
+  # shellcheck source=scripts/native-code.sh
+  . "$root/scripts/native-code.sh"
 
   if [ "$#" -gt 0 ]; then
     archive_arg="$1"
@@ -79,6 +82,7 @@ main() {
   base="$T/home/Applications/phone-app-checker"
   data_home="$T/home/Library/Application Support/phone-app-checker"
   link="$T/home/.local/bin/phone-app-checker"
+  launcher="$T/home/Applications/Phone App Checker.command"
   bundle="$T/dl/$name"
   log="$T/last.log"
 
@@ -95,13 +99,13 @@ main() {
     "$name/uninstall.sh" "$name/INSTALL.md" "$name/INSTALL.vi.md" "$name/LICENSE" "$name/THIRD_PARTY_LICENSES.md" \
     "$name/VERSION" "$name/app/BUILD-INFO.json" \
     "$name/app/bin/phone-app-checker.js" "$name/app/src/cli.js" "$name/app/checker.config.example.json" \
-    "$name/app/node_modules/better-sqlite3/build/Release/better_sqlite3.node"; do
+    "$name/app/release/stubs/better-sqlite3/index.js"; do
     grep -qxF "$required" "$T/listing.txt" || fail $id $label "missing from archive: $required"
   done
   forbidden="$(grep -E -e '/checker\.config\.json$' -e '\.csv$' -e '/\.env(\.[^/]*)?/?$' -e '\.map$' -e '/\.DS_Store$' \
     -e "^$name/data(/|$)" -e "^$name/app/data(/|$)" -e "^$name/app/tests(/|$)" \
     -e "^$name/app/node_modules/vitest(/|$)" -e "^$name/app/node_modules/typescript(/|$)" \
-    -e "^$name/app/(src|bin)/.*\.ts$" "$T/listing.txt" || true)"
+    -e "^$name/app/(src|bin)/.*\.ts$" -e '\.(node|dylib|so|dll|exe)$' "$T/listing.txt" || true)"
   [ -z "$forbidden" ] || fail $id $label "forbidden entries in archive: $(printf '%s' "$forbidden" | head -n 5 | tr '\n' ' ')"
   # streaming verbose listing: modes, entry types, link confinement (no extraction, no size limit)
   tar -tzvf "$archive" >"$T/listing-verbose.txt" || fail $id $label "tar -tzvf failed"
@@ -114,7 +118,7 @@ main() {
   tar -xzf "$archive" -C "$T/dl" || fail $id $label "tar -xzf failed"
   [ -d "$bundle" ] || fail $id $label "archive does not unpack to $name/"
   find "$bundle" -exec xattr -s -w com.apple.quarantine "$QUARANTINE_VALUE" {} + >"$log" 2>&1 || fail $id $label "cannot set quarantine attribute" "$log"
-  for probe in "$bundle/install.sh" "$bundle/runtime/bin/node" "$bundle/app/node_modules/better-sqlite3/build/Release/better_sqlite3.node"; do
+  for probe in "$bundle/install.sh" "$bundle/runtime/bin/node" "$bundle/app/bin/phone-app-checker.js"; do
     xattr -p com.apple.quarantine "$probe" >/dev/null 2>&1 || fail $id $label "quarantine attribute not present on $probe"
   done
   pass $id $label
@@ -143,17 +147,17 @@ main() {
   esac
   pass $id $label
 
-  # --- V6 quarantine cleared, node signature intact ----------------------------
+  # --- V6 quarantine cleared, node signature intact, nothing else to sign ------
   id=V6 label=quarantine-cleared
   if xattr -lr "$installed" 2>/dev/null | grep -q 'com.apple.quarantine'; then fail $id $label "quarantine attribute left in $installed"; fi
   codesign --verify --strict "$installed/runtime/bin/node" >"$log" 2>&1 || fail $id $label "codesign --verify failed on installed node" "$log"
   cmp -s "$installed/runtime/bin/node" "$bundle/runtime/bin/node" || fail $id $label "installed node differs from the archive's"
-  while IFS= read -r -d '' lib; do
-    case "$(file -b "$lib")" in
-      *Mach-O*arm64*) ;;
-      *) fail $id $label "not an arm64 Mach-O: ${lib#"$bundle"/}" ;;
-    esac
-  done < <(find "$bundle/runtime/bin" "$bundle/app/node_modules" -type f \( -name 'node' -o -name '*.node' -o -name '*.dylib' \) -print0)
+  native_files "$bundle" >"$log" || fail $id $label "cannot list the native code in the archive"
+  [ "$(cat "$log")" = "runtime/bin/node" ] || fail $id $label "runtime/bin/node is not the only machine code in the archive" "$log"
+  case "$(file -b "$bundle/runtime/bin/node")" in
+    *Mach-O*arm64*) ;;
+    *) fail $id $label "runtime/bin/node is not an arm64 Mach-O" ;;
+  esac
   pass $id $label
 
   # --- V7 first-run bootstrap --------------------------------------------------
@@ -326,34 +330,17 @@ main() {
   pass $id $label
 
   # --- V19 minimum-OS floor of the shipped bytes --------------------------------
-  # build-release.sh checks the stage; this repeats the same per-Mach-O check on the EXTRACTED archive,
-  # so what is verified is what the recipient receives. Load commands only: not a run on macOS ${MACOS_FLOOR}.
+  # build-release.sh checks the stage; this repeats the check on the EXTRACTED archive, so what is verified is
+  # what the recipient receives. V6 has shown that Node is the only machine code in it.
+  # Load commands only: not a run on macOS ${MACOS_FLOOR}.
   id=V19 label=minimum-os-floor
   command -v vtool >/dev/null 2>&1 || fail $id $label "vtool not found (Xcode command line tools are required for this check)"
-  macho_count=0
-  while IFS= read -r lib; do
-    [ -n "$lib" ] || continue
-    macho_count=$((macho_count + 1))
-    verdict="$(vtool -show-build "$lib" 2>&1 | awk -v floor="$MACOS_FLOOR" '
-      function ver(s,  p, n) { n = split(s, p, "."); return p[1] * 10000 + (n > 1 ? p[2] : 0) * 100 + (n > 2 ? p[3] : 0) }
-      /^ *cmd LC_BUILD_VERSION/ { mode = "build"; next }
-      /^ *cmd LC_VERSION_MIN_MACOSX/ { mode = "legacy"; next }
-      /^ *cmd LC_VERSION_MIN_/ { bad = "non-macOS minimum-version command " $2; mode = ""; next }
-      mode == "build" && $1 == "platform" && $2 != "MACOS" { bad = "platform " $2 }
-      mode == "build" && $1 == "minos" { found++; if (ver($2) > ver(floor)) bad = "minos " $2 " > " floor; if (top == "" || ver($2) > ver(top)) top = $2; mode = "" }
-      mode == "legacy" && $1 == "version" { found++; if (ver($2) > ver(floor)) bad = "minos " $2 " > " floor; if (top == "" || ver($2) > ver(top)) top = $2; mode = "" }
-      END {
-        if (bad != "") print "FAIL " bad
-        else if (found == 0) print "FAIL no minimum-OS load command found"
-        else print "OK " top
-      }')" || fail $id $label "vtool failed on ${lib#"$bundle"/}"
-    case "$verdict" in
-      OK\ *) ;;
-      *) fail $id $label "${lib#"$bundle"/}: ${verdict#FAIL } (the documented floor is macOS $MACOS_FLOOR)" ;;
-    esac
-  done < <(find "$bundle" -type f -print0 | xargs -0 file -h -0 | tr '\0' '\t' | awk -F'\t: ' '$2 ~ /Mach-O/ { print $1 }')
-  [ "$macho_count" -ge 4 ] || fail $id $label "inspected only $macho_count Mach-O files (expected node, better_sqlite3.node, sharp .node, libvips dylib)"
-  pass $id "$label ($macho_count Mach-O files, all minos <= $MACOS_FLOOR; load commands only, not a run on macOS $MACOS_FLOOR)"
+  verdict="$(minimum_os "$bundle/runtime/bin/node" "$MACOS_FLOOR")" || fail $id $label "vtool failed on runtime/bin/node"
+  case "$verdict" in
+    OK\ *) ;;
+    *) fail $id $label "runtime/bin/node: ${verdict#FAIL } (the documented floor is macOS $MACOS_FLOOR)" ;;
+  esac
+  pass $id "$label (runtime/bin/node: minos ${verdict#OK }, floor $MACOS_FLOOR; load commands only, not a run on macOS $MACOS_FLOOR)"
 
   # --- V20 upgrade from a 0.1.0 and a 0.2.0 home --------------------------------
   # Install again, then replace the fresh home with the committed 0.1.0 fixtures (a
@@ -413,7 +400,36 @@ main() {
   [ ! -e "$data_home" ] || fail $id $label "$data_home still exists after the upgrade check"
   pass $id $label
 
-  printf '\nAll checks passed (V1-V20) for %s\n' "$archive_file"
+  # --- V21 double-click launcher ------------------------------------------------
+  id=V21 label=double-click-launcher
+  cr /bin/bash "$bundle/install.sh" >"$T/reinstall6.log" 2>&1 || fail $id $label "install.sh exited non-zero" "$T/reinstall6.log"
+  [ -f "$launcher" ] || fail $id $label "missing $launcher" "$T/reinstall6.log"
+  [ "$(mode_of "$launcher")" = "700" ] || fail $id $label "launcher mode is $(mode_of "$launcher"), expected 700"
+  [ "$(sed -n 2p "$launcher")" = "$LAUNCHER_MARK" ] || fail $id $label "the launcher does not carry the marker line"
+  if xattr "$launcher" | grep -q quarantine; then fail $id $label "the launcher is quarantined, macOS would refuse to open it"; fi
+  # Without a terminal the app prints its usage and ends with an error: that shows both that the installed
+  # program starts and that the window would stay open with a message.
+  rc=0
+  cr "$launcher" </dev/null >"$log" 2>&1 || rc=$?
+  [ "$rc" = "1" ] || fail $id $label "launcher exit code $rc (expected 1, from the app without a terminal)" "$log"
+  for expected in "$(printf '\033]0;Phone App Checker\007')" "$(printf '\033[8;40;100t')" 'Usage: phone-app-checker' 'then press Enter to finish'; do
+    grep -qF "$expected" "$log" || fail $id $label "launcher output lacks: $(printf '%s' "$expected" | cat -v)" "$log"
+  done
+  cp -p "$launcher" "$T/launcher.expected"
+  printf 'echo changed\n' >>"$launcher"
+  cr /bin/bash "$bundle/install.sh" >"$T/reinstall7.log" 2>&1 || fail $id $label "second install.sh exited non-zero" "$T/reinstall7.log"
+  cmp -s "$launcher" "$T/launcher.expected" || fail $id $label "a second install does not refresh the launcher"
+  cr /bin/bash "$base/current/uninstall.sh" >"$log" 2>&1 || fail $id $label "uninstall.sh exited non-zero" "$log"
+  [ ! -e "$launcher" ] || fail $id $label "uninstall left $launcher"
+  # Someone else's file of that name survives an install and an uninstall unchanged.
+  printf 'echo mine\n' >"$launcher"
+  cr /bin/bash "$bundle/install.sh" >"$T/reinstall8.log" 2>&1 || fail $id $label "install.sh next to a foreign file exited non-zero" "$T/reinstall8.log"
+  cr /bin/bash "$base/current/uninstall.sh" --purge-data --yes >"$log" 2>&1 || fail $id $label "uninstall.sh next to a foreign file exited non-zero" "$log"
+  [ "$(cat "$launcher")" = "echo mine" ] || fail $id $label "a file without the marker was changed"
+  rm -f "$launcher"
+  pass $id $label
+
+  printf '\nAll checks passed (V1-V21) for %s\n' "$archive_file"
 }
 
 main "$@"

@@ -347,10 +347,11 @@ describe('upgrade from schema 3 (0.2.0 and 0.3.0)', () => {
   });
 
   it.each([
-    ['accounts', ['accounts'], []],
-    ['doctor', ['doctor'], []],
-    ['the menu', [], ['0']],
-  ])('%s says once where the previous database was kept', async (_name, args, answers) => {
+    ['accounts', ['accounts'], [], 'Results database upgraded. The previous database was kept at '],
+    ['doctor', ['doctor'], [], 'Results database upgraded. The previous database was kept at '],
+    ['the menu', [], ['0'], 'The saved answers were updated for this version. A copy from before was kept: '],
+    ['the menu in Vietnamese', ['--lang', 'vi'], ['0'], 'Đã chuyển kết quả đã lưu sang phiên bản này. Bản trước đó được giữ lại ở: '],
+  ])('%s says once where the previous database was kept', async (_name, args, answers, text) => {
     const home = tempDir();
     const { path } = v3Dir();
     mkdirSync(join(home, 'data'), { mode: 0o700 });
@@ -368,9 +369,7 @@ describe('upgrade from schema 3 (0.2.0 and 0.3.0)', () => {
     await open();
     await open();
     process.exitCode = undefined;
-    expect(logged.filter((line) => line.includes('The previous database was kept at'))).toEqual([
-      `Results database upgraded. The previous database was kept at ${join(home, 'data', 'checker.db.v3.bak')}`,
-    ]);
+    expect(logged.filter((line) => line.includes('.bak'))).toEqual([`${text}${join(home, 'data', 'checker.db.v3.bak')}`]);
   });
 
   it('two processes that open the old database together upgrade it once', async () => {
@@ -524,6 +523,19 @@ describe('damaged databases', () => {
 });
 
 describe('filesystem permissions', () => {
+  it.skipIf(process.getuid === undefined)('refuses a data folder that belongs to another user, and leaves it as it is', () => {
+    const dir = tempDir();
+    chmodSync(dir, 0o755);
+    const uid = vi.spyOn(process, 'getuid').mockReturnValue(statSync(dir).uid + 1);
+    try {
+      expect(() => Store.open(dir)).toThrow(/is owned by uid \d+, not by the current user/);
+    } finally {
+      uid.mockRestore();
+    }
+    expect(mode(dir)).toBe(0o755);
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
   it('repairs loose modes on the directory, the database and its WAL/SHM files', () => {
     const dir = tempDir();
     const first = Store.open(dir);
@@ -735,5 +747,38 @@ describe('failed checks', () => {
     copyFileSync(join(dir, 'checker.db'), join(copyDir, 'checker.db'));
     chmodSync(join(copyDir, 'checker.db'), 0o600);
     expect(openIn(copyDir).getResult('+84900000001', 'telegram')?.status).toBe('yes');
+  });
+});
+
+describe('what is kept about people', () => {
+  const NUMBER = '+84901234567';
+
+  it('every table with a phone number is covered by erasing and purging', () => {
+    // A table added later with a number in it must be added to PERSON_TABLES too, or erasing would miss it.
+    const store = openIn(tempDir());
+    const tables = store.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => String(row.name));
+    const withNumbers = tables.filter((table) => store.db.prepare(`SELECT name FROM pragma_table_info('${table}')`).all().some((column) => column.name === 'e164'));
+    for (const table of withNumbers) {
+      const columns = store.db.prepare(`SELECT name, type FROM pragma_table_info('${table}') WHERE "notnull" = 1 AND dflt_value IS NULL`).all();
+      const values = columns.map(({ name, type }) => (name === 'e164' ? `'${NUMBER}'` : type === 'TEXT' ? "'x'" : '5'));
+      store.db.exec(`INSERT INTO ${table} (${columns.map(({ name }) => String(name)).join(', ')}) VALUES (${values.join(', ')})`);
+    }
+    const rows = (): number => withNumbers.reduce((sum, table) => sum + Number(store.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()?.n), 0);
+    expect(rows()).toBe(withNumbers.length);
+    expect(store.deleteTraces({ before: 5 })).toEqual({ people: 0, answers: 0, attempts: 0 });
+    expect(rows()).toBe(withNumbers.length);
+    expect(store.traces({ before: 6 })).toEqual({ people: 1, answers: 1, attempts: withNumbers.length - 1 });
+    store.deleteTraces({ e164: NUMBER });
+    expect(rows()).toBe(0);
+  });
+
+  it('a deleted row is overwritten in the file, in every store', () => {
+    const dir = tempDir();
+    const store = openIn(dir);
+    store.recordFailedChecks('telegram', [NUMBER], 1);
+    store.saveResults('telegram', new Map([['+84912345678', 'yes']]), 1);
+    store.deleteTraces({ e164: NUMBER });
+    store.close();
+    expect(readFileSync(join(dir, 'checker.db')).includes(NUMBER)).toBe(false);
   });
 });

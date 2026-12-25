@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_APPS, type Config } from '../src/config.ts';
 import type { ProgressEvent } from '../src/progress.ts';
 import { describeRun, isFresh, MAX_BATCH_FAILURES, MAX_CONSECUTIVE_ERRORS, runChecks, type AppRunSummary } from '../src/scheduler.ts';
+import { translator } from '../src/i18n/index.ts';
 import { formatLocalTime } from '../src/ui.ts';
 import { nextLocalMidnight, Store } from '../src/store.ts';
 import {
@@ -345,7 +346,7 @@ describe('scheduler', () => {
 
 describe('rate limiting', () => {
   const limitedOnce: Handler = (account, batch, callNo) => {
-    if (callNo === 1) throw new RateLimited('slow down', 10_000, new Map([[batch[0]!.e164, 'yes']]));
+    if (callNo === 1) throw new RateLimited('slow down', 90_000, new Map([[batch[0]!.e164, 'yes']]));
     return allYes(account, batch, callNo);
   };
 
@@ -356,7 +357,7 @@ describe('rate limiting', () => {
     expect(summary).toMatchObject({ stopped: 'blocked', answered: 1, remaining: 3 });
     expect(status(h.store, 'telegram', num(0))).toBe('yes');
     expect(h.store.getResult(num(1).e164, 'telegram')).toBeUndefined();
-    expect(h.store.getAccount('telegram', 'a').cooldownUntil).toBe(NOON + 10_000);
+    expect(h.store.getAccount('telegram', 'a').cooldownUntil).toBe(NOON + 90_000);
     expect(h.sleeps).toEqual([]);
   });
 
@@ -364,7 +365,7 @@ describe('rate limiting', () => {
     const h = harness(makeConfig());
     const [summary] = await h.run({ handlers: { telegram: limitedOnce } });
 
-    expect(h.sleeps[0]).toBe(10_000);
+    expect(h.sleeps[0]).toBe(60_000);
     expect(summary).toMatchObject({ stopped: 'done', remaining: 0 });
     expect(h.calls.map((c) => c.e164s)).toEqual([
       [num(0).e164, num(1).e164],
@@ -785,7 +786,7 @@ describe('attempted vs conclusive vs inconclusive, and the INCOMPLETE banner', (
   it('rate limited with --no-wait: cooldown reason and the exact resume time', async () => {
     const h = harness(makeConfig({ batchSize: 10 }));
     const limited: Handler = () => {
-      throw new RateLimited('slow down', 10_000, new Map());
+      throw new RateLimited('slow down', 90_000, new Map());
     };
     const summaries = await h.run({ numbers: numbers(3), handlers: { telegram: limited }, wait: false });
     expect(summaries[0]).toMatchObject({
@@ -794,11 +795,11 @@ describe('attempted vs conclusive vs inconclusive, and the INCOMPLETE banner', (
       conclusive: 0,
       inconclusive: 3,
       blockedBy: ['cooldown'],
-      resumeAt: NOON + 10_000,
+      resumeAt: NOON + 90_000,
     });
     const text = banner(summaries);
     expect(text).toContain('cooldown');
-    expect(text).toContain(`Next resume: ${formatLocalTime(NOON + 10_000, NOON)}`);
+    expect(text).toContain(`Next resume: ${formatLocalTime(NOON + 90_000, translator(), NOON)}`);
   });
 
   it('daily cap with --no-wait: daily cap reason, resume at local midnight', async () => {
@@ -814,7 +815,7 @@ describe('attempted vs conclusive vs inconclusive, and the INCOMPLETE banner', (
       resumeAt: nextLocalMidnight(NOON),
     });
     expect(banner(summaries)).toContain('daily cap');
-    expect(banner(summaries)).toContain(`Next resume: ${formatLocalTime(nextLocalMidnight(NOON), NOON)}`);
+    expect(banner(summaries)).toContain(`Next resume: ${formatLocalTime(nextLocalMidnight(NOON), translator(), NOON)}`);
   });
 
   it('unexpected errors are counted and named', async () => {
@@ -860,11 +861,11 @@ describe('attempted vs conclusive vs inconclusive, and the INCOMPLETE banner', (
     const summaries = await h.run({
       apps: ['telegram', 'whatsapp', 'zalo'],
       numbers: numbers(2),
-      handlers: { telegram: limited(20_000), whatsapp: limited(5_000) },
+      handlers: { telegram: limited(200_000), whatsapp: limited(90_000) },
       wait: false,
     });
     const run = describeRun(summaries);
-    expect(run.resumeAt).toBe(NOON + 5_000);
+    expect(run.resumeAt).toBe(NOON + 90_000);
     expect(run.banner.join('\n')).toMatch(/telegram: 2 inconclusive[\s\S]*whatsapp: 2 inconclusive/);
     expect(run.banner.join('\n')).not.toMatch(/ zalo: \d+ inconclusive/);
     expect(run.lines.at(-1)).toContain('all conclusive');

@@ -3,10 +3,12 @@
  *
  * Everything is gated by `Ui.rich`: true only on a real terminal (TTY) with a usable `TERM` and no `NO_COLOR`.
  * When it is false nothing here ever emits an ANSI escape sequence and icons fall back to plain ASCII, so
- * piped output and logs stay byte-for-byte what they were. Colours are limited to the standard 8-colour
- * palette plus bold / faint / inverse (no pure white, black or "bright black"), which stays legible on
- * both light and dark terminal themes.
+ * piped output and logs stay byte-for-byte what they were. Colours come from the palette of the resolved
+ * theme (`PALETTES`): body text always keeps the terminal's own colour, and nothing is pure white, black or
+ * "bright black".
  */
+
+import type { Translator } from './i18n/index.ts';
 
 /** The part of a terminal stream the UI reads. */
 export interface UiStream {
@@ -28,6 +30,14 @@ export interface Icons {
   /** A step that is running now (cyan) and one that is resting until a time (dim cyan). */
   working: string;
   waiting: string;
+  /** A row of a checklist that is chosen, and one that is not. */
+  ticked: string;
+  unticked: string;
+  /** Stands for one character of a secret. */
+  mask: string;
+  /** More above / below what the window shows. */
+  up: string;
+  down: string;
   ellipsis: string;
   /** Horizontal rule piece and the box corners / bar. */
   rule: string;
@@ -49,6 +59,11 @@ const UNICODE_ICONS: Icons = {
   empty: '○',
   working: '●',
   waiting: '◷',
+  ticked: '[x]',
+  unticked: '[ ]',
+  mask: '•',
+  up: '↑',
+  down: '↓',
   ellipsis: '…',
   rule: '─',
   topLeft: '╭',
@@ -68,6 +83,11 @@ const ASCII_ICONS: Icons = {
   empty: '[ ]',
   working: '*',
   waiting: '~',
+  ticked: '[x]',
+  unticked: '[ ]',
+  mask: '*',
+  up: '^',
+  down: 'v',
   ellipsis: '...',
   rule: '-',
   topLeft: '+',
@@ -89,11 +109,11 @@ export interface Ui {
   dim: Paint;
   red: Paint;
   green: Paint;
+  /** Warnings: amber where plain yellow could not be read. */
   yellow: Paint;
-  cyan: Paint;
-  /** Reverse video: the current line of a selection list, legible on any theme. */
+  /** Reverse video. */
   inverse: Paint;
-  /** Highlight colour of the resolved theme (cyan on dark, blue on light, bold+inverse on high-contrast). */
+  /** Selection, frames and headers, in the highlight colour of the resolved theme (bold+inverse on high-contrast). */
   accent: Paint;
   /** The resolved theme this UI draws with; `auto` never reaches a `Ui`. */
   readonly theme: ResolvedTheme;
@@ -105,23 +125,44 @@ export type ThemeMode = 'auto' | 'dark' | 'light' | 'high-contrast';
 /** Every accepted value of `theme` / `--theme`, in the order help and validation list them. */
 export const THEME_MODES: readonly ThemeMode[] = ['auto', 'dark', 'light', 'high-contrast'];
 
-/** The theme a `Ui` actually draws with; `auto` is resolved away before a `Ui` exists. */
-export type ResolvedTheme = 'dark' | 'light' | 'high-contrast';
+/** The theme a `Ui` actually draws with; `auto` is resolved away before a `Ui` exists. `neutral`: the background is not known. */
+export type ResolvedTheme = 'dark' | 'light' | 'neutral' | 'high-contrast';
 
 /**
  * Resolve a theme preference. `auto` reads `COLORFGBG` (`fg;bg`, e.g. `7;0` on a dark terminal):
  * the last number is the background colour, and the dark standard colours (0–8) mean a dark
- * theme while the bright ones (9–15) mean a light theme. Unset, empty or unreadable values fall
- * back to `dark`. The plain tier never sees the result.
+ * theme while the bright ones (9–15) mean a light theme. Many terminals, macOS Terminal among
+ * them, do not set it: unset, empty or unreadable values give `neutral`, whose colours can be read
+ * on black and on white. The plain tier never sees the result.
  */
 export function resolveTheme(mode: ThemeMode, env: NodeJS.ProcessEnv): ResolvedTheme {
   if (mode !== 'auto') return mode;
-  const raw = env.COLORFGBG;
-  if (raw === undefined) return 'dark';
-  const segment = raw.trim().split(';').at(-1)?.trim() ?? '';
-  const bg = /^\d+$/.test(segment) ? Number.parseInt(segment, 10) : NaN;
-  return bg > 8 ? 'light' : 'dark';
+  const segment = env.COLORFGBG?.trim().split(';').at(-1)?.trim() ?? '';
+  if (!/^\d+$/.test(segment)) return 'neutral';
+  return Number.parseInt(segment, 10) > 8 ? 'light' : 'dark';
 }
+
+interface Palette {
+  /** SGR foreground colours. */
+  accent: string;
+  red: string;
+  green: string;
+  yellow: string;
+}
+
+/**
+ * Colours for a background we do not know: 3.9:1 or better against white and against black (4.58:1 is the most any colour
+ * can have on both). They come from the 256-colour cube, whose values are the same in every terminal; the 8 standard
+ * colours differ, and yellow and cyan on white stay below 2.5:1.
+ */
+const NEUTRAL: Palette = { accent: '38;5;30', red: '38;5;160', green: '38;5;28', yellow: '38;5;130' };
+
+const PALETTES: Record<ResolvedTheme, Palette> = {
+  dark: { accent: '36', red: '31', green: '32', yellow: '33' },
+  light: { accent: '34', red: '31', green: '38;5;28', yellow: '38;5;94' },
+  neutral: NEUTRAL,
+  'high-contrast': NEUTRAL,
+};
 
 const DEFAULT_COLUMNS = 80;
 const DEFAULT_ROWS = 24;
@@ -157,14 +198,20 @@ export function isRich(stream: UiStream, env: NodeJS.ProcessEnv): boolean {
 }
 
 /** A `Ui` for one stream; width and height are read from the stream each time they are asked for. */
-export function createUi(stream: UiStream, env: NodeJS.ProcessEnv, theme: ResolvedTheme = 'dark'): Ui {
+export function createUi(stream: UiStream, env: NodeJS.ProcessEnv, theme: ResolvedTheme = 'neutral'): Ui {
   const rich = isRich(stream, env);
-  const style = (open: number, close: number): Paint =>
+  const style = (open: number | string, close: number): Paint =>
     rich ? (text) => `${ESC}[${open}m${text}${ESC}[${close}m` : (text) => text;
   const bold = style(1, 22);
   const inverse = style(7, 27);
+  const palette = PALETTES[theme];
+  const contrast = theme === 'high-contrast';
+  const status = (colour: string): Paint => {
+    const paint = style(colour, 39);
+    return contrast ? (text) => paint(bold(text)) : paint;
+  };
   // Plain tier: every paint is the identity, and accent is `bold` (also the identity there).
-  const accent: Paint = !rich ? bold : theme === 'high-contrast' ? (text) => inverse(bold(text)) : theme === 'light' ? style(34, 39) : style(36, 39);
+  const accent: Paint = !rich ? bold : contrast ? (text) => inverse(bold(text)) : style(palette.accent, 39);
   return {
     rich,
     theme,
@@ -179,10 +226,9 @@ export function createUi(stream: UiStream, env: NodeJS.ProcessEnv, theme: Resolv
     icons: rich ? UNICODE_ICONS : ASCII_ICONS,
     bold,
     dim: style(2, 22),
-    red: style(31, 39),
-    green: style(32, 39),
-    yellow: style(33, 39),
-    cyan: style(36, 39),
+    red: status(palette.red),
+    green: status(palette.green),
+    yellow: status(palette.yellow),
     inverse,
     accent,
   };
@@ -326,30 +372,33 @@ export function wrap(text: string, width: number): string[] {
   return lines;
 }
 
-/** Language-neutral duration: `42 s`, `5 min`, `1 h 05 min`. */
-export function formatDuration(ms: number): string {
-  const seconds = Math.max(0, Math.round(ms / 1000));
-  if (seconds < 60) return `${seconds} s`;
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes} min`;
-  const hours = Math.floor(minutes / 60);
-  return `${hours} h ${String(minutes % 60).padStart(2, '0')} min`;
-}
+/** From here on a duration reads better in days than in hours. */
+const DAYS_FROM_MINUTES = 48 * 60;
 
-const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
+/** A duration in the language of `tr`: `42 s`, `5 min`, `1 h 05 min`, `about 4 days`; in Vietnamese `13 phút`, `khoảng 4 ngày`. */
+export function formatDuration(ms: number, tr: Translator): string {
+  const seconds = Math.max(0, Math.round(ms / 1000));
+  if (seconds < 60) return tr('durationSeconds', { count: seconds });
+  const total = Math.round(seconds / 60);
+  if (total < 60) return tr('durationMinutes', { count: total });
+  if (total >= DAYS_FROM_MINUTES) return tr('durationAbout', { time: tr('durationDays', { count: Math.round(total / (24 * 60)) }) });
+  const hours = Math.floor(total / 60);
+  const minutes = total % 60;
+  return minutes === 0 ? tr('durationHours', { count: hours }) : tr('durationHoursMinutes', { hours, minutes });
+}
 
 /**
  * A clock time in local time, `HH:MM` when it falls on the same local calendar day as `now`
- * (default: the real current time), `DD Mon HH:MM` otherwise — so a resume tomorrow or next week
- * is never ambiguous. Replaces `toISOString()` in user-visible text, which was always UTC.
+ * (default: the real current time), with the day in the way of the language of `tr` otherwise (`27 Dec 00:19`,
+ * `27/12 00:19`) — so a resume tomorrow or next week is never ambiguous.
  */
-export function formatLocalTime(ms: number, now?: number): string {
+export function formatLocalTime(ms: number, tr: Translator, now: number = Date.now()): string {
   const at = new Date(ms);
   const time = `${pad(at.getHours())}:${pad(at.getMinutes())}`;
-  const ref = new Date(now ?? Date.now());
+  const ref = new Date(now);
   const sameDay =
     at.getFullYear() === ref.getFullYear() && at.getMonth() === ref.getMonth() && at.getDate() === ref.getDate();
-  return sameDay ? time : `${pad(at.getDate())} ${MONTH_NAMES[at.getMonth()]} ${time}`;
+  return sameDay ? time : tr('dayAndTime', { day: at.getDate(), month: at.getMonth() + 1, time });
 }
 
 const pad = (n: number): string => String(n).padStart(2, '0');
@@ -383,11 +432,10 @@ export function box(ui: Ui, title: string, lines: readonly (string | BoxLine)[],
   return out;
 }
 
-/** Items joined by ` · `, wrapped to the window, for the status strip of the banner. */
-export function strip(ui: Ui, items: readonly string[], separator = ' · '): string[] {
+/** Items joined by `separator` in lines of at most `max` columns (default: what fits in a `box`), broken between items only. */
+export function strip(ui: Ui, items: readonly string[], separator = ' · ', max = Math.min(ui.columns - 4, BOX_MAX - 2)): string[] {
   const lines: string[] = [];
   let current = '';
-  const max = Math.min(ui.columns - 4, BOX_MAX - 2);
   for (const item of items) {
     const next = current === '' ? item : `${current}${separator}${item}`;
     if (current !== '' && displayWidth(next) > max) {
@@ -455,7 +503,7 @@ export class Spinner {
     const glyph = frames[this.frame % frames.length] as string;
     this.frame += 1;
     const line = truncate(`${glyph} ${this.text}`, this.ui.columns - 1, this.ui.icons.ellipsis);
-    this.stream.write(`${redraw ? `${ESC}[1A\r${ESC}[2K` : ''}${this.ui.cyan(line)}\n`);
+    this.stream.write(`${redraw ? `${ESC}[1A\r${ESC}[2K` : ''}${this.ui.accent(line)}\n`);
   }
 }
 

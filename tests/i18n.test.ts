@@ -1,6 +1,7 @@
 import { chmodSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { CATALOGS, DEFAULT_LANG, LANG_ENV, LANGS, LANGUAGE_NAMES, parseLang, resolveLang, translate, type Lang } from '../src/i18n/index.ts';
 import { LANG_FILE, readLanguageFile, writeLanguageFile } from '../src/i18n/store.ts';
@@ -85,14 +86,18 @@ describe('catalogs', () => {
 
     it('keeps the technical tokens that users must still recognise', () => {
       const tokens: Record<string, string[]> = {
-        menuPrompt: ['0-7', 'L'],
-        menuInvalid: ['0', '7', 'L'],
-        configFixHint: ['doctor'],
-        guideNotFound: ['not_found'],
-        guideLine: ['HK / JP / KR / TW / TH'],
-        guideZalo: ['+84'],
-        guideBan: ['ban'],
-        guideDetails: ['README.md', 'docs/install-macos.md'],
+        // The keys of the main menu, which the texts send people to.
+        homeBlocked: ['3'],
+        homeLoggedOut: ['3'],
+        homeNoAccountNext: ['3', 'H'],
+        languageLater: ['L'],
+        guideStartLogin: ['3'],
+        guideStartCheck: ['1'],
+        guidePlanContinue: ['C'],
+        guideAnswerScope: ['+84'],
+        guideAnswerTrial: ['5'],
+        guideBlockedOut: ['3'],
+        guideDataText: ['6'],
         hintTelegram: ['+84'],
         hintViber: ['docs/viber-setup.md'],
         hintLine: ['docs/line-setup.md'],
@@ -104,34 +109,32 @@ describe('catalogs', () => {
         matrixUserPrompt: ['alice'],
         telegramIntro: ['api_id', 'api_hash'],
         telegramStep1: ['https://my.telegram.org/apps'],
-        telegramStep2: ['api_id', 'api_hash'],
-        telegramStep3: [],
+        telegramStep2: ['App title', 'Short name', 'Platform: Other', 'Create application'],
+        telegramStep3: ['api_id', 'api_hash'],
         telegramSecretNote: ['api_hash'],
-        telegramApiIdPrompt: ['api_id', 'b = '],
-        telegramApiHashPrompt: ['api_hash', '0-9', 'a-f', '32', 'b = '],
+        telegramApiIdPrompt: ['api_id', 'Esc'],
+        telegramApiHashPrompt: ['api_hash', '0-9', 'a-f', '32', 'Esc'],
         telegramApiHashInvalid: ['api_hash', '32', '0-9', 'a-f', 'my.telegram.org/apps'],
         telegramSaveFailed: ['api_id / api_hash'],
-        telegramCredentialsSaved: ['api_id', 'api_hash'],
+        tgChangeCodes: ['api_id', 'api_hash'],
+        tgCodesRefusedTitle: ['api_id', 'api_hash'],
+        tgCodesRefusedWhy: ['https://my.telegram.org/apps'],
+        acctLeaveHint: ['Esc', 'b'],
+        acctLeaveHintPlain: ['Ctrl+C'],
+        spinWaitingLeave: ['Esc', 'b'],
         hintTelegramQr: ['Telegram'],
         whatsappMethodCode: ['8'],
         whatsappPhonePrompt: ['+84901234567'],
         whatsappPhoneInvalid: ['+84901234567'],
         qrPlainNote: ['NO_COLOR'],
-        qrTooBig: ['Cmd+'],
         whatsappPairingSteps: ['WhatsApp'],
         telegramPhonePrompt: ['+84901234567'],
         checkStarting: ['Ctrl+C'],
-        languagePrompt: ['1-'],
         telegramApiIdLooksLikeHash: ['api_hash', 'api_id'],
         telegramApiHashLooksLikeId: ['api_hash', 'api_id'],
         telegramApiHashLength: ['api_hash', '32', '0-9', 'a-f'],
-        telegramHashAccepted: ['api_hash'],
         stepLabel: ['<<n>>/<<m>>'],
-        tgWhyKeys: ['Telegram', '3'],
-        tgKeysFound: ['API', '1', '2'],
-        tgFormFields: ['App title', 'Short name', 'Platform: Other', 'Create application'],
         tgOpenPrompt: ['https://my.telegram.org/apps'],
-        tgBackHint: ['b'],
         telegramErrMigrate: ['PHONE_MIGRATE'],
         telegramErrPasswordNeeded: ['SESSION_PASSWORD_NEEDED'],
         telegramErrPhoneInvalid: ['+84901234567'],
@@ -139,9 +142,8 @@ describe('catalogs', () => {
         telegramErrGeneric: ['docs/telegram-setup.md'],
         keyHintNavigate: ['↑↓'],
         keyHintSelect: ['Enter'],
-        keyHintBack: ['Esc', 'q', 'b'],
+        keyHintBack: ['Esc', 'b'],
         keyHintQuit: ['q'],
-        settingsPrompt: ['Enter'],
         finalNextOpen: ['Excel', 'Numbers'],
         finalNextFinder: ['Finder'],
         finalIncomplete: ['INCOMPLETE'],
@@ -170,15 +172,8 @@ describe('catalogs', () => {
   it('translations are really translated: no other language repeats English text', () => {
     // Allowed to match English: only text that is the same in every language by nature.
     const sameEverywhere = new Set<string>([
-      'askCsvHintDefault', // "Enter = <path>"
-      // Report-status cell values (yes/not_found/unknown/skipped/invalid) are CSV vocabulary: untranslatable everywhere.
       'dashStatusCounts',
       'dashCounts',
-      'summaryColYes',
-      'summaryColNotFound',
-      'summaryColUnknown',
-      'summaryColSkipped',
-      'summaryColInvalid',
     ]);
     for (const lang of LANGS.filter((code) => code !== 'en')) {
       for (const [key, message] of entries(lang)) {
@@ -188,11 +183,22 @@ describe('catalogs', () => {
     }
   });
 
+  it('has no message that nothing uses', () => {
+    const src = fileURLToPath(new URL('../src/', import.meta.url));
+    const code = readdirSync(src, { recursive: true, encoding: 'utf8' })
+      .filter((name) => name.endsWith('.ts') && !LANGS.some((lang) => name === join('i18n', `${lang}.ts`)))
+      .map((name) => readFileSync(join(src, name), 'utf8'))
+      .join('\n');
+    // A key is always written out in the code, so its name in quotes is a use.
+    const unused = EN_KEYS.filter((key) => !code.includes(`'${key}'`));
+    expect(unused).toEqual([]);
+  });
+
   it('translate fills in the parameters', () => {
-    expect(translate('en', 'menuInvalid', { choice: 'zz' })).toContain('"zz"');
+    expect(translate('en', 'keyPromptUnknown', { input: 'zz' })).toContain('"zz"');
     expect(translate('vi', 'commandFailed', { code: 7 })).toContain('mã 7');
     expect(translate('zh', 'goodbye')).toBe('再见。');
-    expect(translate('ko', 'reportDone', { path: '/a/b.csv' })).toContain('/a/b.csv');
+    expect(translate('ko', 'reportSavedTo', { path: '/a/b.csv' })).toContain('/a/b.csv');
   });
 });
 

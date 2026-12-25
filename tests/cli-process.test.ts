@@ -85,6 +85,14 @@ describe('command line errors', () => {
     }
   });
 
+  it('refuse a negative number of days', () => {
+    for (const args of [['check', join(dir, 'nope.csv'), '--max-age=-1'], ['report', join(dir, 'nope.csv'), '--max-age=-0.5'], ['purge', '--older-than=-3', '--yes']]) {
+      const result = run(args);
+      expect(result.status, args.join(' ')).toBe(1);
+      expect(result.stderr, args.join(' ')).toContain('must be a number >= 0');
+    }
+  });
+
   it('say a missing CSV is not found, in one line, without the system error text', () => {
     const result = run(['check', join(dir, 'nope.csv')]);
     expect(result.status).toBe(1);
@@ -102,6 +110,6 @@ describe('command line errors', () => {
   it('say how to log in when there are no accounts, for the menu and for the command line', () => {
     const result = run(['accounts']);
     expect(result.status).toBe(0);
-    expect(result.stdout).toContain('No accounts yet. Log in first (menu item 2, or run: phone-app-checker login <app> --account <name>).');
+    expect(result.stdout).toContain('No accounts yet. Log in first (menu item 3, or run: phone-app-checker login <app> --account <name>).');
   });
 });

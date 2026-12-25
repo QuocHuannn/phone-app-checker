@@ -212,7 +212,7 @@ describe('summary', () => {
   it('rich tier: status colours and a bold TOTAL line, same text once stripped', () => {
     const { store, entries } = fixture();
     const summary = summarize(buildReport(store, entries, ['telegram', 'whatsapp', 'zalo'], FRESH));
-    const rich = formatSummary(summary, createUi({ isTTY: true, columns: 100, rows: 30 }, { TERM: 'xterm-256color' }));
+    const rich = formatSummary(summary, createUi({ isTTY: true, columns: 100, rows: 30 }, { TERM: 'xterm-256color' }, 'dark'));
     expect(rich).toContain(`${ESC}[1m${ESC}[32m`); // yes header: bold + green
     expect(rich).toContain(`${ESC}[31m`); // invalid column red
     expect(rich).toContain(`${ESC}[1mTOTAL${ESC}[22m`);
@@ -227,6 +227,18 @@ describe('summary', () => {
     const start = text.findIndex((line) => line.startsWith('应用'));
     const widths = text.slice(start, start + 1 + APPS.length).map(displayWidth);
     expect(new Set(widths).size).toBe(1);
+  });
+
+  it('says every status word in the language asked for, and in English when none is', () => {
+    const { store, entries } = fixture();
+    const summary = summarize(buildReport(store, entries, ['telegram', 'zalo'], FRESH));
+    const text = formatSummary(summary, undefined, { apps: ['telegram', 'zalo'], tr: translator('vi') });
+    expect(text).toMatch(/^ứng dụng +có +không thấy +chưa rõ +không tra +sai số$/m);
+    expect(text).toContain('TỔNG · có: 1 (17%) · không thấy: 2 (33%)');
+    // The words of the CSV are named once, for whoever compares the two.
+    expect(text.match(/not_found/g)).toHaveLength(1);
+    expect(text).not.toMatch(/TOTAL|total/);
+    expect(formatSummary(summary, undefined, { apps: ['telegram', 'zalo'] })).toMatch(/^app +yes +not_found +unknown +skipped +invalid$/m);
   });
 
   it('an empty report shows a dash instead of percentages', () => {

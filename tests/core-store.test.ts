@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { carryUsage, localDay, nextLocalMidnight, refreshDay, roomResetAt, roomToday, Store, type AccountState } from '../src/store.ts';
+import { carryUsage, localDay, nextLocalMidnight, refreshDay, roomResetAt, roomToday, settleUsage, Store, type AccountState } from '../src/store.ts';
 import type { CheckStatus } from '../src/types.ts';
 
 const dirs: string[] = [];
@@ -116,6 +116,13 @@ describe('Store accounts', () => {
     expect(store.getAccount('telegram', 'a')).toEqual(account({ usedToday: 4 }));
     expect(store.resetAccount('telegram', 'missing')).toBe(false);
   });
+
+  it('a new login clears only the ban: the rest, the pause and today\'s usage stay', () => {
+    const store = memory();
+    store.saveAccount(account({ cooldownUntil: 99, disabledReason: 'banned', usedToday: 4, nextAllowedAt: 50 }));
+    store.recordLogin('telegram', 'a');
+    expect(store.getAccount('telegram', 'a')).toEqual(account({ cooldownUntil: 99, usedToday: 4, nextAllowedAt: 50 }));
+  });
 });
 
 describe('local calendar helpers', () => {
@@ -175,6 +182,8 @@ describe('daily usage', () => {
     expect(roomResetAt(account({ usedToday: 7 }), noon(6), 10)).toBe(midnight(8));
     expect(roomResetAt(account({ day: '2026-10-01', usedToday: 10 }), noon(8), 10)).toBe(midnight(9));
     expect(roomResetAt(account({ day: '2027-03-01', usedToday: 10 }), noon(8), 10)).toBe(midnight(9));
+    // No day has room with a cap of nothing: the next one is the answer, not a search without end.
+    expect(roomResetAt(account({ usedToday: 0 }), noon(8), 0)).toBe(midnight(9));
   });
 
   it('counts a batch for the new day too when midnight passed while it was out', () => {
@@ -184,6 +193,23 @@ describe('daily usage', () => {
     // The clock went back: the day it was charged to goes on counting.
     expect(carryUsage(charged, 3, noon(7))).toEqual(charged);
     expect(carryUsage(account({ day: '2027-03-01', usedToday: 7 }), 3, noon(8))).toEqual(charged);
+  });
+
+  it('counts the batch a killed run left out for the day it may have reached, once and never more than was charged', () => {
+    const killed = account({ usedToday: 7, batchOut: true });
+    // On the same day it is charged already.
+    expect(settleUsage(killed, 3, noon(8))).toMatchObject({ day: '2026-10-08', usedToday: 7, batchOut: false });
+    const next = settleUsage(killed, 3, noon(9));
+    expect(next).toMatchObject({ day: '2026-10-09', usedToday: 3, batchOut: false });
+    expect(settleUsage(next, 3, noon(9))).toMatchObject({ usedToday: 3 });
+    expect(settleUsage(killed, 10, noon(9)).usedToday).toBe(7);
+    // The price of never going above the cap: killed on Thursday, the next day it is used, Sunday, starts with one batch
+    // less, because a computer that slept can have gone on with it at any time. The day after that is whole again.
+    const sunday = settleUsage(killed, 3, noon(11));
+    expect(sunday).toMatchObject({ day: '2026-10-11', usedToday: 3, batchOut: false });
+    expect(settleUsage(sunday, 3, noon(12)).usedToday).toBe(0);
+    // Nothing was out: the new day starts empty.
+    expect(settleUsage(account({ usedToday: 7 }), 3, noon(9)).usedToday).toBe(0);
   });
 });
 

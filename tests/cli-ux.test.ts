@@ -8,7 +8,7 @@ import { stripAnsi } from '../src/ui.ts';
 
 const NOW = Date.UTC(2026, 9, 8, 5, 0, 0);
 const ESC = '\u001b';
-const RICH_ENV = { TERM: 'xterm-256color' };
+const RICH_ENV = { TERM: 'xterm-256color', COLORFGBG: '7;0' };
 const CSV = ['name,phone', 'An,0901234567', 'Binh,+65 9123 4567', 'Chi,abc', ''].join('\n');
 
 let dir: string;
@@ -140,10 +140,10 @@ describe('check on a rich terminal', () => {
     // Multi-line framed dashboard: header, per-account rows, totals bar, counts and the run log path.
     const text = stripAnsi(drawn);
     expect(text).toContain('Checking customers.csv');
-    for (const label of ['APP', 'ACCOUNT', 'STATE', 'DONE']) expect(text).toContain(label);
-    expect(text).toMatch(/telegram\s+a\s+.*0\/2/);
+    for (const label of ['APP', 'DONE', 'YES', 'NOT FOUND', 'UNKNOWN', 'NOW']) expect(text).toContain(label);
+    expect(text).toMatch(/telegram\s+0\/2/);
     expect(text).toContain('3 of 3 checks');
-    expect(text).toContain('yes 2 · not_found 1 · unknown 0');
+    expect(text).toMatch(/telegram\s+2\/2\s+1\s+1\s+0/);
     expect(text).toMatch(/Log: .*check-.*\.log/);
     // The whole frame is taken down at the end: cursor up over every row, then erase below.
     expect(drawn).toMatch(/\[\d+A\r\[J/);
@@ -247,6 +247,23 @@ describe('embedded (run from the menu) and the report command', () => {
     await run(['check', csv, '--out', out], { display: display(110), printDisplay: display(), env: RICH_ENV, embedded: true, onReport: (info) => reports.push(info) });
     expect(logs.some((line) => stripAnsi(line).startsWith('╭─'))).toBe(false);
     expect(reports).toEqual([{ path: out, inconclusive: 0 }]);
+  });
+
+  it.each([
+    ['with the dashboard', RICH_ENV],
+    ['without colours', { TERM: 'dumb' }],
+  ])('embedded, %s: the lines about accounts and batches go to the run log, not on the screen', async (_name, env) => {
+    const shown = async (embedded: boolean): Promise<string> => {
+      logs.length = 0;
+      await run(['check', csv, '--out', out, '--no-wait', '--max-age', '0'], { display: display(110), env, embedded }, true);
+      return logs.join('\n');
+    };
+    const inMenu = await shown(true);
+    expect(inMenu).not.toMatch(/account disabled|no usable account|--no-wait|login zalo/);
+    const [log = ''] = readdirSync(join(dir, 'data')).filter((name) => name.endsWith('.log')).sort();
+    expect(readFileSync(join(dir, 'data', log), 'utf8')).toMatch(/zalo: WARNING z: account disabled \(logged out\)[\s\S]*zalo: no usable account left/);
+    // The account stays shut out, so the command line only has the second of the two lines to say.
+    expect(await shown(false)).toContain('zalo: no usable account left');
   });
 
   it('report: a report with unanswered lookups is not announced as a plain success', async () => {

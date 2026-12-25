@@ -11,5 +11,5 @@ process.emitWarning = (warning, ...args) => {
 };
 
 // Dynamic import so the filter above is installed before any module loads node:sqlite.
-const { main, exitWhenFlushed } = await import('../src/cli.ts');
-await exitWhenFlushed(await main(process.argv));
+const { main, exitWhenFlushed, RUN_SERVICES } = await import('../src/cli.ts');
+await exitWhenFlushed(await main(process.argv, { services: RUN_SERVICES }));

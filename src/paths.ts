@@ -1,6 +1,7 @@
 import { readdirSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
+import { UserError } from './user-error.ts';
 
 /**
  * Folders of the user's own files. Neither the app home nor the data directory may be one of these:
@@ -130,32 +131,37 @@ export function assertSafeAppRoot(path: string, label: 'app home' | 'data direct
   const real = canonicalPath(path);
   const userHome = canonicalPath(userHomeDir());
   if (real === sep || sameFile(real, userHome) || isSameOrInside(userHome, real)) {
-    throw new Error(`${path} is the user's home directory (or one of its parents); refusing to use it as the ${label}.`);
+    throw new UserError('errFolderHome', [{ path, example: join(userHome, 'phone-checks') }], {
+      message: `${path} is the user's home directory (or one of its parents); refusing to use it as the ${label}.`,
+    });
   }
   const syncedRoot = syncedRoots(userHome).find((root) => isSameOrInside(real, root) || isSameOrInside(real, canonicalPath(root)));
   const first = isSameOrInside(real, userHome) ? real.slice(userHome.length + 1).split(sep)[0] : undefined;
   const named = first !== undefined && SYNCED_HOME_FOLDER.test(first) ? join(userHome, first) : undefined;
   if (syncedRoot ?? named) {
-    throw new Error(
-      `${path} is, or lies inside, the synced folder ${syncedRoot ?? named}; customer numbers and login sessions must not live in a ` +
+    throw new UserError('errFolderSynced', [{ path, example: join(userHome, 'phone-checks') }], {
+      message:
+        `${path} is, or lies inside, the synced folder ${syncedRoot ?? named}; customer numbers and login sessions must not live in a ` +
         `folder that iCloud/Dropbox/Google Drive/OneDrive/Box copies to the cloud; refusing to use it as the ${label}. ` +
         `Choose a local folder outside it, for example ${join(userHome, 'phone-checks')}.`,
-    );
+    });
   }
   for (const relative of SHARED_USER_DIRS) {
     const shared = join(userHome, relative);
     if (sameFile(real, shared) || fold(real) === fold(shared)) {
-      throw new Error(
-        `${path} is your ${relative} folder, which holds your own files; refusing to use it as the ${label}. ` +
+      throw new UserError('errFolderShared', [{ path, example: join(path, 'phone-app-checker') }], {
+        message:
+          `${path} is your ${relative} folder, which holds your own files; refusing to use it as the ${label}. ` +
           `Use a dedicated sub-folder instead, for example ${join(path, 'phone-app-checker')}.`,
-      );
+      });
     }
   }
   const tree = canonicalPath(installTreeRoot());
   if (pathsOverlap(real, tree)) {
-    throw new Error(
-      `${path} overlaps the installation folder ${tree}, which install.sh replaces and uninstall.sh deletes; ` +
+    throw new UserError('errFolderInstall', [{ path, example: join(userHome, 'phone-checks') }], {
+      message:
+        `${path} overlaps the installation folder ${tree}, which install.sh replaces and uninstall.sh deletes; ` +
         `refusing to use it as the ${label}. Choose a location outside it.`,
-    );
+    });
   }
 }

@@ -2,8 +2,12 @@ import { closeSync, constants, openSync, readSync } from 'node:fs';
 import { StringDecoder } from 'node:string_decoder';
 import { parse as createCsvParser } from 'csv-parse';
 import { parse } from 'csv-parse/sync';
+import { CONSENT, ConsentTally, parseConsentYes, type ConsentFacts } from './consent.ts';
+import { translate, type Translator } from './i18n/index.ts';
 import { normalizePhone } from './phone.ts';
+import { cellText, isBlankCell, type Cell, type RowKind, type SourceTable } from './table.ts';
 import { terminalSafe, type PhoneNumber } from './types.ts';
+import { UserError } from './user-error.ts';
 
 /** One unique input value: a valid number (deduplicated by E.164) or an invalid raw cell. */
 export interface InputEntry {
@@ -31,15 +35,39 @@ export interface ParsedInput {
   duplicates: number;
   /** Title of every column as written in the file, '' for each column of a headerless one: what `column` can name. */
   titles: string[];
+  /** Data rows by what they are; they add up to `rows`. */
+  kinds: Record<Exclude<RowKind, 'other'>, number>;
+  /** Phone cells a workbook stores as numbers, which have no leading 0; always 0 for a CSV. */
+  numberCells: number;
+  /** The sheet these rows come from, with its 1-based position; absent for a CSV. */
+  sheet?: { index: number; name: string };
+  /** Present when a consent column was named. */
+  consent?: ConsentFacts;
+  /**
+   * Numbers (E.164) nobody clearly agreed to have looked up, or for which one row says no: never looked up, shown or
+   * counted, whatever answers are stored. Present when a consent column was named.
+   */
+  withheld?: ReadonlySet<string>;
+  /** Present when the caller asked for the original rows. */
+  table?: SourceTable;
 }
 
+/** The numbers that may be looked up. */
+export function numbersToCheck(input: Pick<ParsedInput, 'entries' | 'withheld'>): PhoneNumber[] {
+  return input.entries.flatMap(({ phone }) => (phone === null || input.withheld?.has(phone.e164) === true ? [] : [phone]));
+}
+
+type PhoneColumnProblem = 'errColumnMissing' | 'errColumnNone' | 'errColumnUndecided';
+
+const everyColumn = (titles: readonly string[]): number[] => titles.map((_, index) => index + 1);
+
 /** No phone column was found, or the wanted one does not exist; `titles` lets the caller offer the columns there are. */
-export class PhoneColumnError extends Error {
+export class PhoneColumnError extends UserError<PhoneColumnProblem> {
   readonly titles: string[];
   /** 1-based columns between which only a person can decide; empty when none was found at all. */
   readonly choices: number[];
-  constructor(message: string, titles: string[], choices: number[] = []) {
-    super(message);
+  constructor(key: PhoneColumnProblem, message: string, titles: string[], choices: number[] = []) {
+    super(key, [{ list: describeColumnNumbers(titles, choices.length > 0 ? choices : everyColumn(titles)) }], { message });
     this.name = 'PhoneColumnError';
     this.titles = titles;
     this.choices = choices;
@@ -50,6 +78,12 @@ export interface ParseOptions {
   /** Header name (case-insensitive) or 1-based column index. Auto-detected when omitted. */
   column?: string | undefined;
   defaultRegion: string;
+  /** Title or 1-based index of the column that says who agreed. Without one, nobody is left out. */
+  consentColumn?: string | undefined;
+  /** Further answers in that column that count as a yes: the text of `--consent-yes`. */
+  consentYes?: string | undefined;
+  /** Keep every original row, for a result that repeats them. */
+  table?: boolean | undefined;
 }
 
 /** Title words for a phone number, on lower-cased, accent-stripped text (see `titleHint` for the "ĐT" / "DĐ" abbreviations). */
@@ -67,7 +101,7 @@ const SOMEONE_ELSE =
   /\b(?:gioi thieu|cua hang|nhan vien|nv|nguoi nhan|nguoi than|nguoi ban|bao lanh|khan|khan cap|tu van|phu trach|quan ly|dai ly|chi nhanh|cong tac vien|ctv|giao hang|cskh|hotline|sales?|reps?|representative|store|shop|refer(?:rer|ral|red|ee|ence)|ref|emergency|guarantor|staff|employee|agent|manager|receiver|recipient|branch|dealer|seller|supplier|relative|spouse|next of kin|support|customer service|shipper|toko|karyawan|darurat|penerima|penjamin|kedai|pekerja|kecemasan|vo|chong|bo|me|cha|ba|con|phu huynh|giam ho|gia dinh|hang xom|ban be|dong nghiep|doi tac|tai xe|lai xe|parents?|mother|father|mom|dad|wife|husband|son|daughter|child|children|brother|sister|family|friend|neighbou?r|colleague|guardian|partner|driver|courier|carrier|vendor|contractor|teacher|doctor|istri|isteri|suami|orang tua|ibu bapa|wali|sopir|supir|pengemudi|pemandu|mitra)\b/;
 
 /** How promising a title is: a lower `rank` is better. `phone`: it names a phone number outright. `other`: somebody else's. */
-interface TitleHint {
+export interface TitleHint {
   rank: number;
   phone: boolean;
   other: boolean;
@@ -95,7 +129,7 @@ function splitWords(title: string): string {
     .replace(/whats app/gi, 'WhatsApp');
 }
 
-function titleHint(title: string): TitleHint | undefined {
+export function titleHint(title: string): TitleHint | undefined {
   // "ĐT" is "điện thoại" and "DĐ" is "di động", but without the bar both abbreviate other words too: expand them first.
   const expanded = splitWords(title)
     .replace(/(?<!\p{L})đt(?!\p{L})/giu, 'dien thoai')
@@ -153,19 +187,32 @@ function sniffDelimiter(text: string): string {
   const top = scored[0];
   const next = scored[1];
   if (top !== undefined && next !== undefined && top.score > next.score) return top.delimiter;
-  throw new Error(
-    `Cannot tell how the columns are separated: the first line has the same number of ` +
+  throw new UserError('errListFormat', [], {
+    message:
+      `Cannot tell how the columns are separated: the first line has the same number of ` +
       `${tied.map((delimiter) => DELIMITER_NAMES[delimiter]).join(' and ')} separators, and the other rows do not settle it. ` +
       'Re-save the file as "CSV UTF-8 (Comma delimited)" with only the phone column or with clean column titles, then try again.',
-  );
+  });
+}
+
+/** The phone number in a cell; a date or a tick box is none, whatever digits it is written with. */
+export function phoneOf(cell: Cell | undefined, defaultRegion: string): PhoneNumber | null {
+  return typeof cell === 'string' || typeof cell === 'number' ? normalizePhone(String(cell), defaultRegion) : null;
+}
+
+/** Digits and phone punctuation only, 7+ digits: a customer entry (maybe invalid), not a column title. */
+export function looksLikePhone(cell: Cell | undefined): boolean {
+  if (typeof cell !== 'string' && typeof cell !== 'number') return false;
+  const text = String(cell).trim();
+  return /^\+?[\d\s().-]+$/.test(text) && text.replace(/\D/g, '').length >= 7 && !DATE_SHAPED.test(text);
 }
 
 /** Per column, how many cells of the sampled rows parse as valid phones (absent = none). */
-function countPhones(rows: string[][], defaultRegion: string): number[] {
+function countPhones(rows: Cell[][], defaultRegion: string): number[] {
   const counts: number[] = [];
   for (const row of rows.slice(0, SAMPLE_ROWS)) {
     row.forEach((cell, index) => {
-      if (normalizePhone(cell, defaultRegion) !== null) counts[index] = (counts[index] ?? 0) + 1;
+      if (phoneOf(cell, defaultRegion) !== null) counts[index] = (counts[index] ?? 0) + 1;
     });
   }
   return counts;
@@ -210,7 +257,7 @@ interface ColumnChoice {
  * numbers. Somebody else's column is used only when no other title fits - and not even then when an unmarked column is
  * full of numbers too, which may well be the customers. Without any promising title the cells alone decide.
  */
-function choosePhoneColumn(titles: string[], sample: string[][], counts: number[]): ColumnChoice {
+function choosePhoneColumn(titles: string[], sample: Cell[][], counts: number[]): ColumnChoice {
   const filled = new Set(filledColumns(counts, sample.length));
   const hints = titles.map(titleHint);
   const holds = (index: number): boolean => (counts[index] ?? 0) > 0;
@@ -225,7 +272,7 @@ function choosePhoneColumn(titles: string[], sample: string[][], counts: number[
   const others = titles.flatMap((_, column) => {
     if (column === index) return [];
     // A titled column counts even when nearly empty, or empty so far; one that holds other things ("Phone type") does not.
-    const empty = sample.every((row) => (row[column] ?? '').trim() === '');
+    const empty = sample.every((row) => isBlankCell(row[column]));
     const titled = hints[column]?.rank === 0 || (hints[column] !== undefined && holds(column)) || (hints[column]?.phone === true && empty);
     return titled || filled.has(column) ? [column] : [];
   });
@@ -251,8 +298,19 @@ const MASKED_DIGIT_COUNT = 5;
 export function safeLabel(text: string): string {
   // Escape sequences first: their parameters ("[2K") are digits that are not customer data.
   const clean = terminalSafe(text, Number.POSITIVE_INFINITY);
-  if ((clean.match(/\p{Nd}/gu)?.length ?? 0) >= MASKED_DIGIT_COUNT) return '<digits hidden>';
+  if ((clean.match(/\p{Nd}/gu)?.length ?? 0) >= MASKED_DIGIT_COUNT) return '*****';
   return terminalSafe(clean, MAX_DESCRIBED_CELL);
+}
+
+/** What was found in the consent column, a line each. */
+export function describeConsent({ title, column, rows, unclear, unclearKinds, conflicts }: ConsentFacts, tr: Translator): string[] {
+  const lines = [tr('consentRead', { column: title === '' ? `#${column}` : safeLabel(title), ...rows })];
+  if (unclearKinds > 0) {
+    const list = unclear.slice(0, 5).map(({ text }) => `"${safeLabel(text)}"`);
+    lines.push(tr('consentUnclear', { list: `${list.join(', ')}${unclearKinds > list.length ? ', ...' : ''}` }));
+  }
+  if (conflicts > 0) lines.push(tr('consentConflicts', { count: conflicts }));
+  return lines;
 }
 
 /** `2 "Store phone", 3 "Referrer phone"`: columns by the number that selects them; '' for none. */
@@ -278,10 +336,13 @@ function describeColumns(header: string[]): string {
  * first row plus at most SAMPLE_ROWS more are held until the phone column is known, after that a
  * record is reduced to one entry and dropped.
  */
-class PhoneColumnBuilder {
+export class PhoneColumnBuilder {
   private readonly wanted: string | undefined;
   private readonly defaultRegion: string;
-  private buffered: string[][] = [];
+  private readonly wantedConsent: string | undefined;
+  private readonly consent: ConsentTally | undefined;
+  private consentCol = -1;
+  private buffered: Cell[][] = [];
   private firstRow: string[] | undefined;
   private col = -1;
   private others: number[] = [];
@@ -296,20 +357,28 @@ class PhoneColumnBuilder {
   private sawCell = false;
   private maxWidth = 0;
   private rows = 0;
-  private readonly seen = new Set<string>();
+  /** Phone number, or `invalid:` and the text, to its index in `entries`. */
+  private readonly seen = new Map<string, number>();
   private readonly entries: InputEntry[] = [];
   private duplicates = 0;
+  private numberCells = 0;
+  /** Per data row: its entry, and what its consent cell says. */
+  private readonly entryOf: number[] = [];
+  private readonly consentOf: number[] = [];
 
   constructor(options: ParseOptions) {
     const wanted = options.column?.trim();
     this.wanted = wanted === '' ? undefined : wanted;
     this.defaultRegion = options.defaultRegion;
+    const consent = options.consentColumn?.trim();
+    this.wantedConsent = consent === '' ? undefined : consent;
+    if (this.wantedConsent !== undefined) this.consent = new ConsentTally(parseConsentYes(options.consentYes));
   }
 
-  add(record: string[]): void {
-    this.firstRow ??= record;
+  add(record: Cell[]): void {
+    this.firstRow ??= record.map(cellText);
     this.maxWidth = Math.max(this.maxWidth, record.length);
-    if (!this.sawCell && record.some((cell) => cell.trim() !== '')) this.sawCell = true;
+    if (!this.sawCell && !record.every(isBlankCell)) this.sawCell = true;
     if (this.pendingError !== undefined) return;
     if (this.decided) {
       this.consume(record);
@@ -319,20 +388,11 @@ class PhoneColumnBuilder {
     this.tryDecide();
   }
 
-  private isPhone(cell: string | undefined): boolean {
-    return normalizePhone(cell ?? '', this.defaultRegion) !== null;
-  }
-
-  /** Digits and phone punctuation only, 7+ digits: a customer entry (maybe invalid), not a column title. */
-  private looksLikePhone(cell: string | undefined): boolean {
-    const text = (cell ?? '').trim();
-    return /^\+?[\d\s().-]+$/.test(text) && text.replace(/\D/g, '').length >= 7 && !DATE_SHAPED.test(text);
-  }
-
   /** Resolve the phone column as soon as the buffered records allow it; later rows stream through. */
   private tryDecide(): void {
-    const first = this.buffered[0];
-    if (first === undefined) return;
+    const cells = this.buffered[0];
+    const first = this.firstRow;
+    if (cells === undefined || first === undefined) return;
     const wanted = this.wanted;
     if (wanted !== undefined) {
       const byName = first.findIndex((h) => h.trim().toLowerCase() === wanted.toLowerCase());
@@ -345,22 +405,22 @@ class PhoneColumnBuilder {
       if (/^\d+$/.test(wanted) && Number(wanted) >= 1) {
         this.col = Number(wanted) - 1;
         this.numericWanted = { text: wanted, value: Number(wanted) };
-        this.hasHeader = !this.isPhone(first[this.col]) && !this.looksLikePhone(first[this.col]);
+        this.hasHeader = phoneOf(cells[this.col], this.defaultRegion) === null && !looksLikePhone(cells[this.col]);
         this.decideDone();
         return;
       }
-      this.pendingError = new PhoneColumnError(`Column "${wanted}" not found. Columns: ${describeColumns(first)}`, first);
+      this.pendingError = new PhoneColumnError('errColumnMissing', `Column "${wanted}" not found. Columns: ${describeColumns(first)}`, first);
       return;
     }
     // Digits that are no valid number do not make a row of titles data when another cell is titled "phone".
     const titled = first.some((cell) => titleHint(cell)?.phone === true);
-    if (first.some((cell) => this.isPhone(cell)) || (!titled && first.some((cell) => this.looksLikePhone(cell)))) {
+    if (cells.some((cell) => phoneOf(cell, this.defaultRegion) !== null) || (!titled && cells.some(looksLikePhone))) {
       // The cells of the first SAMPLE_ROWS rows decide; wait until that many are seen or the file ends.
       if (!this.atEnd && this.buffered.length < SAMPLE_ROWS) return;
       this.hasHeader = false;
       const counts = countPhones(this.buffered, this.defaultRegion);
       this.col = bestIndex(counts);
-      if (this.col < 0) this.col = first.findIndex((cell) => this.looksLikePhone(cell));
+      if (this.col < 0) this.col = cells.findIndex(looksLikePhone);
       this.others = filledColumns(counts, Math.min(this.buffered.length, SAMPLE_ROWS)).filter((index) => index !== this.col);
       this.decideDone();
       return;
@@ -377,6 +437,7 @@ class PhoneColumnBuilder {
     if (choice.ambiguous.length > 0) {
       const columns = choice.ambiguous.map((index) => index + 1);
       this.pendingError = new PhoneColumnError(
+        'errColumnUndecided',
         `Cannot tell which column holds the numbers of the people to check: the one titled as a phone number looks like somebody else's, ` +
           `and another column holds phone numbers too: ${describeColumnNumbers(first, columns)}. Name the right one with --column <number>.`,
         first,
@@ -386,6 +447,7 @@ class PhoneColumnBuilder {
     }
     if (this.col < 0) {
       this.pendingError = new PhoneColumnError(
+        'errColumnNone',
         `Cannot find a phone column. Name its header "phone" (or use --column). Columns: ${describeColumns(first)}`,
         first,
       );
@@ -398,33 +460,97 @@ class PhoneColumnBuilder {
   private decideDone(): void {
     const buffered = this.buffered;
     this.buffered = [];
+    this.pendingError = this.findConsentColumn();
+    if (this.pendingError !== undefined) return;
     this.decided = true;
-    for (let i = this.hasHeader ? 1 : 0; i < buffered.length; i += 1) this.consume(buffered[i] as string[]);
+    for (let i = this.hasHeader ? 1 : 0; i < buffered.length; i += 1) this.consume(buffered[i] as Cell[]);
   }
 
-  private consume(record: string[]): void {
+  /** Never guessed: a wrong column would look up people who did not agree. */
+  private findConsentColumn(): Error | undefined {
+    const wanted = this.wantedConsent;
+    if (wanted === undefined) return undefined;
+    const titles = this.firstRow ?? [];
+    this.consentCol = this.hasHeader ? titles.findIndex((title) => title.trim().toLowerCase() === wanted.toLowerCase()) : -1;
+    if (this.consentCol < 0 && /^[1-9]\d*$/.test(wanted)) this.consentCol = Number(wanted) - 1;
+    if (this.consentCol < 0) return this.noConsentColumn(wanted);
+    return this.consentCol === this.col ? new UserError('consentSameColumn', []) : undefined;
+  }
+
+  private noConsentColumn(wanted: string): Error {
+    const titles = this.firstRow ?? [];
+    const name = safeLabel(wanted);
+    return new UserError('consentColumnMissing', [{ name, list: describeColumnNumbers(titles, everyColumn(titles)) }], {
+      message: translate('en', 'consentColumnMissing', { name, list: describeColumns(titles) }),
+    });
+  }
+
+  private consume(record: Cell[]): void {
     this.rows += 1;
-    const input = record[this.col] ?? '';
-    const phone = normalizePhone(input, this.defaultRegion);
+    const cell = record[this.col];
+    const input = cellText(cell);
+    const phone = phoneOf(cell, this.defaultRegion);
+    if (typeof cell === 'number' && phone !== null) this.numberCells += 1;
     const key = phone ? phone.e164 : `invalid:${input.trim()}`;
-    if (this.seen.has(key)) {
-      this.duplicates += 1;
-      return;
-    }
-    this.seen.add(key);
-    this.entries.push({ input, phone });
+    let entry = this.seen.get(key);
+    if (entry === undefined) {
+      entry = this.entries.push({ input, phone }) - 1;
+      this.seen.set(key, entry);
+    } else this.duplicates += 1;
+    this.entryOf.push(entry);
+    if (this.consent !== undefined) this.consentOf.push(this.consent.add(entry, record[this.consentCol]));
+  }
+
+  /** Each row is one thing only, decided in this order: invalid, without consent, a number seen before, a number to check. */
+  private countKinds(): ParsedInput['kinds'] {
+    const kinds = { check: 0, duplicate: 0, invalid: 0, no_consent: 0 };
+    const counted = new Uint8Array(this.entries.length);
+    this.entryOf.forEach((entry, row) => {
+      if (this.entries[entry]?.phone === null) kinds.invalid += 1;
+      else if (this.consent !== undefined && (this.consentOf[row] !== CONSENT.yes || !this.consent.allows(entry))) kinds.no_consent += 1;
+      else if (counted[entry] === 1) kinds.duplicate += 1;
+      else {
+        counted[entry] = 1;
+        kinds.check += 1;
+      }
+    });
+    return kinds;
+  }
+
+  /** The original rows with what was found in them. `rows` holds every row of the file, `dataRows` the index of each one given to `add`. */
+  table(format: SourceTable['format'], rows: Cell[][], dataRows?: readonly number[]): SourceTable {
+    const entryOf = new Int32Array(rows.length).fill(-1);
+    const consentOf = this.consent === undefined ? undefined : new Uint8Array(rows.length);
+    const skipped = this.hasHeader ? 1 : 0;
+    this.entryOf.forEach((entry, n) => {
+      const row = dataRows === undefined ? n + skipped : (dataRows[n + skipped] as number);
+      entryOf[row] = entry;
+      if (consentOf !== undefined) consentOf[row] = this.consentOf[n] as number;
+    });
+    return {
+      format,
+      rows,
+      headerIndex: this.hasHeader ? (dataRows?.[0] ?? 0) : -1,
+      width: this.maxWidth,
+      phoneColumn: this.col,
+      columnFormats: [],
+      entryOf,
+      ...(consentOf === undefined ? {} : { consentOf }),
+    };
   }
 
   /** End of input: the empty-file check runs first, then the deferred `--column <index>` width check. */
   finish(): ParsedInput {
     this.atEnd = true;
     if (!this.decided && this.pendingError === undefined) this.tryDecide();
-    if (!this.sawCell) throw new Error('CSV file is empty');
+    if (!this.sawCell) throw new UserError('errListEmpty', [], { message: 'CSV file is empty' });
     if (this.pendingError !== undefined) throw this.pendingError;
     if (this.numericWanted !== undefined && this.numericWanted.value > this.maxWidth) {
       const first = this.firstRow as string[];
-      throw new PhoneColumnError(`Column "${this.numericWanted.text}" not found. Columns: ${describeColumns(first)}`, first);
+      throw new PhoneColumnError('errColumnMissing', `Column "${this.numericWanted.text}" not found. Columns: ${describeColumns(first)}`, first);
     }
+    if (this.consentCol >= this.maxWidth) throw this.noConsentColumn(this.wantedConsent ?? '');
+    const { consent } = this;
     return {
       entries: this.entries,
       column: this.hasHeader ? (this.firstRow?.[this.col] ?? '').trim() : `#${this.col + 1}`,
@@ -435,6 +561,14 @@ class PhoneColumnBuilder {
       rows: this.rows,
       duplicates: this.duplicates,
       titles: this.hasHeader ? (this.firstRow ?? []) : Array.from({ length: this.maxWidth }, () => ''),
+      kinds: this.countKinds(),
+      numberCells: this.numberCells,
+      ...(consent === undefined
+        ? {}
+        : {
+            consent: consent.facts(this.consentCol + 1, this.hasHeader ? (this.firstRow?.[this.consentCol] ?? '').trim() : ''),
+            withheld: new Set(this.entries.flatMap(({ phone }, entry) => (phone === null || consent.allows(entry) ? [] : [phone.e164]))),
+          }),
     };
   }
 }
@@ -453,16 +587,18 @@ export function parsePhoneCsv(text: string, options: ParseOptions): ParsedInput 
     }) as string[][];
   } catch (error) {
     // csv-parse can quote the offending record in its message: keep escape sequences out of the terminal.
-    throw new Error(`Cannot parse CSV: ${terminalSafe((error as Error).message, 500)}`, { cause: error });
+    throw new UserError('errListFormat', [], { message: `Cannot parse CSV: ${terminalSafe((error as Error).message, 500)}`, cause: error });
   }
   const builder = new PhoneColumnBuilder(options);
   for (const row of rows) builder.add(row);
-  return builder.finish();
+  const input = builder.finish();
+  if (options.table === true) input.table = builder.table('csv', rows);
+  return input;
 }
 
 /**
  * Decode the bytes of a CSV file. Excel's "Unicode Text" export is UTF-16 (little endian) with a
- * byte order mark; everything else is read as UTF-8 (a UTF-8 BOM is dropped by the CSV parser). A
+ * byte order mark; everything else has to be UTF-8 (a UTF-8 BOM is dropped by the CSV parser). A
  * NUL byte never occurs in a text CSV: it means a binary file (an .xlsx workbook, a PDF) or UTF-16
  * without a byte order mark, and decoding it as UTF-8 would only produce garbage columns.
  */
@@ -470,13 +606,29 @@ export function decodeCsvBytes(bytes: Buffer, label = 'The file'): string {
   if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) return bytes.subarray(2).toString('utf16le');
   if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) return Buffer.from(bytes.subarray(2)).swap16().toString('utf16le');
   if (bytes.includes(0)) {
-    throw new Error(
-      `${label} is not a plain-text CSV (it contains binary data, e.g. an .xlsx workbook). ` +
-        'In Excel use File > Save As > "CSV UTF-8 (Comma delimited)".',
-    );
+    throw notText(label);
   }
-  return bytes.toString('utf8');
+  return orEncodingError(() => utf8Decoder().decode(bytes));
 }
+
+const utf8Decoder = (): TextDecoder => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+
+/**
+ * Bytes that are no UTF-8 are refused. Which older encoding they are cannot be told safely: Windows-1252, Windows-1258 and
+ * others give nearly every byte a letter each, so a wrong guess would quietly put wrong names into the result.
+ */
+function orEncodingError(decode: () => string): string {
+  try {
+    return decode();
+  } catch (error) {
+    throw new UserError('listEncoding', [], { cause: error });
+  }
+}
+
+const notText = (label: string): UserError =>
+  new UserError('errListFormat', [], {
+    message: `${label} is not a plain-text CSV (it contains binary data, e.g. an .xlsx workbook). In Excel use File > Save As > "CSV UTF-8 (Comma delimited)".`,
+  });
 
 /** Bytes pulled from the input file per `readSync`; records and sniff text stay bounded by it. */
 const READ_CHUNK = 256 * 1024;
@@ -511,9 +663,9 @@ function newParser(delim: string): CsvParserEngine {
 export function readPhoneCsv(path: string, options: ParseOptions): ParsedInput {
   const describe = (error: unknown): Error => {
     const code = (error as NodeJS.ErrnoException).code;
-    if (code === 'ENOENT') return new Error(`File not found: ${path}`, { cause: error });
-    if (code === 'EISDIR') return new Error(`${path} is a folder, not a CSV file`, { cause: error });
-    return new Error(`Cannot read ${path}: ${(error as Error).message}`, { cause: error });
+    if (code === 'ENOENT') return new UserError('fileNotFound', [{ path }], { message: `File not found: ${path}`, cause: error });
+    if (code === 'EISDIR') return new UserError('notAFile', [{ path }], { message: `${path} is a folder, not a CSV file`, cause: error });
+    return new UserError('errListUnreadable', [{ path }], { message: `Cannot read ${path}: ${(error as Error).message}`, cause: error });
   };
   let fd: number;
   try {
@@ -522,9 +674,16 @@ export function readPhoneCsv(path: string, options: ParseOptions): ParsedInput {
     throw describe(error);
   }
   const builder = new PhoneColumnBuilder(options);
+  const rows: string[][] | undefined = options.table === true ? [] : undefined;
+  const add = (record: string[]): void => {
+    rows?.push(record);
+    builder.add(record);
+  };
   // Set at the first chunk, once the byte-order mark (or its absence) names the encoding.
   let utf16: 'le' | 'be' | undefined;
-  let decoder: StringDecoder | undefined;
+  let started = false;
+  const utf8 = utf8Decoder();
+  const utf16Decoder = new StringDecoder('utf16le');
   // Leftover odd byte of a UTF-16 stream carried into the next chunk; a UTF-16 unit is two bytes.
   let carry = Buffer.alloc(0);
   // Decoded text waiting for the delimiter sniff; cleared as soon as the parser takes over.
@@ -532,8 +691,8 @@ export function readPhoneCsv(path: string, options: ParseOptions): ParsedInput {
   let parser: CsvParserEngine | undefined;
   /** Errors come back from the engine instead of being thrown; the wording is the batch parser's. */
   const feed = (chunk: Buffer | undefined, end: boolean): void => {
-    const error = parser?.api.parse(chunk, end, (record) => builder.add(record), () => {});
-    if (error !== undefined) throw new Error(`Cannot parse CSV: ${terminalSafe(error.message, 500)}`, { cause: error });
+    const error = parser?.api.parse(chunk, end, add, () => {});
+    if (error !== undefined) throw new UserError('errListFormat', [], { message: `Cannot parse CSV: ${terminalSafe(error.message, 500)}`, cause: error });
   };
   try {
     for (;;) {
@@ -546,30 +705,26 @@ export function readPhoneCsv(path: string, options: ParseOptions): ParsedInput {
       }
       const eof = bytesRead === 0;
       let chunk = buf.subarray(0, bytesRead);
-      if (decoder === undefined) {
+      if (!started) {
+        started = true;
         // First chunk (or an empty file): name the encoding the way decodeCsvBytes does.
         if (chunk.length >= 2 && chunk[0] === 0xff && chunk[1] === 0xfe) utf16 = 'le';
         else if (chunk.length >= 2 && chunk[0] === 0xfe && chunk[1] === 0xff) utf16 = 'be';
-        decoder = new StringDecoder(utf16 === undefined ? 'utf8' : 'utf16le');
         chunk = chunk.subarray(utf16 === undefined ? 0 : 2);
       }
       let text: string;
       if (utf16 === undefined) {
         // A NUL byte never occurs in a text CSV: it means a binary file (an .xlsx workbook, a PDF)
         // or UTF-16 without a byte order mark, and decoding it as UTF-8 would produce garbage.
-        if (chunk.includes(0)) {
-          throw new Error(
-            `${path} is not a plain-text CSV (it contains binary data, e.g. an .xlsx workbook). ` +
-              'In Excel use File > Save As > "CSV UTF-8 (Comma delimited)".',
-          );
-        }
-        text = decoder.write(chunk);
+        if (chunk.includes(0)) throw notText(path);
+        // At the end nothing may be left of a character.
+        text = orEncodingError(() => (eof ? utf8.decode() : utf8.decode(chunk, { stream: true })));
       } else {
         const pair = Buffer.concat([carry, chunk]);
         const even = pair.length - (pair.length % 2);
         // `pair` is fresh per chunk; keep the odd tail byte for the next pair (BE is swapped into LE).
         carry = Buffer.from(pair.subarray(even));
-        text = decoder.write(utf16 === 'be' ? Buffer.from(pair.subarray(0, even)).swap16() : pair.subarray(0, even));
+        text = utf16Decoder.write(utf16 === 'be' ? Buffer.from(pair.subarray(0, even)).swap16() : pair.subarray(0, even));
       }
       if (parser === undefined) {
         sniffed += text;
@@ -584,13 +739,14 @@ export function readPhoneCsv(path: string, options: ParseOptions): ParsedInput {
       }
       if (eof) break;
     }
-    // Flush the decoder tail (a unit split across chunks, or the odd byte of a truncated UTF-16
-    // stream), then the parser's end-of-input state; records reach the builder all along.
-    const tail = (decoder as StringDecoder).end(carry);
+    // Flush the odd byte of a truncated UTF-16 stream, then the parser's end-of-input state; records reach the builder all along.
+    const tail = utf16 === undefined ? '' : utf16Decoder.end(carry);
     if (tail !== '') feed(Buffer.from(tail, 'utf8'), false);
     feed(undefined, true);
   } finally {
     closeSync(fd);
   }
-  return builder.finish();
+  const input = builder.finish();
+  if (rows !== undefined) input.table = builder.table('csv', rows);
+  return input;
 }

@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+Excel in and Excel out, a new menu that explains itself in six languages, a check that says beforehand what it will do, and fixes for lookups that could harm your accounts or your contacts. No account was tried against the live platforms for this version; the [README](README.md#verification-status) says what is and is not verified.
+
 ### Upgrading from 0.3.0
 
 Install over 0.3.0 with the new `install.sh`; config, sessions and results are kept.
@@ -13,49 +15,102 @@ Install over 0.3.0 with the new `install.sh`; config, sessions and results are k
 - **Database.** The first command that opens `checker.db` (the installer's own `doctor` run already does) upgrades it to schema 4. Before that it writes a private copy, `checker.db.v3.bak`, next to it (mode 600, never overwritten; a numbered one is added) and prints one line naming it. If the copy cannot be made, the upgrade does not run. The copy needs about as much disk space as the database and holds every checked number, so delete it once you are sure you will not go back. A 0.1.0 database leaves `checker.db.v2.bak`.
 - **One way.** 0.3.0 cannot open the upgraded database. To go back: stop every command, delete `checker.db` (and `checker.db-wal` / `checker.db-shm` if they exist), copy `checker.db.v3.bak` to `checker.db`, then install 0.3.0 again. Answers fetched after the upgrade are not in the copy. The config needs nothing: `configVersion` is still 3.
 - **WhatsApp `not_found` answers are asked again.** Earlier versions also stored `not_found` when WhatsApp had not answered for a number at all, for example while it was limiting the account. The two cannot be told apart afterwards, so every WhatsApp `not_found` from an earlier version is checked again on the next run, whatever its age. Until then the report still shows it, marked stale. These checks count against the daily cap, so a long list can take several days.
-- **Zalo daily cap.** The default is now 30 instead of 100, but a config file that sets `dailyCap` keeps its value, and the macOS app writes every setting into the file on its first run. Set `apps.zalo.dailyCap` to 30 yourself if the file says 100.
-- **Daily caps fill up sooner.** Lookups that fail now count too (see Changed), so a run with many errors stops earlier in the day than before.
-- **Report name.** The menu now suggests `<name of the list>-report.csv` instead of `report.csv`. The `check` and `report` commands still default to `report.csv`.
+- **Zalo daily cap.** The default is now 30 instead of 100, but a config file that sets `dailyCap` keeps its value, and the macOS app writes every setting into the file on its first run. If yours says 100, set it to 30 yourself: `7` in the menu, then *Apps and daily limits*.
+- **Daily caps fill up sooner.** Lookups that fail now count too, so a run with many errors stops earlier in the day than before.
+- **New menu keys.** `3` accounts (also logging in), `4` saved results, `5` trial run, `6` personal data, `7` settings, `H` guide, `C` continue. Item 2, which used to be the login, now checks one number.
+- **A check from the menu stops at today's limit** unless you choose to wait. It used to wait, for days if it had to. The `check` command still waits unless you add `--no-wait`.
+- **The menu saves an Excel result beside your list**, `<name of the list>-result.xlsx` (the last word is in the language of the menu), with a CSV of the same name next to it. The `check` and `report` commands still write `report.csv` by default.
 
 ### Added
 
-- **Choose the phone column in the menu.** The preview lists the columns; type a number to use another one.
-- **Warnings about the phone column.** `check`, `report` and the menu name the other phone columns and say how to switch, and warn when the chosen column looks like somebody else's number (staff, a relative, a driver), so you do not check people who never agreed to it. When only you can tell which column is right, the commands ask for `--column` and the menu asks you to pick.
-- **Reasons in the closing message.** An incomplete run says, app by app, why lookups are missing and from what time more numbers can be checked.
-- **Translated login problems.** Login failures and the reasons for a resting or disabled account are explained in all six menu languages, with what to do next. (Indonesian, Malay, Korean and Chinese are still unreviewed drafts.)
+**Lists and results**
+
+- **Excel.** `check`, `report`, `trial` and the menu read `.xlsx` files, also with a title above the table, several sheets (`--sheet`) or numbers that lost their first 0. With `--out` ending in `.xlsx`, the result keeps every row and column of your list, adds one column per app, and has a sheet with the people found on each app and a summary.
+- **Consent column.** Name the column that says who agreed (`--consent-column`, or in the menu) and only rows with a clear yes are looked up. One clear no blocks the number. Unclear answers are listed, and you decide what they mean (`--consent-yes`).
+- **Choose the phone column.** The program names the other phone columns, and warns when the chosen one looks like somebody else's number (staff, a relative, a driver). When only you can tell which one is right, the commands ask for `--column` and the menu asks you.
+- **The plan before a check.** What will be read, how many numbers each app has to be asked, how long that takes, what does not fit into today, and where the result goes. Nothing is looked up before you start it. On the command line: `check --dry-run`.
+- **Going on with a long list.** An unfinished check is remembered as one job. Press `C` in the menu, or run the same command again; numbers that are done are not asked again, however many days it takes.
+- **One screen at the end of a check.** Per app: who was found, who is missing and why, and when to go on. Open the result, show it in its folder, or go straight to an account that needs you.
+
+**Accounts and apps**
+
+- **The main menu shows what each account can still do today**, until when it is limited, and which one needs you. *Accounts* says in words what is wrong with an account and what to do.
+- **Remove an account** in the menu or with `account-remove`, with a reminder to unlink this computer in the app.
+- **Turn apps on and off and change daily limits** in the settings, with the recommended limit beside them and a warning before you go higher.
+- **Check one number** from the menu or with `check-number`. No result file is written.
+- **Trial run.** Give the program people whose apps you know, in an Excel file it prepares for you. It says how many answers are right, wrong or missing, with row numbers. On the command line: `trial`.
+
+**Personal data**
+
+- **Erase one person** from everything the program keeps, with a list of your own files that still have the number: `6` in the menu, or `erase`.
+- **Clear old results**, history, logs and upgrade copies: `6` in the menu, or `purge --older-than <days>`.
+
+**Using it**
+
+- **Open it with a double-click.** The macOS installer creates *Phone App Checker.command* in the *Applications* folder of your home folder, and on the Desktop if you want.
+- **The first start asks for your language**, then offers the first login or the guide.
+- **Errors in your language, with what to do next**, in all six menu languages: login failures, a broken config file, a list that cannot be read, a full disk. (Indonesian, Malay, Korean and Chinese are still unreviewed drafts.) The English text of the commands is unchanged.
+- **The Mac stays awake during a check**, as long as the lid is open, and a notification says when a check ends or an account can no longer be used. It names no file, account or number.
 - `accounts` marks an account whose login is gone (`no session: log in again`), and `doctor` warns about disabled accounts.
 - A CSV that starts with Excel's `sep=;` line is read correctly.
 
 ### Changed
 
+**Lookups**
+
+- **Telegram** is asked about one number at a time, at least 3 seconds apart, without touching your contacts (see Fixed). A batch of 10 takes about 30 seconds.
 - **Every lookup is paced and counted, even when it fails.** Numbers count against the daily cap as soon as they are sent. Errors, throttles, timeouts, a crash and a forced quit used to be free, and a failed lookup could be followed by the next one without the usual pause.
 - **A daily cap holds for every calendar day.** A batch that is still out at midnight counts for both days, also when the program is killed during it. While the computer's clock shows an earlier day than the one already counted (after a flight west, or when it was set back), the account waits until that day begins.
-- **Short throttles.** When an app asks for a wait of only a few seconds, the account still rests for at least its normal pause. If it is throttled again in the same run, it rests at least twice as long as before, up to `rateLimitCooldownMs`.
-- **Numbers not tried yet go first**, then the ones tried longest ago. A number that was sent but got no answer counts as tried. Numbers that never get an answer, failed before or were throttled can no longer use up every day's cap on a long list.
+- **Rests are not cut short.** After a throttle an account rests for at least `rateLimitCooldownMs`, also when the app names a shorter time. Only a run that goes on waiting tries again earlier, after a very short wait. Logging in again no longer ends a rest; `account-reset` does, or ending the rest in the menu, after a warning.
+- **Numbers not tried yet go first**, then the ones tried longest ago. Numbers that never get an answer, failed before or were throttled can no longer use up every day's cap on a long list.
 - **Zalo.** Zalo's own "too many requests" and "too many searches" answers now rest the account for 24 hours instead of counting as ordinary errors. The default cap is 30 numbers a day. That is an estimate from one user's report of a search lock; Zalo publishes no limit.
-- **WhatsApp.** Only an explicit answer is stored. A number WhatsApp does not answer for stays `unknown`, and a completely empty reply rests the account.
+- **WhatsApp.** Only an explicit answer is stored. A number WhatsApp does not answer for stays `unknown`, and a completely empty reply rests the account. The library behind it is now Baileys 7.3.0 instead of a release candidate; a login saved by 0.3.0 needs no new pairing. **Not confirmed with a live account.**
 - **LINE.** Lookups use LINE's ordinary HTTPS address, because its encrypted gateway has been refusing unofficial clients since November 2026. **Not confirmed with a live account.** A failed login no longer costs the login you already had.
-- **Updating a report keeps saved answers.** When the report file already exists, apps that were not part of this run, or whose account is gone, keep their saved answers instead of turning into `skipped`. Rebuilding a report in the menu covers every app with saved results.
-- **Overwriting.** The menu updates an earlier report without asking only when nothing in it gets lost: every number in it is in the new list, and it was not made from another file or phone column. For any other file it asks, and "no" suggests a free name instead of cancelling. A missing folder can be created on the spot.
-- **Accounts shown honestly.** The home screen says `resting until 16:32` or `disabled` instead of counting such accounts as ready. Ending a rest asks first and explains the risk.
-- **Ctrl+C is a stop, not a failure.** The menu no longer calls the run failed. With several accounts at work the program now waits for every batch it has sent, instead of giving up on slow ones after 30 seconds, so their answers are kept. There is one closing message, and it counts lookups (one number on one app) instead of numbers. An account that is still connecting when you stop sends nothing more.
-- Apps turned off in the config are not ticked in the menu's app list.
+
+**Results**
+
+- **Updating a report keeps saved answers.** Apps that were not part of this run, or whose account is gone, keep their saved answers instead of turning into `skipped`.
+- **Your files are safe.** The menu updates an earlier result of the same list without asking. It asks before it replaces anything else, and a workbook that Excel has saved since, because it may hold your notes. A missing folder can be created on the spot.
+- **A CSV result is replaced only when it is of the same list and column and you have not edited it.** Otherwise the new one goes beside it (`report-2.csv`) and a line says so. `--force` replaces it.
+- **A CSV that is not saved as UTF-8 or UTF-16 is refused with advice** instead of giving damaged names. Save the list as Excel or as *CSV UTF-8*.
+- **Saved results** lists the last 20 checks, each with its own numbers, and makes a result again without asking any app. A result with missing answers says how many.
+- The summary of the commands follows the chosen language. The English output and the values in the CSV are unchanged.
+
+**Menu**
+
+- `Esc` or `b` goes back everywhere, and each screen shows its keys. A file can be dropped on the list of recent files, and remembering recent files can be turned on again.
+- Durations and dates follow the menu language. Colours can be read on light windows and on windows whose background is unknown.
+- Logging in offers a ready-made name, says what each app needs, warns against using a main account, and ends with what the account can do today. You can leave a waiting login with `Esc` or `b`.
+- The two Telegram codes are saved only once a login worked with them, are asked again when Telegram refuses them, and can be changed in the menu.
+- **Ctrl+C is a stop, not a failure**, and the check can go on at once. The program waits for every batch it has sent, also with several accounts at work, says how long that can take at most, and keeps the answers. An account that is still connecting when you stop sends nothing more. Cancelling a login question exits with code 130 and no error.
+- Apps turned off in the settings are not ticked for a check.
+- Long digit runs that are hidden in titles and names are shown as `*****` instead of `<digits hidden>`, also by the commands.
+
+**Release**
+
 - The macOS archive bundles Node.js 24.24.0. The macOS test and release jobs run on `macos-15` because GitHub retired `macos-14`; pull requests that touch the archive build and verify it, and a weekly job looks for new advisories.
 
 ### Fixed
 
-- **Telegram could rename and delete your own contacts.** Up to 0.3.0 each number was added as a temporary contact and deleted afterwards. If a number in your list was already in that account's Telegram contacts, your contact could be renamed to `chk…` and then deleted. Lookups no longer touch contacts at all. They now go one number at a time, at least 3 seconds apart whatever the config says, so a batch of 10 takes about 30 seconds. Saved Telegram answers stay valid. The program cannot bring lost contacts back: [what to look for in your account](docs/telegram-setup.md#contacts-left-or-changed-by-version-030-and-earlier).
+- **Telegram could rename and delete your own contacts.** Up to 0.3.0 each number was added as a temporary contact and deleted afterwards. If a number in your list was already in that account's Telegram contacts, your contact could be renamed to `chk…` and then deleted. Lookups no longer touch contacts at all; they go one number at a time, at least 3 seconds apart whatever the config says. Saved Telegram answers stay valid. The program cannot bring lost contacts back: [what to look for in your account](docs/telegram-setup.md#contacts-left-or-changed-by-version-030-and-earlier).
 - **A batch that ends with an error keeps its answers** (Telegram, Zalo, LINE, Threema). Numbers that were not asked yet no longer count as failed, and on Telegram a dropped connection or a server error no longer sends the same lookup again.
 - **One bad number no longer stops an account.** A batch that brought answers before an error counts as a success, so an account that works is not dropped, and the number that failed is given up on after two tries. A number that is always throttled no longer holds up the others of its batch.
 - **Frozen Telegram accounts.** When Telegram has frozen the account, the program says so, stops using it and tells you to appeal. It used to call this a temporary limit and try again after every rest.
 - **Hung connections.** Opening an account and checking a batch have time limits, so an app that stops answering can no longer hold up a run for ever.
 - **A second window next to a running check.** Opening the menu, `accounts` or `report` while a check runs in another window can no longer damage the results database.
-- **The summary stays on screen.** The live dashboard no longer draws over the final summary when a late message arrives.
+- **The menu stays open** after it has shown a file in Finder or opened the Telegram page.
+- **The summary stays on screen.** The live dashboard no longer draws over it when a late message arrives.
 - **Run history keeps each run's own counts.** It used to re-read the report file, which a later run may have replaced. Runs recorded by earlier versions have no counts; for those the screen says that it shows the current file.
 - **Phone column.** The first column whose title looked like a phone used to win. Now a plain or customer phone title comes first, then other phone titles, then an app's name; a title that names somebody else (referrer, store, staff, relative, recipient, emergency contact) comes last, even when the customer's column is nearly empty. Between equally good titles, a column with almost no valid numbers is passed over. Titles such as `PhoneNumber` or `SĐT1` are understood, and a `Zalo` column that says yes or no no longer wins.
 - **Report file.** A missing or read-only folder is refused before the check starts. If the file is replaced by something else during a check, the report goes beside it (`report-2.csv`) and the program says so. A full disk no longer leaves a cut-off report.
+- Unticking every app no longer ticks them all again, and pasted text no longer triggers keys.
 - Reports written by 0.1.0, or saved again as UTF-8 by a spreadsheet, are recognised and updated without `--force`.
 - An account that cannot connect no longer makes its numbers look faulty, and results are saved before the connection is closed, also those other accounts bring in while it closes.
+- **Ctrl+C stops sooner.** Telegram, Zalo, LINE and Threema are asked about no further number; the rest of the batch stays unfinished and does not count as failed. Up to nine more Telegram numbers used to be asked.
+- **Logins in your language.** Viber, Matrix and Zalo logins showed some English sentences in the other languages, and a few failures did not say what to do next.
+- `accounts` and the accounts screen say until when an account waits when the clock shows a day before the one it last worked on. They used to call it ready, or its limit used up.
+- A program that is ended by force right after a short wait for the app no longer forgets the full rest.
+- When 99 backups of the config file are in the way of an upgrade, the message says so.
 - Closing the Terminal window during a check stops it gently: it saves the current batch and writes the report. Only a second Ctrl-C (or SIGTERM) quits at once.
 - A full disk or a folder that cannot be written is no longer reported as a damaged database: the message names the problem and says that the saved results are intact. This also holds during the upgrade.
 - Long waits follow the clock after sleep or a clock change, and flying west no longer resets the daily usage.
@@ -66,6 +121,7 @@ Install over 0.3.0 with the new `install.sh`; config, sessions and results are k
 
 ### Security
 
+- Workbooks and lists come from other people: sizes are limited, formulas and links are never written, and names of files and columns cannot send commands to your terminal.
 - Published advisories in dependencies are cleared (`undici`, `ws`, `semver`, `domutils`, and `vite` for development); `npm audit` reports 0 vulnerabilities.
 - The bundled Node.js includes the security releases published since 24.21.0.
 - LINE error messages can no longer contain access tokens.

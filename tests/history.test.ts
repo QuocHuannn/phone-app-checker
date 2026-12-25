@@ -296,6 +296,11 @@ describe('recording a real check', () => {
         stale: { telegram: 0 },
       },
       reportStamp: { size: written.size, mtimeMs: written.mtimeMs },
+      id: expect.any(String),
+      startedAt: NOW,
+      state: 'finished',
+      input: { format: 'csv', size: statSync(csv).size, mtimeMs: statSync(csv).mtimeMs, width: 1, column: 1, columnTitle: 'phone' },
+      progress: { telegram: { needed: 2, tried: 2, yes: 2, notFound: 0, unknown: 0 } },
     });
     expect(readFileSync(stored(), 'utf8')).not.toMatch(/90123456|91234567|abc/);
   });

@@ -33,6 +33,7 @@ export const ms = {
   checkStarting: ({ apps }) => `Memulakan semakan dengan: ${apps}. Ia mungkin mengambil masa yang lama; tekan Ctrl+C sekali untuk berhenti dan menyimpan keputusan.`,
 
   accountNameInvalid: 'Gunakan hanya huruf tanpa tanda diakritik, nombor, "-" atau "_" (maksimum 32 aksara, bermula dengan huruf atau nombor).',
+  accountNameDevice: ({ name }) => `Windows tidak membenarkan nama "${name}". Pilih nama lain.`,
   accountExists: ({ account, app }) => `Akaun ${app} "${account}" sudah log masuk pada komputer ini. Log masuk semula akan menggantikannya.`,
   loginAgainConfirm: 'Tetap log masuk semula?',
   loginDone: ({ app, account }) => `Berjaya log masuk ke ${app} (akaun ${account}).`,
@@ -200,6 +201,7 @@ export const ms = {
   reportSavedTo: ({ path }) => `Laporan disimpan ke ${path}`,
   finalNextOpen: 'Seterusnya: buka fail dengan Excel atau Numbers (klik dua kali fail).',
   finalNextFinder: ({ command }) => `Untuk memaparkannya dalam Finder, taip: ${command}`,
+  finalNextOpenExcel: 'Seterusnya: buka fail dengan Excel (klik dua kali fail).',
   finalIncomplete: ({ count }) => `INCOMPLETE: laporan ini BUKAN muktamad. Semakan tanpa jawapan baharu: ${count}.`,
   finalIncompleteNext: 'Jalankan semakan yang sama dengan fail yang sama untuk meneruskan; nombor yang telah siap tidak diulang.',
 
@@ -434,6 +436,7 @@ export const ms = {
   reportFolderReadOnly: ({ path }) => `Tidak dapat menulis dalam folder ${path}. Pilih tempat lain untuk fail keputusan.`,
   reportIsInput: 'Fail keputusan tidak boleh menggantikan senarai nombor itu sendiri. Pilih nama lain.',
   reportInDataFolder: 'Fail keputusan tidak boleh disimpan dalam folder data program ini. Pilih tempat lain.',
+  reportInProgramFolder: 'Fail keputusan tidak boleh disimpan dalam folder program: isinya dipadam apabila program dikemas kini atau dinyahpasang. Pilih tempat lain.',
   reportPathUnusable: ({ path }) => `Ini tidak boleh digunakan sebagai fail keputusan: ${path}`,
   historyReportChanged: 'Fail keputusan telah diubah atau diganti selepas semakan ini. Angka di sini ialah angka semakan itu sendiri.',
   historyFromFile: 'Versi lama tidak merekodkan angka semakan ini, jadi angkanya dibaca daripada fail keputusan yang ada sekarang.',
@@ -626,6 +629,7 @@ export const ms = {
   planAgreeOffer: ({ title }) => `lajur ${title} belum digunakan, semua disemak`,
   planUnclear: ({ count, list }) => `${count} baris tidak jelas, jadi tidak disemak: ${list}.`,
   planResultOpen: 'Fail hasil sedang dibuka dalam program lain. Tutup dahulu.',
+  planSynced: 'Folder hasil disalin ke awan (OneDrive, Google Drive atau yang serupa), jadi nombor dalam fail turut disalin.',
   planAppOff: 'dimatikan dalam Tetapan',
   planTooBig: 'Senarai ini terlalu besar untuk satu helaian Excel, jadi hasilnya disimpan sebagai .csv.',
   planJobSince: ({ time }) => `Bermula ${time}. Nombor yang selesai tidak ditanya lagi.`,
@@ -834,6 +838,8 @@ export const ms = {
   acctRemoveAsk: ({ app, account }) =>
     `Buang akaun ${app} "${account}" daripada komputer ini? Untuk menggunakannya semula, anda perlu log masuk semula.`,
   acctRemoveNone: ({ app, account }) => `Tiada akaun ${app} "${account}" pada komputer ini.`,
+  acctLoginBusy: ({ app, account }) =>
+    `Fail log masuk terdahulu ke akaun ${app} "${account}" belum dapat dipadam kerana masih digunakan. Tutup tetingkap lain program ini, tunggu seminit dan cuba lagi, atau pilih nama lain.`,
   acctRemoveBusy: ({ app, account }) =>
     `Fail akaun ${app} "${account}" sedang digunakan, jadi tiada apa-apa dibuang. Tutup tetingkap lain program ini dan cuba lagi.`,
   acctRemoved: ({ app, account }) => `Akaun ${app} "${account}" telah dibuang daripada komputer ini.`,
@@ -1225,6 +1231,7 @@ export const ms = {
   errFolderSynced: ({ path, example }) =>
     `${path} disalin ke awan (iCloud, Dropbox, Google Drive, OneDrive atau Box). Nombor telefon dan maklumat log masuk mesti kekal di komputer ini: pilih folder lain, contohnya ${example}.`,
   errFolderShared: ({ path, example }) => `${path} mengandungi fail anda sendiri. Pilih folder khas untuk program ini, contohnya ${example}.`,
+  errNoLauncher: 'Buka program dengan fail "Phone App Checker". Jika dibuka dengan cara lain, program tidak tahu di mana data anda.',
   errFolderInstall: ({ path, example }) => `${path} ialah tempat program ini dipasang dan dikosongkan pada setiap kemas kini. Pilih folder lain, contohnya ${example}.`,
   errFolderGone: ({ path }) => `Folder ${path} sudah tiada. Cipta semula, atau pilih tempat lain untuk hasilnya.`,
   errFileTaken: ({ path }) => `Sudah ada fail lain di ${path}. Pilih nama lain untuk hasilnya.`,
@@ -1254,6 +1261,8 @@ export const ms = {
 
   errDiskFull: 'Cakera penuh. Kosongkan sedikit ruang, kemudian cuba lagi.',
   errNoAccess: ({ path }) => `Komputer ini tidak membenarkan program menggunakan ${path}. Semak sama ada anda dibenarkan membuka dan mengubahnya, kemudian cuba lagi.`,
+  errFileBusy: ({ path }) => `Fail ${path} sedang dibuka dalam program lain. Tutup di sana, kemudian cuba lagi.`,
+  errFileName: 'Windows tidak membenarkan nama fail ini. Buang aksara < > : " | ? * kemudian cuba lagi.',
   errNetwork: 'Tiada sambungan ke aplikasi. Semak sambungan internet, kemudian cuba lagi.',
   errSystem: ({ code }) => `Komputer ini menolak sesuatu yang diperlukan oleh program (${code}). Cuba lagi; jika terus berlaku, minta bantuan orang yang menjaga komputer ini.`,
   errAppLoad: ({ app }) => `Bahagian program untuk ${app} tidak dapat dimulakan. Pasang semula program ini, kemudian cuba lagi.`,

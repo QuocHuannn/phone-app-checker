@@ -1,5 +1,6 @@
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from 'node:fs';
+import { closeSync, constants, fstatSync, lstatSync, readSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { hasPrivateMode, openNoFollow } from '../platform.ts';
 import { writePrivateFileAtomic } from '../private-file.ts';
 import type { Lang } from './index.ts';
 
@@ -8,8 +9,6 @@ export const LANG_FILE = 'menu-language';
 
 /** A language code is at most 2 letters plus a newline; anything bigger is not ours. */
 const MAX_BYTES = 64;
-
-const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
 
 /**
  * The saved language code, or `undefined` for anything that is not a plain, private file of ours:
@@ -23,12 +22,12 @@ export function readLanguageFile(file: string): string | undefined {
     const dir = lstatSync(dirname(file));
     const uid = process.getuid?.();
     if (!dir.isDirectory() || (uid !== undefined && dir.uid !== uid)) return undefined;
-    const fd = openSync(file, constants.O_RDONLY | NOFOLLOW);
+    const fd = openNoFollow(file, constants.O_RDONLY);
     try {
       const stat = fstatSync(fd);
       if (!stat.isFile() || stat.size > MAX_BYTES) return undefined;
       if (uid !== undefined && stat.uid !== uid) return undefined;
-      if ((stat.mode & 0o077) !== 0) return undefined;
+      if (!hasPrivateMode(stat)) return undefined;
       const buffer = Buffer.alloc(MAX_BYTES + 1);
       const length = readSync(fd, buffer, 0, buffer.length, 0);
       if (length > MAX_BYTES) return undefined;

@@ -1,22 +1,27 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createProgram } from '../src/cli.ts';
 import {
+  acquireLifecycleExclusive,
   acquireLifecycleShared,
+  CommandsRunningError,
   LIFECYCLE_BARRIER,
   LIFECYCLE_DIR_NAME,
   LIFECYCLE_SHARED,
   lifecycleDir,
+  type LifecycleHold,
 } from '../src/lock.ts';
 import type { Adapter, App } from '../src/types.ts';
+import { allow, DENIED, deny } from './helpers/permissions.ts';
 
 let root: string;
 let lc: string;
 let barrier: string;
 const sleepers: ChildProcess[] = [];
+const holds: LifecycleHold[] = [];
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'lifecycle-'));
@@ -26,6 +31,7 @@ beforeEach(() => {
 
 afterEach(() => {
   for (const child of sleepers.splice(0)) child.kill('SIGKILL');
+  for (const hold of holds.splice(0)) hold.release();
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -36,7 +42,7 @@ function deadPid(): number {
 }
 
 function livePid(): number {
-  const child = spawn('sleep', ['120'], { stdio: 'ignore' });
+  const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)'], { stdio: 'ignore' });
   sleepers.push(child);
   if (child.pid === undefined) throw new Error('spawn failed');
   return child.pid;
@@ -47,6 +53,15 @@ function writeBarrier(pid: number): void {
   writeFileSync(barrier, `${JSON.stringify({ pid, startedAt: new Date().toISOString() })}\n`);
 }
 
+/** An installation that is under way, until the test ends. */
+async function installing(): Promise<void> {
+  if (WINDOWS) holds.push(await acquireLifecycleExclusive(lc));
+  else writeBarrier(livePid());
+}
+
+/** There a barrier counts while its file is held open, and one that was left behind is cleared: see the tests for Windows. */
+const WINDOWS = process.platform === 'win32';
+
 const escapeRe = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const registrations = (): string[] => (existsSync(join(lc, LIFECYCLE_SHARED)) ? readdirSync(join(lc, LIFECYCLE_SHARED)) : []);
@@ -54,13 +69,74 @@ const registrations = (): string[] => (existsSync(join(lc, LIFECYCLE_SHARED)) ? 
 describe('lifecycleDir', () => {
   it('is derived from the given home, outside the app home and the installation tree', () => {
     const dir = lifecycleDir('/Users/someone');
-    expect(dir.startsWith('/Users/someone/')).toBe(true);
     expect(dir.endsWith(LIFECYCLE_DIR_NAME)).toBe(true);
+    if (process.platform === 'win32') {
+      // There it does not depend on a home, and the program is in %LOCALAPPDATA%\\Programs.
+      expect(dir).toBe(join(process.env.LOCALAPPDATA ?? '', LIFECYCLE_DIR_NAME));
+      return;
+    }
+    expect(dir.startsWith('/Users/someone/')).toBe(true);
     if (process.platform === 'darwin') {
       expect(dir).toBe(`/Users/someone/Library/Application Support/${LIFECYCLE_DIR_NAME}`);
     }
     expect(dir).not.toContain('/Applications/phone-app-checker');
     expect(dir).not.toBe('/Users/someone/Library/Application Support/phone-app-checker');
+  });
+});
+
+describe('acquireLifecycleExclusive', () => {
+  it('keeps commands out until released, and gives up while one runs without leaving a barrier', async () => {
+    const command = acquireLifecycleShared(lc);
+    await expect(acquireLifecycleExclusive(lc, { waitMs: 0 })).rejects.toBeInstanceOf(CommandsRunningError);
+    expect(existsSync(barrier)).toBe(false);
+    command.release();
+    const hold = await acquireLifecycleExclusive(lc, { waitMs: 0 });
+    expect(() => acquireLifecycleShared(lc)).toThrow(/in progress/);
+    await expect(acquireLifecycleExclusive(lc)).rejects.toThrow(/in progress/);
+    hold.release();
+    acquireLifecycleShared(lc).release();
+  });
+
+  it('waits for a command that is about to end, and clears what a crashed one left', async () => {
+    const command = acquireLifecycleShared(lc);
+    writeFileSync(join(lc, LIFECYCLE_SHARED, `${deadPid()}.0123456789abcdef`), '{}');
+    // On Windows the number of a crashed command may belong to somebody else by now.
+    if (process.platform === 'win32') writeFileSync(join(lc, LIFECYCLE_SHARED, `${livePid()}.0123456789abcdef`), '{}');
+    setTimeout(() => command.release(), 100);
+    const hold = await acquireLifecycleExclusive(lc);
+    expect(registrations()).toEqual([]);
+    hold.release();
+  });
+
+  it.skipIf(WINDOWS)('never breaks the barrier of an interrupted installation', async () => {
+    writeBarrier(deadPid());
+    await expect(acquireLifecycleExclusive(lc)).rejects.toThrow(/interrupted/);
+    expect(existsSync(barrier)).toBe(true);
+  });
+});
+
+describe.runIf(WINDOWS)('an installation that was killed, on Windows', () => {
+  it('locks nobody out, whoever has its process number now', async () => {
+    writeBarrier(livePid());
+    acquireLifecycleShared(lc).release();
+    expect(existsSync(barrier)).toBe(false);
+    writeBarrier(livePid());
+    (await acquireLifecycleExclusive(lc)).release();
+    expect(existsSync(barrier)).toBe(false);
+  });
+
+  it('the barrier of a living one cannot be deleted, and is gone with its process', async () => {
+    const lock = new URL('../src/lock.ts', import.meta.url).href;
+    const script = `const { acquireLifecycleExclusive } = await import(${JSON.stringify(lock)}); await acquireLifecycleExclusive(process.argv[1]); console.log('held'); setInterval(() => {}, 1000);`;
+    const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--input-type=module', '-e', script, lc], { stdio: ['ignore', 'pipe', 'inherit'] });
+    sleepers.push(child);
+    await new Promise((resolve) => child.stdout.once('data', resolve));
+    expect(() => rmSync(barrier)).toThrow();
+    expect(() => acquireLifecycleShared(lc)).toThrow(/in progress/);
+    const gone = new Promise((resolve) => child.once('exit', resolve));
+    child.kill();
+    await gone;
+    acquireLifecycleShared(lc).release();
   });
 });
 
@@ -71,7 +147,10 @@ describe('acquireLifecycleShared', () => {
     const [name] = registrations();
     expect(registrations()).toHaveLength(1);
     expect(name).toMatch(new RegExp(`^${process.pid}\\.[0-9a-f]{16}$`));
-    expect(JSON.parse(readFileSync(join(lc, LIFECYCLE_SHARED, name ?? ''), 'utf8')).pid).toBe(process.pid);
+    const read = (): string => readFileSync(join(lc, LIFECYCLE_SHARED, name ?? ''), 'utf8');
+    // On Windows nobody else can open it: that, not the process number, shows that the command still runs.
+    if (WINDOWS) expect(read).toThrow(/EBUSY/);
+    else expect(JSON.parse(read()).pid).toBe(process.pid);
     expect(process.listenerCount('exit')).toBe(before + 1);
     hold.release();
     hold.release();
@@ -88,14 +167,14 @@ describe('acquireLifecycleShared', () => {
     expect(registrations()).toEqual([]);
   });
 
-  it('refuses while install/uninstall holds the barrier, and leaves nothing registered', () => {
-    writeBarrier(livePid());
-    expect(() => acquireLifecycleShared(lc)).toThrow(/install or uninstall of phone-app-checker is in progress \(pid \d+, .*\); nothing was opened/);
+  it('refuses while install/uninstall holds the barrier, and leaves nothing registered', async () => {
+    await installing();
+    expect(() => acquireLifecycleShared(lc)).toThrow(/install or uninstall of phone-app-checker is in progress \(.*maintenance\.lock\); nothing was opened/);
     expect(registrations()).toEqual([]);
     expect(existsSync(barrier)).toBe(true);
   });
 
-  it('an abandoned barrier (owner gone) fails closed with repair guidance and is never broken', () => {
+  it.skipIf(WINDOWS)('an abandoned barrier (owner gone) fails closed with repair guidance and is never broken', () => {
     const dead = deadPid();
     writeBarrier(dead);
     const before = readFileSync(barrier, 'utf8');
@@ -108,14 +187,14 @@ describe('acquireLifecycleShared', () => {
     acquireLifecycleShared(lc).release();
   });
 
-  it('a barrier without a usable owner is refused as abandoned', () => {
+  it.skipIf(WINDOWS)('a barrier without a usable owner is refused as abandoned', () => {
     mkdirSync(lc, { recursive: true });
     writeFileSync(barrier, 'garbage');
     expect(() => acquireLifecycleShared(lc)).toThrow(/interrupted.*cannot be identified.*Repair:/s);
     expect(readFileSync(barrier, 'utf8')).toBe('garbage');
   });
 
-  it('a live-owner refusal names the barrier file and says how to clear it (the pid may have been reused)', () => {
+  it.skipIf(WINDOWS)('a live-owner refusal names the barrier file and says how to clear it (the pid may have been reused)', () => {
     const pid = livePid();
     writeBarrier(pid);
     expect(() => acquireLifecycleShared(lc)).toThrow(
@@ -124,15 +203,17 @@ describe('acquireLifecycleShared', () => {
     expect(existsSync(barrier)).toBe(true); // never broken automatically
   });
 
-  it('a pid that may not be signalled (EPERM, pid 1) counts as alive, like install.sh/uninstall.sh: refused with the repair path', () => {
-    writeBarrier(1);
+  it.skipIf(WINDOWS)('a pid that may not be signalled (EPERM) counts as alive, like install.sh/uninstall.sh: refused with the repair path', () => {
+    // The first process of macOS and Linux.
+    const pid = 1;
+    writeBarrier(pid);
     expect(() => acquireLifecycleShared(lc)).toThrow(
-      new RegExp(`in progress \\(pid 1, ${escapeRe(barrier)}\\).*If nothing is running, delete ${escapeRe(barrier)}`, 's'),
+      new RegExp(`in progress \\(pid ${pid}, ${escapeRe(barrier)}\\).*If nothing is running, delete ${escapeRe(barrier)}`, 's'),
     );
     expect(registrations()).toEqual([]);
   });
 
-  it('register-then-check ordering: a barrier published between the two steps is seen', () => {
+  it.skipIf(WINDOWS)('register-then-check ordering: a barrier published between the two steps is seen', () => {
     let hold: unknown;
     expect(() => {
       hold = acquireLifecycleShared(lc, { afterRegistered: () => writeBarrier(livePid()) });
@@ -152,14 +233,14 @@ describe('acquireLifecycleShared', () => {
     again.release();
   });
 
-  describe.skipIf(process.getuid?.() === 0)('unreadable barrier', () => {
+  describe.skipIf(WINDOWS || process.getuid?.() === 0)('unreadable barrier', () => {
     it('is an error, not "no barrier"', () => {
       writeBarrier(livePid());
-      chmodSync(barrier, 0o000);
+      deny(barrier, 'reading');
       try {
-        expect(() => acquireLifecycleShared(lc)).toThrow(/Cannot read the lock .*EACCES/s);
+        expect(() => acquireLifecycleShared(lc)).toThrow(new RegExp(`Cannot read the lock .*${DENIED}`, 's'));
       } finally {
-        chmodSync(barrier, 0o600);
+        allow(barrier);
       }
       expect(registrations()).toEqual([]);
     });
@@ -217,7 +298,7 @@ describe('every CLI entry point holds the lifecycle registration BEFORE it boots
     ['another PHONE_APP_CHECKER_HOME', () => ({ prefix: [] as string[], env: { PHONE_APP_CHECKER_HOME: join(root, 'home-b') } as NodeJS.ProcessEnv })],
   ])('%s', (_label, setup) => {
     it.each(COMMANDS)('%s is refused while maintenance holds the barrier, and touches nothing', async (_name, template) => {
-      writeBarrier(livePid());
+      await installing();
       const { prefix, env } = setup();
       const rootBefore = readdirSync(root).sort();
       await expect(program(env).parseAsync([...prefix, ...args(template)], { from: 'user' })).rejects.toThrow(/in progress/);
@@ -228,7 +309,7 @@ describe('every CLI entry point holds the lifecycle registration BEFORE it boots
       expect(registrations()).toEqual([]);
     });
 
-    it.each(COMMANDS)('%s is refused with repair guidance when maintenance was abandoned', async (_name, template) => {
+    it.skipIf(WINDOWS).each(COMMANDS)('%s is refused with repair guidance when maintenance was abandoned', async (_name, template) => {
       writeBarrier(deadPid());
       const { prefix, env } = setup();
       const rootBefore = readdirSync(root).sort();
@@ -239,7 +320,7 @@ describe('every CLI entry point holds the lifecycle registration BEFORE it boots
   });
 
   it('the hidden data-dir command still answers (install.sh calls it while it holds the exclusive side)', async () => {
-    writeBarrier(livePid());
+    await installing();
     const printed: string[] = [];
     const cli = createProgram({ lifecycleDir: lc, env: {}, log: () => {}, print: (text) => printed.push(text) });
     await cli.parseAsync(['--config', configFile, 'data-dir'], { from: 'user' });

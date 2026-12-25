@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import readWorkbook from 'read-excel-file/node';
@@ -12,6 +12,7 @@ import { Store } from '../src/store.ts';
 import type { Cell } from '../src/table.ts';
 import { APPS, type Adapter, type App, type CheckStatus } from '../src/types.ts';
 import { storedZip } from '../src/zip.ts';
+import { expectMode } from './helpers/modes.ts';
 import { rawWorkbookFiles, readPart, writeTestWorkbook } from './helpers/workbook.ts';
 
 /* The check and report commands with a workbook in or out, end to end with a fake adapter. */
@@ -241,8 +242,8 @@ describe('the files around it', () => {
 
   it('is private, like every report', async () => {
     await run(['check', list, '--out', out, '--with-csv']);
-    expect(statSync(out).mode & 0o777).toBe(0o600);
-    expect(statSync(join(dir, 'result.csv')).mode & 0o777).toBe(0o600);
+    expectMode(out, 0o600);
+    expectMode(join(dir, 'result.csv'), 0o600);
   });
 
   it('a table that Excel cannot hold is refused before anybody is asked', async () => {

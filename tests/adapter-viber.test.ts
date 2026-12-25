@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -8,6 +8,7 @@ import { viberAdapter } from '../src/adapters/viber.ts';
 import { AdbError, shQuote } from '../src/android/adb.ts';
 import { PromptCancelled } from '../src/prompt.ts';
 import { AccountBanned, RateLimited, type AdapterContext, type PhoneNumber } from '../src/types.ts';
+import { expectMode } from './helpers/modes.ts';
 
 interface RawContact {
   id: number;
@@ -265,7 +266,7 @@ describe('viber login()', () => {
     const file = join(dir, 'viber-device.json');
     const saved = JSON.parse(readFileSync(file, 'utf8'));
     expect(saved).toMatchObject({ serial: 'emulator-5554', dbPath: DB_PATH, versionName: '25.1.0' });
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expectMode(file, 0o600);
     expect(logs.join('\n')).toContain('0 registered / 0 synced');
   });
 

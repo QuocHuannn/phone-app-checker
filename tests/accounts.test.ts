@@ -1,11 +1,12 @@
-import { chmodSync, existsSync, mkdirSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { finishAccountRemovals, removeAccount } from '../src/accounts.ts';
+import { discardLogin, finishAccountRemovals, removeAccount } from '../src/accounts.ts';
 import { listAccountNames, loadConfig } from '../src/config.ts';
 import { localDay, Store } from '../src/store.ts';
 import type { App } from '../src/types.ts';
 import { commandEnv, filesWith, NOW, type CommandEnv } from './helpers/command-env.ts';
+import { allow, deny } from './helpers/permissions.ts';
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -44,12 +45,26 @@ const use = (app: App, name: string, usedToday: number, more: { cooldownUntil?: 
   withStore((store) => store.saveAccount({ ...store.getAccount(app, name), day: localDay(NOW), usedToday, ...more }));
 
 describe('account-remove', () => {
+  it('deletes a link in the folder of a login, never what it leads to', async () => {
+    const pictures = join(env.dataDir, '..', 'pictures');
+    mkdirSync(pictures);
+    writeFileSync(join(pictures, '1.png'), 'mine');
+    // On Windows a junction, which anybody can make.
+    symlinkSync(pictures, join(login('telegram', 'a'), 'link'), 'junction');
+    await remove('telegram', 'a');
+    expect(existsSync(login('telegram', 'a'))).toBe(false);
+    symlinkSync(pictures, join(login('zalo', 'z'), 'link'), 'junction');
+    discardLogin(login('zalo', 'z'));
+    expect(existsSync(login('zalo', 'z'))).toBe(false);
+    expect(readdirSync(pictures)).toEqual(['1.png']);
+  });
+
   it('removes one login and nothing else, and says what is left to do in the app', async () => {
     use('telegram', 'a', 7);
     expect(await env.run(['account-remove', 'telegram', 'a'], { typed: ['y'] })).toBe(0);
     expect(names('telegram')).toEqual(['b']);
     expect(filesWith(env.dataDir, 'secret-a')).toEqual([]);
-    expect(filesWith(env.dataDir, 'secret-')).toEqual(['sessions/telegram/b/creds.json', 'sessions/viber/v/creds.json', 'sessions/zalo/z/creds.json']);
+    expect(filesWith(env.dataDir, 'secret-')).toEqual(['telegram/b', 'viber/v', 'zalo/z'].map((login) => join('sessions', login, 'creds.json')));
     const said = env.printed.join('\n');
     expect(said).toContain('The telegram account "a" was removed');
     expect(said).toContain('today (7)');
@@ -164,14 +179,14 @@ describe('an interrupted removal', () => {
     const locked = join(login('telegram', 'a'), 'keys');
     mkdirSync(locked);
     writeFileSync(join(locked, 'key'), 'secret-key');
-    chmodSync(locked, 0o500);
+    deny(locked, 'changes');
     await env.run(['account-remove', 'telegram', 'a', '--yes']);
     expect(env.printed.join('\n')).toContain('could not be deleted yet');
     expect(names('telegram')).toEqual(['b']);
 
     expect(finishAccountRemovals(env.dataDir)).toBe(false);
     const removed = join(env.dataDir, 'sessions', '.removed');
-    chmodSync(join(removed, readdirSync(removed)[0] ?? '', 'keys'), 0o700);
+    allow(join(removed, readdirSync(removed)[0] ?? '', 'keys'));
     expect(finishAccountRemovals(env.dataDir)).toBe(true);
     expect(filesWith(env.dataDir, 'secret-key')).toEqual([]);
   });

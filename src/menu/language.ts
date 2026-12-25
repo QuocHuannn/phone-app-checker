@@ -1,4 +1,4 @@
-import { DEFAULT_LANG, LANG_ENV, LANGS, LANGUAGE_LABEL, LANGUAGE_NAMES, parseLang, translator, type Lang, type Translator } from '../i18n/index.ts';
+import { DEFAULT_LANG, DEFAULT_LANG_ENV, LANG_ENV, LANGS, LANGUAGE_LABEL, LANGUAGE_NAMES, parseLang, translator, type Lang, type Translator } from '../i18n/index.ts';
 import { shown, t, type MenuContext, type MenuHost } from './context.ts';
 import { back, type Nav } from './nav.ts';
 import { showPanel, type Panel } from './widgets.ts';
@@ -56,9 +56,9 @@ export function isLanguageGiven({ langFlag, env, readLanguage }: MenuHost): bool
   return [langFlag, env[LANG_ENV], readLanguage?.()].some((value) => value !== undefined && value.trim() !== '');
 }
 
-/** The question of the first start. Going back keeps the language that is proposed, and that is saved as well: it is asked only once. */
+/** The question of the first start, beginning at the language of the launcher, else that of the computer. Going back keeps the language that is proposed, and that is saved as well: it is asked only once. */
 export async function askFirstLanguage(menu: MenuContext): Promise<void> {
-  menu.lang = systemLanguage(menu.host.env);
+  menu.lang = parseLang(menu.host.env[DEFAULT_LANG_ENV]) ?? systemLanguage(menu.host.env);
   applyLanguage(menu, (await pickLanguage(menu, true)) ?? menu.lang);
 }
 

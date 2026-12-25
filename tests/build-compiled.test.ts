@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { homeEnv } from './helpers/home-env.ts';
 
 /**
  * The release bundle and `npm run build` ship compiled JavaScript, not TypeScript sources. These
@@ -31,7 +32,7 @@ function run(args: string[]): { status: number | null; stdout: string; stderr: s
   const dir = mkdtempSync(join(work, 'run-'));
   const result = spawnSync(process.execPath, [ENTRY, ...args], {
     cwd: dir,
-    env: { PATH: process.env.PATH ?? '', HOME: dir },
+    env: { PATH: process.env.PATH ?? '', ...homeEnv(dir) },
     timeout: 30_000,
   });
   return { status: result.status, stdout: result.stdout?.toString() ?? '', stderr: result.stderr?.toString() ?? '' };

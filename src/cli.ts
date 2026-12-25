@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { closeSync, constants, existsSync, openSync, readdirSync, rmSync, unlinkSync, writeSync } from 'node:fs';
+import { closeSync, constants, existsSync, openSync, readdirSync, unlinkSync, writeSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { Command, InvalidArgumentError, Option } from 'commander';
 import { loadAdapter as defaultLoadAdapter } from './adapters/index.ts';
-import { finishAccountRemovals, LISTS_DEVICES } from './accounts.ts';
+import { clearDiscardedLogins, discardLogin, finishAccountRemovals, LISTS_DEVICES } from './accounts.ts';
 import { listDevices } from './android/adb.ts';
 import type { RunLog } from './commands/context.ts';
 import { registerCommands } from './commands/index.ts';
@@ -13,6 +13,7 @@ import {
   accountDirPath,
   assertAccountName,
   configFilePath,
+  DISCARDED_LOGIN,
   ensureAccountDir,
   HOME_ENV,
   listAccountNames,
@@ -35,12 +36,14 @@ import type { LoginRun } from './menu/context.ts';
 import { withoutCommands } from './menu/wording.ts';
 import { reportBox } from './menu/closing.ts';
 import { keepAwake } from './keep-awake.ts';
-import { notifyCheckEnded, watchDisabledAccounts, type CheckOutcome } from './notify.ts';
+import { notificationsShown, notifyCheckEnded, watchDisabledAccounts, type CheckOutcome } from './notify.ts';
 import { canOpenFiles, openFile, openUrl, revealPath } from './open-url.ts';
 import { checkOutcome, rebuildOutcome, type RunOutcome } from './outcome.ts';
 import { planRun, storedWithoutConsent, withEmptyStore } from './plan.ts';
+import { limitAfterWindowClosed } from './platform.ts';
 import { ProgressRenderer, stopLimit, type ProgressEvent } from './progress.ts';
 import { PromptCancelled, type PromptIo } from './prompt.ts';
+import { prepareConsole } from './raw-mode.ts';
 import { isOpenInSpreadsheet } from './replace-file.ts';
 import { placeResult } from './result-target.ts';
 import { checkWorkbookSize, writeResultWorkbook } from './result-workbook.ts';
@@ -227,7 +230,9 @@ export function resolveApps(config: Config, flag: string | undefined): App[] {
  */
 function lockDataDir(dataDir: string): RunLock {
   ensureDataDirectory(dataDir);
-  return acquireRunLock(dataDir);
+  const lock = acquireRunLock(dataDir);
+  clearDiscardedLogins(dataDir);
+  return lock;
 }
 
 /**
@@ -583,11 +588,13 @@ export function createProgram(deps: CliDeps = {}): Command {
       try {
         const adapter = await loadAdapter(app);
         const accountDir = accountDirPath(cfg, app, options.account);
+        // `lockDataDir` could not delete it, and the next command that can would take the new login for the old one.
+        if (existsSync(join(accountDir, DISCARDED_LOGIN))) throw new UserError('acctLoginBusy', [{ app, account: options.account }]);
         const isNew = !existsSync(accountDir);
         ensureAccountDir(cfg, app, options.account);
         // A half-created directory would otherwise show up as an account that cannot open.
         const discardNewDir = () => {
-          if (isNew) rmSync(accountDir, { recursive: true, force: true });
+          if (isNew) discardLogin(accountDir);
         };
         const { stop, options: tried, onShown } = deps.login ?? {};
         const onInterrupt = (signal: NodeJS.Signals) => {
@@ -739,7 +746,14 @@ export function createProgram(deps: CliDeps = {}): Command {
         stopGently();
       };
       // Closing the window can send SIGHUP more than once (zsh passes it on again), so it never counts as a second Ctrl-C.
-      const handlers = { SIGINT: onInterrupt, SIGTERM: onInterrupt, SIGHUP: stopGently };
+      let callOff: (() => void) | undefined;
+      const onWindowClosed = () => {
+        stopGently();
+        // Every answer is stored as it comes, the lock goes with the process, and the record still says `running`: the menu
+        // offers to go on with such a run.
+        callOff ??= limitAfterWindowClosed(() => exit(129));
+      };
+      const handlers = { SIGINT: onInterrupt, SIGTERM: onInterrupt, SIGHUP: onWindowClosed };
       const accountsUsed = new Map<App, Set<string>>();
       const reported = new Map<App, ProgressEvent>();
       const recordAccounts = (event: ProgressEvent): void => {
@@ -888,6 +902,7 @@ export function createProgram(deps: CliDeps = {}): Command {
         if (entry?.state === 'running') history?.add({ ...entry, at: now(), state: 'stopped' });
         throw error;
       } finally {
+        callOff?.();
         letSleep?.();
         progress?.finish();
         runLog?.close();
@@ -1264,6 +1279,7 @@ function menuArguments(args: string[]): { langFlag?: string; themeFlag?: ThemeMo
 
 /** Run the CLI; resolves with the process exit code. No arguments (or only `--lang <code>`) on a terminal opens the menu. */
 export async function main(argv: string[], deps: CliDeps = {}): Promise<number> {
+  if (deps.terminal === undefined) prepareConsole();
   const terminal = deps.terminal ?? { input: process.stdin, output: process.stdout };
   const env = deps.env ?? process.env;
   if (argv.slice(2).includes('--plain')) env[PLAIN_ENV] = '1';
@@ -1285,7 +1301,7 @@ export async function exitWhenFlushed(
   streams: readonly { write(text: string, callback: () => void): unknown }[] = [process.stdout, process.stderr],
   exit: (code: number) => void = (value) => process.exit(value),
 ): Promise<void> {
-  await Promise.all(streams.map((stream) => new Promise<void>((resolve) => stream.write('', () => resolve()))));
+  await Promise.all([...streams.map((stream) => new Promise<void>((resolve) => stream.write('', () => resolve()))), notificationsShown()]);
   exit(code);
 }
 

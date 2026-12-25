@@ -14,7 +14,7 @@ Excel in, Excel out. Runs on your own computer, and never sends a message.
 [![License: GPL v3+](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/QuocHuannn/phone-app-checker?display_name=tag&sort=semver)](https://github.com/QuocHuannn/phone-app-checker/releases)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.18-339933?logo=node.js&logoColor=white)](package.json)
-[![Platform](https://img.shields.io/badge/platform-macOS%20arm64%20%7C%20Node%20(source)-lightgrey)](#quick-start)
+[![Platform](https://img.shields.io/badge/platform-macOS%20arm64%20%7C%20Windows%20x64%20(beta)%20%7C%20Node%20(source)-lightgrey)](#quick-start)
 
 </div>
 
@@ -109,7 +109,17 @@ Then double-click **Phone App Checker.command** in the *Applications* folder of 
 
 **Upgrading:** run the new `install.sh`; it keeps your config, sessions and results. From **0.3.0** to the next release (see [Unreleased](CHANGELOG.md#unreleased)), the results database is upgraded to schema 4 after a private copy, `checker.db.v3.bak`, is written next to it; **0.3.0 cannot open the upgraded database**, so put the copy back if you return to 0.3.0. WhatsApp `not_found` answers from earlier versions are asked again, because some of them may only mean that WhatsApp did not answer. The Zalo default cap is now 30, but an existing config keeps its own value: lower it yourself if it says 100. The menu has new keys, stops at today's limit by default, and saves an Excel result beside your list. From **0.2.0**, the first start also adds `"theme": "auto"` and bumps `configVersion` to 3 in `checker.config.json`, keeping `checker.config.json.v2.bak` (mode 600); **0.2.0 cannot read the upgraded config** — restore both backups if you go back. From **0.1.0** the backups are `checker.config.json.v1.bak` and `checker.db.v2.bak`. See [Configuration](#configuration) and the [CHANGELOG](CHANGELOG.md#030---2026-10-12).
 
-### Option B: from source (Node.js >= 22.18)
+### Option B: Windows zip (beta, x64, no Node.js needed)
+
+Comes with the next release, for Windows 10 and 11. **Beta:** nobody has tried it on a real Windows 10 or 11 PC yet. [What has been checked, and what has not](docs/windows-checks.md#state).
+
+1. Download `phone-app-checker-<version>-windows-x64.zip` from the [releases](https://github.com/QuocHuannn/phone-app-checker/releases).
+2. **Before you extract it:** right-click the zip, *Properties*, tick **Unblock**, *OK*. Otherwise Windows may warn about the program or refuse to open it: it is not signed.
+3. Right-click, *Extract All…*, then double-click **Phone App Checker** in the folder `phone-app-checker`.
+
+*Tao bieu tuong Desktop* ("create a Desktop icon") installs it for you alone and puts an icon on the Desktop; *Go cai dat* ("uninstall") removes it and asks before it deletes any data. Your data is in `%LOCALAPPDATA%\phone-app-checker`. Step-by-step guide in Vietnamese: [docs/install-windows.vi.md](docs/install-windows.vi.md).
+
+### Option C: from source (Node.js >= 22.18)
 
 ```sh
 git clone https://github.com/QuocHuannn/phone-app-checker.git
@@ -213,7 +223,7 @@ An `INCOMPLETE` warning is printed last when some lookups have no fresh answer (
 
 ## Configuration
 
-`checker.config.json` is optional and every key has a default; unknown keys are rejected so typos fail loudly. [`checker.config.example.json`](checker.config.example.json) lists everything. Packaged macOS app: `~/Library/Application Support/phone-app-checker/checker.config.json`.
+`checker.config.json` is optional and every key has a default; unknown keys are rejected so typos fail loudly. [`checker.config.example.json`](checker.config.example.json) lists everything. Packaged macOS app: `~/Library/Application Support/phone-app-checker/checker.config.json`; Windows zip: `%LOCALAPPDATA%\phone-app-checker\checker.config.json`.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -273,6 +283,7 @@ What has and has not been checked. Nothing here is a guarantee about live platfo
 | Each adapter's error classification (yes / not_found / rate limit / ban) | Tested against **test doubles** of the third-party clients, and for Threema and Matrix against stubbed HTTP responses |
 | Performance numbers in [docs/performance.md](docs/performance.md) | Measured with the offline bench harness (`npm run bench`) and fake adapters on one Mac; real platform latency is unknown |
 | macOS arm64 archive: install, `doctor --deep`, offline `report`, reinstall, the upgrade from a 0.1.0 and a 0.2.0 home, uninstall, minimum-OS load commands, no secrets or data shipped | `npm run release:verify` (checks V1-V21) on a development Mac. Not run on macOS 13.5 itself, on Intel Macs, or under Gatekeeper |
+| Windows x64 zip (beta): contents, install, upgrade, uninstall, the menu in a console | `npm run release:verify:windows` (checks W1-W20); [where they have run so far](docs/windows-checks.md#state). **Not run on a real Windows 10 or 11 PC**, under Smart App Control or with antivirus software |
 | **WhatsApp** against the live service | One real account linked with a pairing code; a handful of lookups returned the expected answers. That was with 0.1.0: the code that reads WhatsApp's answers has been rewritten since and has **not** been run against the live service. QR linking on a real phone is unconfirmed (WhatsApp changed its flow in 2026-07; see the [guide](docs/whatsapp-setup.md)). No 20-number known-answer trial yet |
 | **Zalo** against the live service | QR login and 3 lookups on a real account: all answered, no error ([Known limits](#known-limits)). The throttle answers the tool recognises come from other users' reports and were not seen live; the cap of 30 a day is an estimate |
 | **Telegram, Viber, LINE** against the live platforms | **Not verified.** For LINE this includes the switch to its ordinary HTTPS address |
@@ -298,11 +309,11 @@ Please run your own known-answer trial and open an issue with what you learn (wi
 
 **Can I delete what it stores about one person?** Yes: `6` in the menu, or `erase`. It cannot reach backups, copies you sent somewhere, or what the apps received when the number was looked up.
 
-**Does it run on Windows or Linux?** The portable archive is macOS Apple Silicon only. From source it needs Node >= 22.18; CI runs the tests on Ubuntu. Windows is untested. Viber needs `adb` and an Android device or emulator.
+**Does it run on Windows or Linux?** Windows 10 and 11 (x64) are a **beta**: there is a zip, [not yet tried on a real PC](docs/windows-checks.md#state). On Linux it runs from source with Node >= 22.18; CI runs the tests on Ubuntu. Viber needs `adb` and an Android device or emulator.
 
 **Will my 0.1.0 or 0.2.0 config and results still work?** Yes: they are upgraded automatically on first use, with mode-600 backups of the config and the results database. WhatsApp `not_found` answers from earlier versions are asked again. The upgrade is one way; see [Configuration](#configuration).
 
-**Where is my data?** In `dataDir` (default `./data`; packaged app: `~/Library/Application Support/phone-app-checker`): login sessions (treat like passwords), a SQLite database of checked numbers, the run logs and the history. Results are written where you say. It refuses cloud-synced folders such as iCloud Drive or Dropbox. Clear it regularly: `6` in the menu, or `purge`.
+**Where is my data?** In `dataDir` (default `./data`; packaged app: `~/Library/Application Support/phone-app-checker`, on Windows `%LOCALAPPDATA%\phone-app-checker`): login sessions (treat like passwords), a SQLite database of checked numbers, the run logs and the history. Results are written where you say. It refuses cloud-synced folders such as iCloud Drive or Dropbox. Clear it regularly: `6` in the menu, or `purge`.
 
 **Why is it GPL-3.0-or-later?** Up to 0.3.0 the WhatsApp library brought in a part under GPL-3.0. Since the update to `baileys` 7.3.0 nothing in it requires that licence any more. The project keeps it by choice: whoever passes the tool on, changed or not, passes on its source and the same freedoms. See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
@@ -316,6 +327,7 @@ Nothing below is promised; it is where help is most useful.
 - Confirm WhatsApp QR linking on real phones after the 2026-07 flow change.
 - Find which Matrix identity servers still answer phone lookups, and whether Threema lookups use credits.
 - Run the portable archive on macOS 13.5 and on a clean Mac under Gatekeeper; consider code signing and notarisation.
+- The [manual checks on real Windows PCs](docs/windows-checks.md), then no more "beta"; perhaps a signature.
 - Intel macOS and Linux builds of the portable archive.
 - Native-speaker review of the Indonesian, Malay, Korean and Chinese menu texts.
 - Tuning of default pacing and `maxParallelAccounts` from real-world reports.
@@ -331,7 +343,7 @@ Apps that were looked at and rejected for lack of a lawful, practical lookup pat
 | Zalo | yes | The login and 3 lookups worked, without an error: 3 times "yes", and all 3 were right. No "not found" came up yet, and 3 is too few to say how often an answer is right |
 | WhatsApp | not with 0.4 | A link by pairing code and a few lookups worked with 0.1.0; the code has changed since |
 | Telegram, LINE, Viber, Threema, Matrix | no | Tests with stand-ins only |
-| Windows | no | Never run on a real PC |
+| Windows (beta) | no | Never run on a real PC; [what has been checked](docs/windows-checks.md#state) |
 
 **What the program does on purpose, or cannot do better:**
 
@@ -349,6 +361,7 @@ Apps that were looked at and rejected for lack of a lawful, practical lookup pat
 - Results are point-in-time observations; `not_found` is never proof of absence.
 - Upgrades are one way: 0.2.0 cannot read a `configVersion` 3 file, and no release up to 0.3.0 can open a schema-4 database.
 - The macOS archive is for Apple Silicon only and is neither code-signed nor notarised.
+- The Windows zip is a beta for x64 and is not signed. On Windows, privacy comes from your user profile: an administrator of the computer can read the data.
 
 ## Contributing
 

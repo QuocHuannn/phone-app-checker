@@ -15,6 +15,7 @@ import { createUi, displayWidth, PLAIN_UI, stripAnsi, type Ui } from '../src/ui.
 import { filesWith } from './helpers/command-env.ts';
 import { scriptedTerminal } from './helpers/menu-io.ts';
 import { realMenu } from './helpers/real-menu.ts';
+import { homeEnv } from './helpers/home-env.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 const PERSON = '+84901234567';
@@ -47,7 +48,7 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 function open(answers: string[], { lang = 'en', change }: { lang?: Lang; change?: Partial<MenuHost> } = {}) {
   const terminal = scriptedTerminal(answers);
-  const menu = realMenu(terminal.io, { HOME: dir, PHONE_APP_CHECKER_HOME: join(dir, 'app') }, lang, change);
+  const menu = realMenu(terminal.io, { ...homeEnv(dir), TERM: 'dumb', PHONE_APP_CHECKER_HOME: join(dir, 'app') }, lang, change);
   return {
     menu,
     /** Every answer has to be asked for. */

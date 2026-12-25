@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +13,7 @@ import {
   loadConfig,
 } from '../src/config.ts';
 import { APPS } from '../src/types.ts';
+import { expectMode, expectPrivate } from './helpers/modes.ts';
 
 let dir: string;
 
@@ -223,8 +224,8 @@ describe('loadConfig configVersion migration', () => {
 
       const backup = `${file}.v1.bak`;
       expect(readFileSync(backup, 'utf8')).toBe(original);
-      expect(statSync(backup).mode & 0o777).toBe(0o600);
-      expect(statSync(file).mode & 0o777).toBe(0o600);
+      expectMode(backup, 0o600);
+      expectMode(file, 0o600);
       expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ configVersion: CURRENT_CONFIG_VERSION, theme: 'auto', ...JSON.parse(original) });
       expect(stderr.mock.calls.map((call) => String(call[0])).join('')).toContain(backup);
     } finally {
@@ -309,8 +310,8 @@ describe('loadConfig configVersion migration', () => {
 
       const backup = `${file}.v2.bak`;
       expect(readFileSync(backup, 'utf8')).toBe(original);
-      expect(statSync(backup).mode & 0o777).toBe(0o600);
-      expect(statSync(file).mode & 0o777).toBe(0o600);
+      expectMode(backup, 0o600);
+      expectMode(file, 0o600);
       expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ configVersion: CURRENT_CONFIG_VERSION, theme: 'auto', defaultRegion: 'SG' });
       expect(stderr.mock.calls.map((call) => String(call[0])).join('')).toContain(backup);
 
@@ -351,7 +352,7 @@ describe('account directories', () => {
     ensureAccountDir(cfg, 'telegram', 'a');
     expect(created).toBe(accountDirPath(cfg, 'telegram', 'b'));
     expect(created).toBe(join(dir, 'data', 'sessions', 'telegram', 'b'));
-    expect(statSync(created).mode & 0o077).toBe(0);
+    expectPrivate(created);
     expect(listAccountNames(cfg, 'telegram')).toEqual(['a', 'b']);
     expect(listAccountNames(cfg, 'zalo')).toEqual([]);
   });

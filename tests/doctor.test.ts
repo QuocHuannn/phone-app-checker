@@ -157,7 +157,8 @@ describe('runDoctor', () => {
       expect(check?.detail).toContain('login threema --account default');
     });
 
-    it('warns when the credentials file can be read by other users', async () => {
+    // Windows has no modes; there doctor looks at who may open the data folder (tests/platform-windows.test.ts).
+    it.skipIf(process.platform === 'win32')('warns when the credentials file can be read by other users', async () => {
       writeConfig({ apps: { threema: { enabled: true } } });
       threemaFile('{}', 0o644);
       const check = byName(await runDoctor(input())).threema;
@@ -203,7 +204,8 @@ describe('runDoctor', () => {
       expect(check?.detail).toContain('login matrix --account default');
     });
 
-    it('warns when the credentials file can be read by other users', async () => {
+    // Windows has no modes; there doctor looks at who may open the data folder (tests/platform-windows.test.ts).
+    it.skipIf(process.platform === 'win32')('warns when the credentials file can be read by other users', async () => {
       writeConfig({ apps: { matrix: { enabled: true } } });
       matrixFile('{}', 0o644);
       const check = byName(await runDoctor(input())).matrix;

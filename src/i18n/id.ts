@@ -33,6 +33,7 @@ export const id = {
   checkStarting: ({ apps }) => `Memulai pemeriksaan dengan: ${apps}. Bisa memakan waktu lama; tekan Ctrl+C satu kali untuk berhenti dan menyimpan hasil.`,
 
   accountNameInvalid: 'Gunakan hanya huruf tanpa aksen, angka, "-" atau "_" (maksimal 32 karakter, diawali huruf atau angka).',
+  accountNameDevice: ({ name }) => `Windows tidak mengizinkan nama "${name}". Pilih nama lain.`,
   accountExists: ({ account, app }) => `Akun ${app} "${account}" sudah masuk di komputer ini. Masuk lagi akan menggantikannya.`,
   loginAgainConfirm: 'Tetap masuk ulang?',
   loginDone: ({ app, account }) => `Berhasil masuk ke ${app} (akun ${account}).`,
@@ -200,6 +201,7 @@ export const id = {
   reportSavedTo: ({ path }) => `Laporan disimpan di ${path}`,
   finalNextOpen: 'Berikutnya: buka file dengan Excel atau Numbers (klik dua kali file).',
   finalNextFinder: ({ command }) => `Untuk menampilkannya di Finder, ketik: ${command}`,
+  finalNextOpenExcel: 'Berikutnya: buka file dengan Excel (klik dua kali file).',
   finalIncomplete: ({ count }) => `INCOMPLETE: laporan ini BELUM final. Pemeriksaan tanpa jawaban terbaru: ${count}.`,
   finalIncompleteNext: 'Jalankan pemeriksaan yang sama dengan file yang sama untuk melanjutkan; nomor yang sudah selesai tidak diulang.',
 
@@ -434,6 +436,7 @@ export const id = {
   reportFolderReadOnly: ({ path }) => `Tidak dapat menulis di folder ${path}. Pilih tempat lain untuk file hasil.`,
   reportIsInput: 'File hasil tidak boleh menimpa daftar nomor itu sendiri. Pilih nama lain.',
   reportInDataFolder: 'File hasil tidak boleh disimpan di folder data program ini. Pilih tempat lain.',
+  reportInProgramFolder: 'File hasil tidak boleh disimpan di folder program: isinya dihapus saat program diperbarui atau dicopot. Pilih tempat lain.',
   reportPathUnusable: ({ path }) => `Ini tidak dapat dipakai sebagai file hasil: ${path}`,
   historyReportChanged: 'File hasil diubah atau diganti setelah pemeriksaan ini. Angka di sini berasal dari pemeriksaan itu sendiri.',
   historyFromFile: 'Versi lama tidak mencatat angka pemeriksaan ini, jadi angkanya dibaca dari file hasil yang ada sekarang.',
@@ -626,6 +629,7 @@ export const id = {
   planAgreeOffer: ({ title }) => `kolom ${title} belum dipakai, semua diperiksa`,
   planUnclear: ({ count, list }) => `${count} baris tidak jelas, jadi tidak diperiksa: ${list}.`,
   planResultOpen: 'File hasil sedang terbuka di program lain. Tutup dulu.',
+  planSynced: 'Folder hasil disalin ke cloud (OneDrive, Google Drive atau sejenisnya), jadi nomor di dalam file juga ikut tersalin.',
   planAppOff: 'dimatikan di Pengaturan',
   planTooBig: 'Daftar ini terlalu besar untuk satu sheet Excel, jadi hasilnya disimpan sebagai .csv.',
   planJobSince: ({ time }) => `Dimulai ${time}. Nomor yang selesai tidak ditanya lagi.`,
@@ -833,6 +837,8 @@ export const id = {
   // #region accounts
   acctRemoveAsk: ({ app, account }) => `Hapus akun ${app} "${account}" dari komputer ini? Untuk memakainya lagi, Anda harus masuk lagi.`,
   acctRemoveNone: ({ app, account }) => `Tidak ada akun ${app} "${account}" di komputer ini.`,
+  acctLoginBusy: ({ app, account }) =>
+    `File dari login sebelumnya ke akun ${app} "${account}" belum bisa dihapus karena masih dipakai. Tutup jendela lain program ini, tunggu satu menit lalu coba lagi, atau pilih nama lain.`,
   acctRemoveBusy: ({ app, account }) =>
     `File akun ${app} "${account}" sedang dipakai, jadi tidak ada yang dihapus. Tutup jendela lain program ini lalu coba lagi.`,
   acctRemoved: ({ app, account }) => `Akun ${app} "${account}" sudah dihapus dari komputer ini.`,
@@ -1224,6 +1230,7 @@ export const id = {
   errFolderSynced: ({ path, example }) =>
     `${path} disalin ke cloud (iCloud, Dropbox, Google Drive, OneDrive atau Box). Nomor telepon dan data masuk harus tetap di komputer ini: pilih folder lain, misalnya ${example}.`,
   errFolderShared: ({ path, example }) => `${path} berisi file Anda sendiri. Pilih folder khusus untuk program ini, misalnya ${example}.`,
+  errNoLauncher: 'Buka program dengan file "Phone App Checker". Jika dibuka dengan cara lain, program tidak tahu di mana data Anda.',
   errFolderInstall: ({ path, example }) => `${path} adalah tempat program ini dipasang dan dikosongkan setiap kali diperbarui. Pilih folder lain, misalnya ${example}.`,
   errFolderGone: ({ path }) => `Folder ${path} sudah tidak ada. Buat lagi, atau pilih tempat lain untuk hasilnya.`,
   errFileTaken: ({ path }) => `Sudah ada file lain di ${path}. Pilih nama lain untuk hasilnya.`,
@@ -1253,6 +1260,8 @@ export const id = {
 
   errDiskFull: 'Disk penuh. Kosongkan sebagian ruang, lalu coba lagi.',
   errNoAccess: ({ path }) => `Komputer ini tidak mengizinkan program memakai ${path}. Periksa apakah Anda boleh membuka dan mengubahnya, lalu coba lagi.`,
+  errFileBusy: ({ path }) => `File ${path} sedang terbuka di program lain. Tutup di sana, lalu coba lagi.`,
+  errFileName: 'Windows tidak mengizinkan nama file ini. Hilangkan karakter < > : " | ? * lalu coba lagi.',
   errNetwork: 'Tidak ada sambungan ke aplikasi. Periksa koneksi internet, lalu coba lagi.',
   errSystem: ({ code }) => `Komputer ini menolak sesuatu yang diperlukan program (${code}). Coba lagi; jika terus terjadi, mintalah bantuan orang yang mengurus komputer ini.`,
   errAppLoad: ({ app }) => `Bagian program untuk ${app} tidak dapat dijalankan. Pasang ulang program ini, lalu coba lagi.`,

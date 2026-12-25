@@ -169,7 +169,7 @@ describe('the record of a run', () => {
     writeFileSync(list, 'Hotline 0283 822 1234,n\n0912345678,x\n');
     await check('--column', '1');
     // Longer than three digits, which a time or a random ID can have by chance.
-    expect(readFileSync(join(data, 'runs.json'), 'utf8')).not.toMatch(/283\D?822|822\D?1234/);
+    expect(readFileSync(join(data, 'runs.json'), 'utf8')).not.toMatch(/Hotline|283\D?822|822\D?1234/);
     // Not as a hash either: all the numbers there are could be tried against one.
     expect(runs()[0]?.input).not.toHaveProperty('titleMark');
     // The shortest numbers in use have five digits.

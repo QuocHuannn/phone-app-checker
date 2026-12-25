@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate as tick } from 'node:timers/promises';
@@ -20,6 +20,7 @@ import type { App } from '../src/types.ts';
 import { createUi, displayWidth, PLAIN_UI, stripAnsi, type Ui } from '../src/ui.ts';
 import { fakeTty } from './helpers/fake-tty.ts';
 import { scriptedTerminal } from './helpers/menu-io.ts';
+import { expectMode } from './helpers/modes.ts';
 
 const HOUR = 60 * 60 * 1000;
 const NOW = new Date(2026, 11, 24, 10, 2).getTime();
@@ -510,7 +511,7 @@ describe('the login wizard', () => {
         expect(screen).toContain(msg(key));
       }
       expect(options()).toEqual(KEYS);
-      expect(statSync(configFile).mode & 0o777).toBe(0o600);
+      expectMode(configFile, 0o600);
       expect(screen.toLowerCase()).not.toContain(HASH);
       expect(runs).toEqual([['login', 'telegram', '--account', 'tg1', '--method', 'qr', '--lang', lang]]);
     });

@@ -2,9 +2,11 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { exitWhenFlushed } from '../src/cli.ts';
 import { plural } from '../src/plural.ts';
+import { homeEnv } from './helpers/home-env.ts';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const BIN = join(ROOT, 'bin', 'phone-app-checker.js');
@@ -26,7 +28,7 @@ function run(args: string[], timeout = 30_000) {
     cwd: dir,
     encoding: 'utf8',
     timeout,
-    env: { PATH: process.env.PATH, HOME: dir, PHONE_APP_CHECKER_HOME: join(dir, 'home') },
+    env: { PATH: process.env.PATH, ...homeEnv(dir), PHONE_APP_CHECKER_HOME: join(dir, 'home') },
   });
 }
 
@@ -66,7 +68,7 @@ describe('exitWhenFlushed', () => {
     const started = Date.now();
     const result = spawnSync(
       process.execPath,
-      [...NODE_ARGS, '--input-type=module', '-e', `import { exitWhenFlushed } from ${JSON.stringify(join(ROOT, 'src', 'cli.ts'))}; setTimeout(() => {}, 60000); console.log('done'); await exitWhenFlushed(3);`],
+      [...NODE_ARGS, '--input-type=module', '-e', `import { exitWhenFlushed } from ${JSON.stringify(pathToFileURL(join(ROOT, 'src', 'cli.ts')).href)}; setTimeout(() => {}, 60000); console.log('done'); await exitWhenFlushed(3);`],
       { encoding: 'utf8', timeout: 20_000 },
     );
     expect(result.stdout).toBe('done\n');

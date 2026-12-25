@@ -1,8 +1,10 @@
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openRecentFiles, RecentFiles } from '../src/recent.ts';
+import { expectMode } from './helpers/modes.ts';
+import { allow, deny } from './helpers/permissions.ts';
 
 let dir: string;
 let data: string;
@@ -122,12 +124,12 @@ describe('a remembered file that cannot be looked at', () => {
     writeFileSync(file, 'phone\n0901234567\n');
     const recent = open();
     recent.add(file);
-    chmodSync(folder, 0o000);
+    deny(folder, 'reading');
     try {
       expect(recent.listWithMissing().map((entry) => [entry.path, entry.exists])).toEqual([[file, false]]);
       expect(recent.list()).toEqual([]);
     } finally {
-      chmodSync(folder, 0o700);
+      allow(folder);
     }
   });
 });
@@ -178,8 +180,8 @@ describe('privacy', () => {
     const a = join(dir, 'secret-customers.csv');
     writeFileSync(a, 'name,phone\nAn,0901234567\n');
     open().add(a);
-    expect(statSync(stored()).mode & 0o777).toBe(0o600);
-    expect(statSync(data).mode & 0o777).toBe(0o700);
+    expectMode(stored(), 0o600);
+    expectMode(data, 0o700);
     const text = readFileSync(stored(), 'utf8');
     expect(text).not.toContain('0901234567');
     expect(text).not.toContain('An,');
@@ -192,14 +194,14 @@ describe('privacy', () => {
     writeFileSync(stored(), '{"enabled":true,"files":[]}\n', { mode: 0o644 });
     chmodSync(stored(), 0o644);
     open().add(a);
-    expect(statSync(stored()).mode & 0o777).toBe(0o600);
+    expectMode(stored(), 0o600);
   });
 
   it('tightens a loose data folder', () => {
     mkdirSync(data, { recursive: true, mode: 0o755 });
     chmodSync(data, 0o755);
     open();
-    expect(statSync(data).mode & 0o777).toBe(0o700);
+    expectMode(data, 0o700);
   });
 
   it('never writes through a symlink planted where the store file goes', () => {

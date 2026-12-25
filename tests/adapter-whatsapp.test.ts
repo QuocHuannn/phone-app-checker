@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,6 +8,7 @@ import { whatsappAdapter } from '../src/adapters/whatsapp.ts';
 import { PromptCancelled } from '../src/prompt.ts';
 import { QrScreen } from '../src/qr.ts';
 import { AccountBanned, RateLimited, type AdapterContext, type PhoneNumber } from '../src/types.ts';
+import { expectMode } from './helpers/modes.ts';
 
 type Handler = (update: Record<string, unknown>) => void;
 
@@ -869,7 +870,7 @@ describe('whatsapp credential file modes', () => {
     chmodSync(file, 0o644);
     const session = await whatsappAdapter.open(ctx());
     await session.close();
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expectMode(file, 0o600);
   });
 });
 

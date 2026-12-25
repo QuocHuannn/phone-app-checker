@@ -19,6 +19,8 @@ export function placeProblem(menu: MenuContext, { path, problem }: TargetFacts):
   const folder = shown(dirname(path));
   if (problem === 'input') return t(menu, 'reportIsInput');
   if (problem === 'data') return t(menu, 'reportInDataFolder');
+  if (problem === 'program') return t(menu, 'reportInProgramFolder');
+  if (problem === 'bad_name') return t(menu, 'errFileName');
   if (problem === 'no_folder') return t(menu, 'placeNoFolder', { path: folder });
   if (problem === 'read_only_folder') return t(menu, 'reportFolderReadOnly', { path: folder });
   return t(menu, 'reportPathUnusable', { path: shown(path) });

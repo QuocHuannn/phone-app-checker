@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readReportRows } from '../../src/history.ts';
 import { translator } from '../../src/i18n/index.ts';
 import { displayWidth } from '../../src/ui.ts';
-import { HOME, offlineProgram, openTerminal, pythonPty, type Terminal } from '../helpers/pty.ts';
+import { homeEnv } from '../helpers/home-env.ts';
+import { HOME, offlineProgram, openTerminal, systemPty, type Terminal } from '../helpers/pty.ts';
 import { writeTestWorkbook } from '../helpers/workbook.ts';
 
 let dir: string;
@@ -45,14 +46,14 @@ const vi = translator('vi');
 /** Long enough for a screen that takes no key before it can have been read. */
 const UNREAD = 550;
 
-describe.skipIf(!pythonPty.available()).each([
+describe.skipIf(!systemPty.available()).each([
   [80, 24],
   [60, 18],
 ])('the plan in a real terminal, Vietnamese, %d x %d', (columns, rows) => {
   const start = (): Terminal =>
     (terminal = openTerminal({
       ...offlineProgram('menu-child.ts', ['--lang', 'vi']),
-      env: { HOME: dir, PATH: process.env.PATH ?? '', TERM: 'xterm-256color', PHONE_APP_CHECKER_HOME: join(dir, 'app'), NETWORK_LOG: join(dir, 'network.log') },
+      env: { ...homeEnv(dir), PATH: process.env.PATH ?? '', TERM: 'xterm-256color', PHONE_APP_CHECKER_HOME: join(dir, 'app'), NETWORK_LOG: join(dir, 'network.log') },
       cwd: dir,
       columns,
       rows,

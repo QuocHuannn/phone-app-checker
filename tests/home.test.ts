@@ -1,9 +1,13 @@
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { bootstrapHome, exampleConfigPath, packageVersion, readBuildInfo } from '../src/home.ts';
 import { Store } from '../src/store.ts';
+import { useHome } from './helpers/home-env.ts';
+import { expectMode } from './helpers/modes.ts';
+
+const WINDOWS = process.platform === 'win32';
 
 let dir: string;
 let logs: string[];
@@ -18,15 +22,14 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-const mode = (path: string) => statSync(path).mode & 0o777;
 
 describe('bootstrapHome', () => {
   it('creates the home (700) and a config (600) equal to the bundled example', () => {
     const home = join(dir, 'Application Support', 'phone-app-checker');
     expect(bootstrapHome(home, log)).toBe(true);
     const file = join(home, 'checker.config.json');
-    expect(mode(home)).toBe(0o700);
-    expect(mode(file)).toBe(0o600);
+    expectMode(home, 0o700);
+    expectMode(file, 0o600);
     expect(readFileSync(file)).toEqual(readFileSync(exampleConfigPath()));
     expect(logs).toHaveLength(1);
     expect(logs[0]).toContain(`First run: created ${file}`);
@@ -49,7 +52,7 @@ describe('bootstrapHome', () => {
     mkdirSync(home, { mode: 0o755 });
     chmodSync(home, 0o755);
     expect(bootstrapHome(home, log)).toBe(true);
-    expect(mode(home)).toBe(0o700);
+    expectMode(home, 0o700);
   });
 
   it('refuses a symlinked home', () => {
@@ -77,14 +80,8 @@ describe('bootstrapHome', () => {
   });
 
   describe('refuses the user home directory and its ancestors (no chmod, no config written)', () => {
-    let savedHome: string | undefined;
-    beforeEach(() => {
-      savedHome = process.env.HOME;
-    });
-    afterEach(() => {
-      if (savedHome === undefined) delete process.env.HOME;
-      else process.env.HOME = savedHome;
-    });
+    let restoreHome = (): void => {};
+    afterEach(() => restoreHome());
 
     it.each([
       ['the home directory itself', (userHome: string) => userHome],
@@ -94,11 +91,11 @@ describe('bootstrapHome', () => {
       mkdirSync(userHome, { recursive: true });
       chmodSync(userHome, 0o755);
       chmodSync(join(dir, 'Users'), 0o755);
-      process.env.HOME = userHome;
+      restoreHome = useHome(userHome);
       const target = pick(userHome);
       expect(() => bootstrapHome(target, log)).toThrow(/home directory/);
-      expect(mode(userHome)).toBe(0o755);
-      expect(mode(join(dir, 'Users'))).toBe(0o755);
+      expectMode(userHome, 0o755);
+      expectMode(join(dir, 'Users'), 0o755);
       expect(() => statSync(join(target, 'checker.config.json'))).toThrow();
       expect(logs).toEqual([]);
     });
@@ -106,7 +103,7 @@ describe('bootstrapHome', () => {
     it('accepts a directory below the home directory', () => {
       const userHome = join(dir, 'Users', 'someone');
       mkdirSync(userHome, { recursive: true });
-      process.env.HOME = userHome;
+      restoreHome = useHome(userHome);
       expect(bootstrapHome(join(userHome, 'Library', 'Application Support', 'phone-app-checker'), log)).toBe(true);
     });
   });
@@ -156,20 +153,16 @@ describe('readBuildInfo', () => {
 });
 
 describe('destructive-path ownership: shared folders and the installation tree', () => {
-  let savedHome: string | undefined;
+  let restoreHome: () => void;
   let userHome: string;
   beforeEach(() => {
-    savedHome = process.env.HOME;
     userHome = join(dir, 'Users', 'someone');
     mkdirSync(userHome, { recursive: true });
-    process.env.HOME = userHome;
+    restoreHome = useHome(userHome);
   });
-  afterEach(() => {
-    if (savedHome === undefined) delete process.env.HOME;
-    else process.env.HOME = savedHome;
-  });
+  afterEach(() => restoreHome());
 
-  const SHARED = [
+  const SHARED = WINDOWS ? ['Documents', 'Desktop', 'Downloads', 'Music', 'Pictures', 'Videos', 'AppData', 'AppData/Local', 'AppData/Local/Programs', 'AppData/Roaming', '.config'] : [
     'Documents',
     'Desktop',
     'Downloads',
@@ -194,7 +187,7 @@ describe('destructive-path ownership: shared folders and the installation tree',
       mkdirSync(shared, { recursive: true });
       chmodSync(shared, 0o755);
       expect(() => use(shared)).toThrow(new RegExp(`your ${name} folder.*own files.*${label}`, 's'));
-      expect(mode(shared)).toBe(0o755);
+      expectMode(shared, 0o755);
       expect(readdirSync(shared).filter((entry) => entry !== 'Application Support' && entry !== 'bin')).toEqual([]);
       expect(logs).toEqual([]);
     });
@@ -206,7 +199,7 @@ describe('destructive-path ownership: shared folders and the installation tree',
       writeFileSync(join(documents, 'checker.config.json'), '{}');
       writeFileSync(join(documents, 'sentinel.txt'), 'precious');
       expect(() => use(documents)).toThrow(/your Documents folder/);
-      expect(mode(documents)).toBe(0o755);
+      expectMode(documents, 0o755);
       expect(readFileSync(join(documents, 'sentinel.txt'), 'utf8')).toBe('precious');
     });
 
@@ -216,7 +209,7 @@ describe('destructive-path ownership: shared folders and the installation tree',
       symlinkSync(userHome, join(dir, 'via-link'));
       expect(() => use(join(dir, 'via-link', 'Documents'))).toThrow(/your Documents folder/);
       expect(() => use(`${userHome}/Library/../Documents/`)).toThrow(/your Documents folder/);
-      expect(mode(join(userHome, 'Documents'))).toBe(0o755);
+      expectMode(join(userHome, 'Documents'), 0o755);
     });
 
     it('refuses a shared folder under another letter case on a case-insensitive volume', () => {
@@ -266,7 +259,7 @@ describe('destructive-path ownership: shared folders and the installation tree',
         chmodSync(dropbox, 0o755);
         expect(() => use(dropbox)).toThrow(/synced folder/);
         expect(() => use(join(dropbox, 'phone-app-checker'))).toThrow(/synced folder/);
-        expect(mode(dropbox)).toBe(0o755);
+        expectMode(dropbox, 0o755);
         expect(readdirSync(dropbox)).toEqual([]);
       });
 
@@ -305,7 +298,7 @@ describe('destructive-path ownership: shared folders and the installation tree',
         }
         expect(() => use(join(userHome, 'Library', 'CloudStorage', 'Dropbox'))).toThrow(/symlink|synced folder/); // the link itself
         expect(readdirSync(external)).toEqual(before);
-        expect(mode(external)).toBe(0o755);
+        expectMode(external, 0o755);
         expect(logs).toEqual([]);
       });
 
@@ -328,14 +321,14 @@ describe('destructive-path ownership: shared folders and the installation tree',
       });
     });
 
-    describe('installation tree (~/Applications/phone-app-checker)', () => {
-      const tree = () => join(userHome, 'Applications', 'phone-app-checker');
+    describe('installation tree (~/Applications/phone-app-checker, on Windows below AppData)', () => {
+      const tree = () => join(userHome, ...(WINDOWS ? ['AppData', 'Local', 'Programs'] : ['Applications']), 'phone-app-checker');
 
       it.each([
         ['the tree itself', () => tree(), false],
         ['a folder inside it', () => join(tree(), 'home'), false],
         ['a folder inside an installed version', () => join(tree(), '0.1.0', 'data'), false],
-        ['the tree under another letter case', () => join(userHome, 'applications', 'Phone-App-Checker', 'home'), true],
+        ['the tree under another letter case', () => join(dirname(dirname(tree())), basename(dirname(tree())).toLowerCase(), 'Phone-App-Checker', 'home'), true],
       ])('refuses %s before writing anything', (_name, pick, needsCaseInsensitiveVolume) => {
         if (needsCaseInsensitiveVolume) {
           // The refusal resolves existing ancestors on disk, so another spelling only matches on a case-insensitive
@@ -344,21 +337,21 @@ describe('destructive-path ownership: shared folders and the installation tree',
           if (statSync(join(dir, 'caseprobe'), { throwIfNoEntry: false }) === undefined) return;
         }
         const target = pick();
-        expect(() => use(target)).toThrow(/installation folder.*install\.sh replaces and uninstall\.sh deletes/s);
+        expect(() => use(target)).toThrow(WINDOWS ? /installation folder.*installing replaces and uninstalling deletes/s : /installation folder.*install\.sh replaces and uninstall\.sh deletes/s);
         expect(statSync(tree(), { throwIfNoEntry: false })).toBeUndefined();
         expect(logs).toEqual([]);
       });
 
       it('refuses it through a symlinked ancestor, also when the tree already exists', () => {
         mkdirSync(tree(), { recursive: true });
-        symlinkSync(join(userHome, 'Applications'), join(dir, 'apps-alias'));
+        symlinkSync(dirname(tree()), join(dir, 'apps-alias'));
         const target = join(dir, 'apps-alias', 'phone-app-checker', 'home');
         expect(() => use(target)).toThrow(/installation folder/);
         expect(readdirSync(tree())).toEqual([]);
       });
 
       it('accepts a sibling whose name merely starts like the tree', () => {
-        expect(() => use(join(userHome, 'Applications', 'phone-app-checker-data'))).not.toThrow();
+        expect(() => use(`${tree()}-data`)).not.toThrow();
       });
     });
   });
@@ -366,17 +359,15 @@ describe('destructive-path ownership: shared folders and the installation tree',
 
 describe('Store.open validates dataDir like the app home', () => {
   it('refuses the user home directory and its parents', () => {
-    const savedHome = process.env.HOME;
     const userHome = join(dir, 'Users', 'someone');
     mkdirSync(userHome, { recursive: true });
-    process.env.HOME = userHome;
+    const restoreHome = useHome(userHome);
     try {
       expect(() => Store.open(userHome)).toThrow(/home directory/);
       expect(() => Store.open(join(userHome, '..'))).toThrow(/home directory/);
       expect(readdirSync(userHome)).toEqual([]);
     } finally {
-      if (savedHome === undefined) delete process.env.HOME;
-      else process.env.HOME = savedHome;
+      restoreHome();
     }
   });
 });

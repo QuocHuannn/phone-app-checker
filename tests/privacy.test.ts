@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
@@ -9,6 +9,8 @@ import { erasePerson, findPerson, isErased } from '../src/privacy.ts';
 import { RateLimited, type PhoneNumber } from '../src/types.ts';
 import { Store } from '../src/store.ts';
 import { commandEnv, everybody, filesWith, NOW, type CommandEnv, type FakeCheck } from './helpers/command-env.ts';
+import { homeEnv } from './helpers/home-env.ts';
+import { allow, deny } from './helpers/permissions.ts';
 
 const PERSON: PhoneNumber = { e164: '+84901234567', country: 'VN' };
 const OTHER: PhoneNumber = { e164: '+84912345678', country: 'VN' };
@@ -115,7 +117,9 @@ describe('erase', () => {
   it.each(['answers', 'database', 'backups', 'logs', 'history', 'search'])('killed before the part "%s", it is finished by running it again', async (step) => {
     await checkedTwice();
     const child = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', fileURLToPath(new URL('./fixtures/erase-child.ts', import.meta.url)), env.dataDir, PERSON.e164, step]);
-    expect(child.signal, child.stderr.toString()).toBe('SIGKILL');
+    // Windows knows no signals: a process that is ended that way has exit code 1.
+    if (process.platform === 'win32') expect(child.status, child.stderr.toString()).toBe(1);
+    else expect(child.signal, child.stderr.toString()).toBe('SIGKILL');
     // The answers of everybody else are whole in between, too.
     expect(withStore((store) => store.getResult(OTHER.e164, 'telegram')?.status)).toBe('yes');
 
@@ -180,8 +184,14 @@ describe('erase', () => {
     mkdirSync(copy, { recursive: true });
     writeFileSync(join(copy, 'viber.db'), PERSON.e164);
     writeFileSync(join(env.dataDir, 'sessions', 'viber', 'v', 'device.json'), '{}');
+    // A link in it, on Windows a junction, goes too, but not what it leads to.
+    const pictures = join(env.dataDir, '..', 'pictures');
+    mkdirSync(pictures);
+    writeFileSync(join(pictures, '1.png'), 'mine');
+    symlinkSync(pictures, join(copy, 'link'), 'junction');
     expect(isErased(await erasePerson(env.dataDir, PERSON))).toBe(true);
     expect(readdirSync(join(env.dataDir, 'sessions', 'viber', 'v'))).toEqual(['device.json']);
+    expect(readdirSync(pictures)).toEqual(['1.png']);
   });
 
   it('asks on a terminal: a mistyped number is asked for again, and anything but a clear yes changes nothing', async () => {
@@ -213,7 +223,7 @@ describe('the real program', () => {
         cwd: env.dir,
         encoding: 'utf8',
         input,
-        env: { PATH: process.env.PATH, HOME: env.dir },
+        env: { PATH: process.env.PATH, ...homeEnv(env.dir) },
       });
     expect(run(['erase', '--yes', PERSON.e164], '').status).toBe(1);
     expect(filesWith(env.dataDir, DIGITS)).toEqual(['checker.db']);
@@ -289,7 +299,7 @@ describe('purge', () => {
     const stuck = inData('check-stuck.log');
     mkdirSync(join(stuck, 'inner'), { recursive: true });
     writeFileSync(join(stuck, 'inner', 'file'), '');
-    chmodSync(join(stuck, 'inner'), 0o500);
+    deny(join(stuck, 'inner'), 'changes');
     utimesSync(stuck, 1, 1);
     try {
       expect(await env.run(['purge', '--older-than', '90', '--yes'])).toBe(1);
@@ -297,7 +307,7 @@ describe('purge', () => {
       expect(filesWith(env.dataDir, DIGITS)).toEqual([]);
       expect(existsSync(inData('check-old.log'))).toBe(false);
     } finally {
-      chmodSync(join(stuck, 'inner'), 0o700);
+      allow(join(stuck, 'inner'));
     }
   });
 });

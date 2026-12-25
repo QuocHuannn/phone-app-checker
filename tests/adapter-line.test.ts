@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { inspect } from 'node:util';
@@ -8,6 +8,7 @@ import { lineAdapter } from '../src/adapters/line.ts';
 import { PromptCancelled } from '../src/prompt.ts';
 import { QrScreen } from '../src/qr.ts';
 import { AccountBanned, LookupFailed, LookupStopped, RateLimited, type AdapterContext, type PhoneNumber } from '../src/types.ts';
+import { expectMode } from './helpers/modes.ts';
 
 interface FakeStorage {
   set(key: string, value: string): Promise<void>;
@@ -175,7 +176,7 @@ describe('line open()', () => {
     await lineAdapter.open(ctx());
     expect(fake.loginToken).toBe('token-9');
     expect(fake.init).toMatchObject({ device: 'DESKTOPMAC' });
-    expect(statSync(join(dir, 'line-storage.json')).mode & 0o777).toBe(0o600);
+    expectMode(join(dir, 'line-storage.json'), 0o600);
   });
 
   it('persists a token refreshed during login and later', async () => {
@@ -382,7 +383,7 @@ describe('line login()', () => {
     await lineAdapter.login(ctx());
     const file = join(dir, 'line-auth.json');
     expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ authToken: 'fresh-token', device: 'DESKTOPWIN' });
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expectMode(file, 0o600);
     expect(fake.closed).toBe(1);
     expect(fake.init?.legy).toEqual({ encrypted: false });
   });
@@ -432,7 +433,7 @@ describe('line login()', () => {
     await expect(lineAdapter.login(ctx())).rejects.toThrow(/An earlier login, if there was one, is kept/);
     expect(savedAuth()).toEqual({ authToken: 'old-token', device: 'DESKTOPWIN' });
     expect(JSON.parse(readFileSync(storage, 'utf8'))).toEqual({ refreshToken: 'old-refresh', qrCert: 'old-cert' });
-    expect(statSync(storage).mode & 0o777).toBe(0o600);
+    expectMode(storage, 0o600);
   });
 
   it.each([

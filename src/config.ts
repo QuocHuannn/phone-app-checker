@@ -1,7 +1,9 @@
-import { chmodSync, closeSync, constants, existsSync, fchmodSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, unlinkSync, writeSync } from 'node:fs';
+import { chmodSync, closeSync, constants, existsSync, fchmodSync, fsyncSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import type { isSupportedCountry } from 'libphonenumber-js/max';
 import { join, resolve } from 'node:path';
+import { IS_WINDOWS, isDeviceName, openNoFollow } from './platform.ts';
+import { isWindowsRelease } from './package-root.ts';
 import { writePrivateFileAtomic } from './private-file.ts';
 import type { MessageArgs, MessageKey } from './i18n/index.ts';
 import type { App, PacingSettings } from './types.ts';
@@ -159,9 +161,6 @@ const TOP_LEVEL_KEYS = ['configVersion', 'defaultRegion', 'dataDir', 'maxAgeDays
 /** `configVersion` the binary writes and loads: a file without one predates versioning, so it is 1. */
 export const CURRENT_CONFIG_VERSION = 3;
 
-/** Open flag that refuses to follow a symlink in the last path component (POSIX only). */
-const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
-
 /**
  * Ordered, pure migrations: `CONFIG_STEPS[v - 1]` upgrades a version-`v` document to `v + 1`.
  * To add a migration: bump `CURRENT_CONFIG_VERSION`, append a step returning a new object
@@ -213,7 +212,7 @@ function writeConfigBackup(file: string, version: number, text: string): string 
   for (let suffix = 1; suffix <= MAX_CONFIG_BACKUPS; suffix += 1) {
     const backup = suffix === 1 ? `${file}.v${version}.bak` : `${file}.v${version}-${suffix}.bak`;
     try {
-      const fd = openSync(backup, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | NOFOLLOW, 0o600);
+      const fd = openNoFollow(backup, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
       try {
         const data = Buffer.from(text);
         let written = 0;
@@ -367,7 +366,7 @@ function sayUpgraded(backup: string): void {
 /**
  * Load config: built-in defaults overlaid by the JSON file when it exists.
  *
- * `home` undefined = source mode: the default file and a relative `dataDir` resolve against cwd.
+ * `home` undefined = source mode: the default file and a relative `dataDir` resolve against cwd. The Windows release refuses it.
  * `home` set = release mode: the default file is `<home>/checker.config.json` and a relative
  * `dataDir` is anchored at `<home>`. An explicit `path` is always cwd-relative.
  *
@@ -376,6 +375,10 @@ function sayUpgraded(backup: string): void {
  * name; by default one stderr line says it. A newer `configVersion` fails instead of downgrading.
  */
 export function loadConfig(path?: string, home?: string, onUpgrade: (backup: string) => void = sayUpgraded): Config {
+  if (home === undefined && isWindowsRelease()) {
+    // The current folder of a double-click is the user's own: logins and numbers would end up there, and never be found again.
+    throw new UserError('errNoLauncher', [], { message: `${HOME_ENV} is not set, so the program does not know where your data is. Start it with "Phone App Checker.cmd".` });
+  }
   const base = home === undefined ? process.cwd() : resolve(home);
   const file = configFilePath(path, home);
   let raw: Record<string, unknown> = {};
@@ -428,11 +431,15 @@ export function loadConfig(path?: string, home?: string, onUpgrade: (backup: str
 /** Account names become directory names, so keep them to a safe alphabet. */
 const ACCOUNT_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
 
+
 export function assertAccountName(name: string): void {
   if (!ACCOUNT_NAME_PATTERN.test(name)) {
     throw new UserError('accountNameInvalid', [], {
       message: `Invalid account name "${name}": use 1-32 letters, digits, "-" or "_", starting with a letter or digit`,
     });
+  }
+  if (IS_WINDOWS && isDeviceName(name)) {
+    throw new UserError('accountNameDevice', [{ name }], { message: `Invalid account name "${name}": Windows keeps this name for a device; choose another one` });
   }
 }
 
@@ -450,12 +457,15 @@ export function ensureAccountDir(config: Config, app: App, name: string): string
   return dir;
 }
 
+/** Marks an account directory whose login was given up and that could not be deleted yet (see `discardLogin`). */
+export const DISCARDED_LOGIN = 'login-discarded';
+
 /** Names of accounts that have a session directory for the app, sorted. */
 export function listAccountNames(config: Config, app: App): string[] {
   const root = join(config.dataDir, 'sessions', app);
   if (!existsSync(root)) return [];
   return readdirSync(root, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && ACCOUNT_NAME_PATTERN.test(entry.name))
+    .filter((entry) => entry.isDirectory() && ACCOUNT_NAME_PATTERN.test(entry.name) && !existsSync(join(root, entry.name, DISCARDED_LOGIN)))
     .map((entry) => entry.name)
     .sort();
 }

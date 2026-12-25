@@ -33,6 +33,7 @@ export const vi = {
   checkStarting: ({ apps }) => `Bắt đầu kiểm tra bằng: ${apps}. Có thể mất lâu; nhấn Ctrl+C một lần để dừng và lưu kết quả.`,
 
   accountNameInvalid: 'Tên chỉ gồm chữ không dấu, số, "-" hoặc "_" (tối đa 32 ký tự, bắt đầu bằng chữ hoặc số).',
+  accountNameDevice: ({ name }) => `Windows không cho dùng tên "${name}". Hãy chọn tên khác.`,
   accountExists: ({ account, app }) => `Tài khoản "${account}" của ${app} đang đăng nhập trên máy này. Đăng nhập lại sẽ thay lần đăng nhập đó.`,
   loginAgainConfirm: 'Vẫn đăng nhập lại?',
   loginDone: ({ app, account }) => `Đã đăng nhập ${app} (tài khoản ${account}).`,
@@ -202,6 +203,7 @@ export const vi = {
   reportSavedTo: ({ path }) => `Đã lưu báo cáo vào ${path}`,
   finalNextOpen: 'Tiếp theo: mở file bằng Excel hoặc Numbers (nhấp đúp vào file).',
   finalNextFinder: ({ command }) => `Để hiện file trong Finder, gõ: ${command}`,
+  finalNextOpenExcel: 'Tiếp theo: mở file bằng Excel (nhấp đúp vào file).',
   finalIncomplete: ({ count }) => `INCOMPLETE: báo cáo này KHÔNG phải bản cuối. Lượt kiểm chưa có câu trả lời mới: ${count}.`,
   finalIncompleteNext: 'Chạy lại kiểm tra này với cùng file để tiếp tục; các số đã xong sẽ không được kiểm tra lại.',
 
@@ -436,6 +438,7 @@ export const vi = {
   reportFolderReadOnly: ({ path }) => `Không ghi được vào thư mục ${path}. Hãy chọn chỗ khác để lưu file kết quả.`,
   reportIsInput: 'File kết quả không được ghi đè lên chính danh sách số điện thoại. Hãy chọn tên khác.',
   reportInDataFolder: 'Không lưu được file kết quả trong thư mục dữ liệu của chương trình. Hãy chọn chỗ khác.',
+  reportInProgramFolder: 'Không lưu được file kết quả trong thư mục của chương trình: khi cập nhật hoặc gỡ cài đặt, những gì trong đó sẽ bị xóa. Hãy chọn chỗ khác.',
   reportPathUnusable: ({ path }) => `Không dùng được đường dẫn này làm file kết quả: ${path}`,
   historyReportChanged: 'File kết quả đã được sửa hoặc thay sau lần kiểm tra này. Các con số ở đây là của chính lần đó.',
   historyFromFile: 'Phiên bản cũ không ghi lại con số của lần này, nên bảng được đọc từ file kết quả hiện có.',
@@ -627,6 +630,7 @@ export const vi = {
   planAgreeOffer: ({ title }) => `chưa chọn cột ${title}, sẽ tra mọi số`,
   planUnclear: ({ count, list }) => `${count} dòng ghi chưa rõ nên không tra: ${list}.`,
   planResultOpen: 'File kết quả đang mở ở chương trình khác, hãy đóng lại.',
+  planSynced: 'Thư mục lưu kết quả được chép lên đám mây (OneDrive, Google Drive hoặc tương tự), nên các số trong file cũng lên đó.',
   planAppOff: 'đang tắt trong Cài đặt',
   planTooBig: 'Danh sách quá lớn cho một sheet Excel, nên kết quả được lưu dạng .csv.',
   planJobSince: ({ time }) => `Bắt đầu từ ${time}. Số đã tra xong không tra lại.`,
@@ -834,6 +838,8 @@ export const vi = {
   // #region accounts
   acctRemoveAsk: ({ app, account }) => `Xóa tài khoản "${account}" của ${app} khỏi máy này? Muốn dùng lại thì phải đăng nhập lại.`,
   acctRemoveNone: ({ app, account }) => `Trên máy này không có tài khoản "${account}" của ${app}.`,
+  acctLoginBusy: ({ app, account }) =>
+    `Chưa xóa được file của lần đăng nhập trước vào tài khoản "${account}" (${app}) vì còn đang được dùng. Hãy đóng các cửa sổ khác của chương trình, đợi một phút rồi thử lại, hoặc đặt tên khác.`,
   acctRemoveBusy: ({ app, account }) =>
     `File của tài khoản "${account}" (${app}) đang được dùng nên chưa xóa gì. Hãy đóng các cửa sổ khác của chương trình này rồi thử lại.`,
   acctRemoved: ({ app, account }) => `Đã xóa tài khoản "${account}" của ${app} khỏi máy này.`,
@@ -1223,6 +1229,7 @@ export const vi = {
   errFolderSynced: ({ path, example }) =>
     `${path} được sao chép lên mạng (iCloud, Dropbox, Google Drive, OneDrive hoặc Box). Số điện thoại và thông tin đăng nhập chỉ được nằm trên máy này: hãy chọn thư mục khác, ví dụ ${example}.`,
   errFolderShared: ({ path, example }) => `${path} đang chứa file của bạn. Hãy chọn một thư mục chỉ dành cho chương trình, ví dụ ${example}.`,
+  errNoLauncher: 'Hãy mở chương trình bằng file "Phone App Checker". Nếu mở bằng cách khác, chương trình không biết dữ liệu của bạn nằm ở đâu.',
   errFolderInstall: ({ path, example }) => `${path} là chỗ cài chương trình, mỗi lần cập nhật đều bị xóa đi. Hãy chọn thư mục khác, ví dụ ${example}.`,
   errFolderGone: ({ path }) => `Thư mục ${path} không còn nữa. Hãy tạo lại, hoặc chọn chỗ khác để lưu kết quả.`,
   errFileTaken: ({ path }) => `Đã có một file khác ở ${path}. Hãy đặt tên khác cho file kết quả.`,
@@ -1252,6 +1259,8 @@ export const vi = {
 
   errDiskFull: 'Ổ đĩa đã đầy. Hãy dọn bớt rồi thử lại.',
   errNoAccess: ({ path }) => `Máy không cho chương trình dùng ${path}. Hãy kiểm tra xem bạn có quyền mở và sửa không rồi thử lại.`,
+  errFileBusy: ({ path }) => `File ${path} đang mở ở chương trình khác. Hãy đóng file ở đó rồi thử lại.`,
+  errFileName: 'Windows không cho đặt tên file như vậy. Hãy bỏ các ký tự < > : " | ? * rồi thử lại.',
   errNetwork: 'Không kết nối được với app. Hãy kiểm tra mạng rồi thử lại.',
   errSystem: ({ code }) => `Máy từ chối một việc mà chương trình cần làm (${code}). Hãy thử lại; nếu vẫn bị, hãy nhờ người phụ trách máy tính xem giúp.`,
   errAppLoad: ({ app }) => `Không khởi động được phần dành cho ${app}. Hãy cài lại chương trình rồi thử lại.`,

@@ -48,7 +48,7 @@ flowchart LR
 | `src/privacy.ts`, `src/number-trace.ts` | Erasing one person and purging old data under the run lock: delete, rewrite the database, remove upgrade copies, logs and history entries. Every part can be repeated after an interruption. `number-trace.ts` recognises a number in its usual spellings, in text and in the bytes of any file. |
 | `src/accounts.ts` | Removing a login: the folder is renamed into `data/sessions/.removed` first, then deleted; `openStore` in `cli.ts` finishes an interrupted removal. |
 | `src/store.ts` | SQLite (`node:sqlite`) with schema version 4 and an explicit per-version migration ladder: `results(e164, app, status, checked_at, needs_recheck)`, `accounts` (cooldown, disabled reason, daily usage, next allowed start, batch latency), `failed_checks`, `unanswered_checks(e164, app, sent_at)`. Prepared statements are reused. Created with mode 600; symlinks and foreign owners are refused. |
-| `src/keep-awake.ts`, `src/notify.ts` | On macOS: no sleep while a check runs, and a notification at its end. Best effort; a check never depends on them. |
+| `src/keep-awake.ts`, `src/notify.ts` | On macOS and Windows: no sleep while a check runs, and a notification at its end. Best effort; a check never depends on them. |
 | `src/user-error.ts`, `src/outcome.ts` | What went wrong and how a run ended, as data: the command line and the menu each say it in their own way. |
 | `src/adapters/*.ts` | One adapter per app behind the interface in `src/types.ts` (`Adapter.login`, `Adapter.open`, `Session.check`). Adapters are imported dynamically, so an unofficial client that breaks does not take the other apps or `report` down. Errors are classified as `RateLimited` (back off) or `AccountBanned` (needs a human); everything else is a temporary error. `APPS` in `src/types.ts` is the single source of truth for the app list. How to add one: [adding-an-adapter.md](adding-an-adapter.md). |
 | `src/report.ts` | Builds `report.csv` (status and `*_checked_at` / `*_stale` columns per app) by streaming rows to a private temp file, and the terminal summary; protects against overwriting the input or foreign files, and neutralises spreadsheet formulas. |
@@ -56,6 +56,7 @@ flowchart LR
 | `src/doctor.ts` | Offline readiness checks (runtime, config, data dir, each adapter's prerequisites). By default it only resolves each adapter's package; `--deep` also loads every adapter module. It never contacts a platform. |
 | `src/i18n/*` | Menu, login and run texts: English (source), Vietnamese, and first-draft Indonesian, Malay, Korean, Chinese. Non-English catalogs load lazily. |
 | `release/`, `scripts/build-release.sh`, `scripts/verify-release.sh`, `tsconfig.build.json` | macOS arm64 portable archive: pinned official Node.js, precompiled JavaScript, production `node_modules` built by that Node, `install.sh` / `uninstall.sh`, and a clean-room verification (V1-V21). |
+| `release/windows/`, `scripts/build-release-windows.mjs`, `scripts/verify-release-windows.mjs`, `scripts/windows-release.mjs` | Windows x64 zip (beta): the same with the official `node.exe`, launchers for a double-click, and `setup.ts`, which installs and uninstalls with the locks of `src/lock.ts`. Clean-room verification W1-W20; what is open is in [windows-checks.md](windows-checks.md). |
 
 ## How each app is checked
 

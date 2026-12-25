@@ -1,9 +1,10 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { acquireRunLock, LOCK_FILE, RECLAIM_FILE, writeFully } from '../src/lock.ts';
+import { allow, DENIED, deny } from './helpers/permissions.ts';
 
 const CHILD = resolve('tests/fixtures/lock-child.ts');
 
@@ -298,18 +299,18 @@ describe('run lock guard recovery: fails closed, never breaks a guard automatica
 describe.skipIf(process.getuid?.() === 0)('run lock refuses what it cannot read', () => {
   it('an unreadable lock file is not a stale lock: the error propagates and nothing is deleted', () => {
     writeFileSync(join(dataDir, LOCK_FILE), `${JSON.stringify({ pid: deadPid() })}\n`, { mode: 0o600 });
-    chmodSync(join(dataDir, LOCK_FILE), 0o000);
-    expect(() => acquireRunLock(dataDir)).toThrow(/Cannot read the lock .*check\.lock.*EACCES.*refusing to guess/s);
-    chmodSync(join(dataDir, LOCK_FILE), 0o600);
+    deny(join(dataDir, LOCK_FILE), 'reading');
+    expect(() => acquireRunLock(dataDir)).toThrow(new RegExp(`Cannot read the lock .*check\\.lock.*${DENIED}.*refusing to guess`, 's'));
+    allow(join(dataDir, LOCK_FILE));
     expect(readdirSync(dataDir)).toEqual([LOCK_FILE]);
   });
 
   it('an unreadable reclaim guard is refused as well', () => {
     writeStale();
     writeFileSync(join(dataDir, RECLAIM_FILE), `${JSON.stringify({ pid: deadPid() })}\n`, { mode: 0o600 });
-    chmodSync(join(dataDir, RECLAIM_FILE), 0o000);
-    expect(() => acquireRunLock(dataDir)).toThrow(/Cannot read the lock .*check\.lock\.reclaim.*EACCES/s);
-    chmodSync(join(dataDir, RECLAIM_FILE), 0o600);
+    deny(join(dataDir, RECLAIM_FILE), 'reading');
+    expect(() => acquireRunLock(dataDir)).toThrow(new RegExp(`Cannot read the lock .*check\\.lock\\.reclaim.*${DENIED}`, 's'));
+    allow(join(dataDir, RECLAIM_FILE));
     expect(readdirSync(dataDir).sort()).toEqual([LOCK_FILE, RECLAIM_FILE]);
   });
 

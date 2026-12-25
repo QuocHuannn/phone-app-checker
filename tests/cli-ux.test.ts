@@ -102,7 +102,9 @@ describe('check output when it is not a terminal (compatibility)', () => {
   });
 
   it('NO_COLOR and TERM=dumb on a terminal: no ANSI at all either', async () => {
-    for (const env of [{ ...RICH_ENV, NO_COLOR: '1' }, { TERM: 'dumb' }, {}]) {
+    // A terminal without TERM knows no ANSI, except on Windows, which never sets it.
+    const nameless = process.platform === 'win32' ? [] : [{}];
+    for (const env of [{ ...RICH_ENV, NO_COLOR: '1' }, { TERM: 'dumb' }, ...nameless]) {
       logs.length = 0;
       printed.length = 0;
       await run(['check', csv, '--out', out, '--force'], { display: display(), printDisplay: display(), env });
@@ -173,7 +175,7 @@ describe('check on a rich terminal', () => {
     });
     const box = stripAnsi(logs.slice(logs.findIndex((line) => stripAnsi(line).startsWith('╭─'))).join('\n'));
     expect(box).toMatch(/^╭─ Đã lưu báo cáo vào /);
-    expect(box).toContain('Excel hoặc Numbers');
+    expect(box).toContain(process.platform === 'win32' ? 'mở file bằng Excel (' : 'Excel hoặc Numbers');
     // The temporary folder is too long for a command on one line, so the whole path is there to copy instead of a cut one.
     expect(box).not.toContain('open -R');
     expect(box.replaceAll('\n│ ', '')).toContain(out);

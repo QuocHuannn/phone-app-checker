@@ -7,6 +7,7 @@ import { countsOf, openRunHistory, readReportRows, RunHistory, summaryOf, type R
 import { formatReportCsv, summarize, type ReportRow } from '../src/report.ts';
 import { statusesFor } from './helpers/report-rows.ts';
 import { AccountBanned, type Adapter, type App, type CheckStatus } from '../src/types.ts';
+import { expectMode } from './helpers/modes.ts';
 
 let dir: string;
 let data: string;
@@ -114,7 +115,7 @@ describe('privacy and failure', () => {
   it('writes runs.json owner-only, and keeps a corrupt file harmless', () => {
     const history = open();
     history.add(entry());
-    expect(statSync(stored()).mode & 0o777).toBe(0o600);
+    expectMode(stored(), 0o600);
     writeFileSync(stored(), 'not json {{');
     expect(open().list()).toEqual([]);
   });
@@ -276,7 +277,7 @@ describe('recording a real check', () => {
     });
     await program.parseAsync(['--config', config, 'check', csv, '--out', out, '--apps', 'telegram'], { from: 'user' });
 
-    expect(statSync(stored()).mode & 0o777).toBe(0o600);
+    expectMode(stored(), 0o600);
     const list = open().list();
     expect(list).toHaveLength(1);
     const written = statSync(out);
@@ -302,6 +303,8 @@ describe('recording a real check', () => {
       input: { format: 'csv', size: statSync(csv).size, mtimeMs: statSync(csv).mtimeMs, width: 1, column: 1, columnTitle: 'phone' },
       progress: { telegram: { needed: 2, tried: 2, yes: 2, notFound: 0, unknown: 0 } },
     });
-    expect(readFileSync(stored(), 'utf8')).not.toMatch(/90123456|91234567|abc/);
+    // Without what is random: the three letters can come up there too.
+    const text = readFileSync(stored(), 'utf8').replaceAll(JSON.stringify(dir).slice(1, -1), '').replaceAll(list[0]?.id ?? '', '');
+    expect(text).not.toMatch(/90123456|91234567|abc/);
   });
 });

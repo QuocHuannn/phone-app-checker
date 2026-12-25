@@ -2,6 +2,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath } from 'node:url';
 import { screenGrid } from './screen-grid.ts';
+import { windowsPty } from './windows-pty.ts';
 
 /* Programs under test in a real terminal: raw mode, echo, window size and signals are those of the system. */
 
@@ -22,6 +23,8 @@ export interface PtyProcess {
   /** Its exit code. */
   exited: Promise<number>;
   kill: () => void;
+  /** End the program and all that it started, whether they answer or not. */
+  destroy: () => void;
 }
 
 /** How a system gives a program a terminal. Windows needs another one than the one below. */
@@ -29,6 +32,11 @@ export interface PtyDriver {
   /** False where it cannot work: the tests are skipped then. */
   available: () => boolean;
   start: (command: PtyCommand) => PtyProcess;
+  /**
+   * The bytes are not those of the program: the console draws the screen itself, and sends only the cells that changed.
+   * What stands on two screens in the same place is then never printed a second time.
+   */
+  sendsChangesOnly?: boolean;
 }
 
 /** Sets the size before the program starts, then copies bytes both ways until it ends, and ends with its exit code. */
@@ -79,9 +87,13 @@ export const pythonPty: PtyDriver = {
       exited: promise,
       // Closing the terminal ends the program in it, as closing a window does.
       kill: () => child.stdin.end(),
+      destroy: () => void child.kill('SIGKILL'),
     };
   },
 };
+
+/** The driver of this system. */
+export const systemPty: PtyDriver = process.platform === 'win32' ? windowsPty : pythonPty;
 
 /** Keys by name, so that a journey can be read, and replayed by another driver. */
 const KEYS = { enter: '\r', esc: '\u001b', up: '\u001b[A', down: '\u001b[B', space: ' ', 'ctrl+c': '\u0003' } as const;
@@ -103,6 +115,8 @@ export const HOME = '╭─ Phone App Checker';
 const PATIENCE_MS = 30_000;
 /** A frame can arrive in pieces, with nothing in between: after this long without a new one it is all there. */
 const QUIET_MS = 20;
+/** Windows gives a program five seconds when its window is closed. */
+const CLOSING_MS = 10_000;
 
 export interface Terminal {
   /** The rows of the window as they are now. */
@@ -113,13 +127,18 @@ export interface Terminal {
   /** A key, or a letter, whatever is on the screen. */
   press: (key: KeyName | 'b' | 'o' | '0') => void;
   exited: Promise<number>;
+  /** Close the window. */
   close: () => void;
+  /** Close the window and wait for the end; what does not end by itself is ended. */
+  end: () => Promise<void>;
+  /** End everything in the window at once. */
+  destroy: () => void;
 }
 
 /** Folds blanks and drops the bar at the left of a frame, so that a wrapped sentence is found. */
 const fold = (text: string): string => text.replace(/\n│ ?/g, '\n').replace(/\s+/g, ' ');
 
-export function openTerminal(command: PtyCommand, driver: PtyDriver = pythonPty): Terminal {
+export function openTerminal(command: PtyCommand, driver: PtyDriver = systemPty): Terminal {
   const grid = screenGrid(command);
   const pty = driver.start(command);
   let raw = '';
@@ -142,21 +161,29 @@ export function openTerminal(command: PtyCommand, driver: PtyDriver = pythonPty)
     arrived();
   }, arrived);
 
+  /** The screen at the last key, for a driver that sends changes only. */
+  let screenAtKey = '';
+
+  // Such a console also skips blanks with cursor moves, and sends the title of its window.
+  const readable = (text: string): string =>
+    driver.sendsChangesOnly === true ? text.replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, '').replace(/\u001b\[\d*C/g, ' ') : text;
   /** What was printed from there on, without the codes that move the cursor and set colours. */
-  const printed = (from: number): string => fold(raw.slice(from).replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, ''));
+  const printed = (from: number): string => fold(readable(raw.slice(from)).replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, ''));
+  /** Whether the text on the screen came after the last key. Where only changes are sent, some other part of the screen has to be new. */
+  const isAnswer = (wanted: string): boolean => printed(sinceKey).includes(wanted) || (driver.sendsChangesOnly === true && grid.snapshot() !== screenAtKey);
 
   const waitFor = async (text: string): Promise<void> => {
     const wanted = fold(text);
     const deadline = Date.now() + PATIENCE_MS;
     for (;;) {
-      if (printed(sinceKey).includes(wanted) && fold(grid.snapshot()).includes(wanted)) {
+      const left = deadline - Date.now();
+      if (left > 0 && isAnswer(wanted) && fold(grid.snapshot()).includes(wanted)) {
         // The rest of this frame, seen after the next key, would pass for the answer to it.
         const length = raw.length;
         await new Promise((resolve) => setTimeout(resolve, QUIET_MS));
         if (raw.length === length) return;
         continue;
       }
-      const left = deadline - Date.now();
       if (ended || left <= 0) throw new Error(`${ended ? 'the program ended' : 'nothing more came'} before "${text}" was on the screen:\n${grid.snapshot()}`);
       const timer = Promise.withResolvers<void>();
       const alarm = setTimeout(timer.resolve, left);
@@ -174,17 +201,24 @@ export function openTerminal(command: PtyCommand, driver: PtyDriver = pythonPty)
         if (after !== undefined) await new Promise((resolve) => setTimeout(resolve, after));
         if (press === undefined && type === undefined) continue;
         sinceKey = raw.length;
+        screenAtKey = grid.snapshot();
         pty.write(`${type ?? ''}${press === undefined ? '' : KEYS[press]}`);
       }
     },
     press: (key) => pty.write(key in KEYS ? KEYS[key as KeyName] : key),
     exited: pty.exited,
     close: pty.kill,
+    end: async () => {
+      pty.kill();
+      const timer = setTimeout(pty.destroy, CLOSING_MS);
+      await pty.exited.finally(() => clearTimeout(timer));
+    },
+    destroy: pty.destroy,
   };
 }
 
 /** Command and arguments that start a TypeScript fixture with the network off; what tried to connect is written to `NETWORK_LOG`. */
 export function offlineProgram(fixture: string, args: readonly string[]): Pick<PtyCommand, 'command' | 'args'> {
-  const path = (name: string): string => fileURLToPath(new URL(`../fixtures/${name}`, import.meta.url));
-  return { command: process.execPath, args: ['--disable-warning=ExperimentalWarning', '--import', path('no-network.ts'), path(fixture), ...args] };
+  const url = (name: string): URL => new URL(`../fixtures/${name}`, import.meta.url);
+  return { command: process.execPath, args: ['--disable-warning=ExperimentalWarning', '--import', url('no-network.ts').href, fileURLToPath(url(fixture)), ...args] };
 }

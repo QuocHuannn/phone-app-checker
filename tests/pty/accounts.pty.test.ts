@@ -6,7 +6,8 @@ import { translate, translator } from '../../src/i18n/index.ts';
 import { localDay, Store, type AccountState } from '../../src/store.ts';
 import type { App } from '../../src/types.ts';
 import { displayWidth } from '../../src/ui.ts';
-import { HOME, offlineProgram, openTerminal, pythonPty, type Terminal } from '../helpers/pty.ts';
+import { homeEnv } from '../helpers/home-env.ts';
+import { HOME, offlineProgram, openTerminal, systemPty, type Terminal } from '../helpers/pty.ts';
 
 let dir: string;
 let data: string;
@@ -39,7 +40,7 @@ const vi = translator('vi');
 const start = (columns: number, rows: number, { program = 'menu-child.ts', args = ['--lang', 'vi'], env = {} }: { program?: string; args?: string[]; env?: Record<string, string> } = {}): Terminal =>
   (terminal = openTerminal({
     ...offlineProgram(program, args),
-    env: { HOME: dir, PATH: process.env.PATH ?? '', TERM: 'xterm-256color', PHONE_APP_CHECKER_HOME: join(dir, 'app'), NETWORK_LOG: join(dir, 'network.log'), ...env },
+    env: { ...homeEnv(dir), PATH: process.env.PATH ?? '', TERM: 'xterm-256color', PHONE_APP_CHECKER_HOME: join(dir, 'app'), NETWORK_LOG: join(dir, 'network.log'), ...env },
     cwd: dir,
     columns,
     rows,
@@ -47,7 +48,7 @@ const start = (columns: number, rows: number, { program = 'menu-child.ts', args 
 
 const accountsOf = (app: App): string[] => readdirSync(join(data, 'sessions', app));
 
-describe.skipIf(!pythonPty.available())('accounts and login in a real terminal, Vietnamese', () => {
+describe.skipIf(!systemPty.available())('accounts and login in a real terminal, Vietnamese', () => {
   it('80x24: adds a WhatsApp account, then removes the Zalo account that was logged out', async () => {
     const { play, exited, said, screen } = start(80, 24);
     await play([
@@ -101,7 +102,7 @@ describe.skipIf(!pythonPty.available())('accounts and login in a real terminal, 
   });
 });
 
-describe.skipIf(!pythonPty.available())('leaving a login that waits, in a real terminal, Vietnamese', () => {
+describe.skipIf(!systemPty.available())('leaving a login that waits, in a real terminal, Vietnamese', () => {
   const WAITS = { program: 'login-child.ts' };
 
   it('Esc, b and Ctrl+C lead from the QR code back to the menu, without an account and with a look at the phone', async () => {

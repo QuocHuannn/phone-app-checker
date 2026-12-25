@@ -33,6 +33,7 @@ export const zh = {
   checkStarting: ({ apps }) => `开始使用以下应用检查: ${apps}。可能需要很长时间；按一次 Ctrl+C 可停止并保存结果。`,
 
   accountNameInvalid: '只能使用不带音调符号的字母、数字、"-" 或 "_" (最多 32 个字符，以字母或数字开头)。',
+  accountNameDevice: ({ name }) => `Windows 不允许使用名称 "${name}"。请换一个名称。`,
   accountExists: ({ account, app }) => `${app} 账号 "${account}" 已在这台电脑上登录。重新登录会替换原来的登录。`,
   loginAgainConfirm: '仍要重新登录吗?',
   loginDone: ({ app, account }) => `已登录 ${app} (账号 ${account})。`,
@@ -192,6 +193,7 @@ export const zh = {
   reportSavedTo: ({ path }) => `报告已保存到 ${path}`,
   finalNextOpen: '下一步: 用 Excel 或 Numbers 打开文件 (双击即可)。',
   finalNextFinder: ({ command }) => `要在 Finder 中显示，请输入: ${command}`,
+  finalNextOpenExcel: '下一步: 用 Excel 打开文件 (双击即可)。',
   finalIncomplete: ({ count }) => `INCOMPLETE: 报告并非最终版本。没有新答案的查询: ${count}。`,
   finalIncompleteNext: '用同一个文件再次运行相同的检查即可继续; 已完成的号码不会重复检查。',
 
@@ -423,6 +425,7 @@ export const zh = {
   reportFolderReadOnly: ({ path }) => `无法写入文件夹 ${path}。请为结果文件选择其他位置。`,
   reportIsInput: '结果文件不能覆盖电话号码列表本身。请选择其他名称。',
   reportInDataFolder: '结果文件不能保存在本程序的数据文件夹中。请选择其他位置。',
+  reportInProgramFolder: '结果文件不能保存在程序文件夹中：更新或卸载时其中的内容会被删除。请选择其他位置。',
   reportPathUnusable: ({ path }) => `不能用作结果文件: ${path}`,
   historyReportChanged: '这次检查之后，结果文件被修改或替换过。这里的数字属于这次检查本身。',
   historyFromFile: '旧版本没有记录这次检查的数字，因此数字读自现有的结果文件。',
@@ -611,6 +614,7 @@ export const zh = {
   planAgreeOffer: ({ title }) => `未使用 ${title} 列，将查询所有人`,
   planUnclear: ({ count, list }) => `${count} 行答复不明确，不查询: ${list}。`,
   planResultOpen: '结果文件正在其他程序中打开，请先关闭。',
+  planSynced: '保存结果的文件夹会复制到云端 (OneDrive、Google Drive 等)，文件中的号码也会一起上传。',
   planAppOff: '已在设置中关闭',
   planTooBig: '名单太大，一个 Excel 工作表放不下，因此结果保存为 .csv。',
   planJobSince: ({ time }) => `开始于 ${time}。已完成的号码不会再次询问。`,
@@ -812,6 +816,8 @@ export const zh = {
   // #region accounts
   acctRemoveAsk: ({ app, account }) => `要从这台电脑移除 ${app} 账号 "${account}" 吗? 以后要用需重新登录。`,
   acctRemoveNone: ({ app, account }) => `这台电脑上没有 ${app} 账号 "${account}"。`,
+  acctLoginBusy: ({ app, account }) =>
+    `${app} 账号 "${account}" 上次登录的文件仍在使用，暂时无法删除。请关闭本程序的其他窗口，等一分钟后重试，或换一个名称。`,
   acctRemoveBusy: ({ app, account }) => `${app} 账号 "${account}" 的文件正在使用，因此没有移除任何内容。请关闭本程序的其他窗口后重试。`,
   acctRemoved: ({ app, account }) => `已从这台电脑移除 ${app} 账号 "${account}"。`,
   acctRemoveLater: '还有一些文件暂时无法删除。它们已不再使用，下次使用本程序时会被删除。',
@@ -1184,6 +1190,7 @@ export const zh = {
   errFolderSynced: ({ path, example }) =>
     `${path} 会被复制到云端 (iCloud、Dropbox、Google Drive、OneDrive 或 Box)。电话号码和登录信息只能留在这台电脑上，请选择其他文件夹，例如 ${example}。`,
   errFolderShared: ({ path, example }) => `${path} 中有你自己的文件。请选择一个只供本程序使用的文件夹，例如 ${example}。`,
+  errNoLauncher: '请用“Phone App Checker”文件打开程序。用其他方式打开时，程序不知道您的数据在哪里。',
   errFolderInstall: ({ path, example }) => `${path} 是本程序的安装位置，每次更新都会被清空。请选择其他文件夹，例如 ${example}。`,
   errFolderGone: ({ path }) => `文件夹 ${path} 已不存在。请重新创建，或为结果选择其他位置。`,
   errFileTaken: ({ path }) => `${path} 处已有另一个文件。请为结果选择其他名称。`,
@@ -1211,6 +1218,8 @@ export const zh = {
 
   errDiskFull: '磁盘已满。请清理一些空间，然后重试。',
   errNoAccess: ({ path }) => `这台电脑不允许程序使用 ${path}。请检查你是否有权打开和修改它，然后重试。`,
+  errFileBusy: ({ path }) => `文件 ${path} 正在其他程序中打开。请先在那里关闭，然后重试。`,
+  errFileName: 'Windows 不允许使用这个文件名。请去掉 < > : " | ? * 这些字符，然后重试。',
   errNetwork: '无法连接到应用。请检查网络连接，然后重试。',
   errSystem: ({ code }) => `这台电脑拒绝了程序需要的一项操作 (${code})。请重试; 如果一直这样，请让负责这台电脑的人帮忙。`,
   errAppLoad: ({ app }) => `无法启动程序中用于 ${app} 的部分。请重新安装本程序，然后重试。`,

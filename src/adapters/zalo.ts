@@ -1,10 +1,11 @@
-import { execFile } from 'node:child_process';
-import { chmod, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, rm, stat } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
-import { promisify } from 'node:util';
 import { LoginQRCallbackEventType, Zalo, ZaloApiError } from 'zca-js';
 import type { API, Credentials, LoginQRCallbackEvent } from 'zca-js';
 import { DEFAULT_LANG, translate, translator, type Lang } from '../i18n/index.ts';
+import { openPicture } from '../open-url.ts';
+import { hasPrivateMode } from '../platform.ts';
+import { writePrivateFileAtomic } from '../private-file.ts';
 import { qrMatrixFromPng } from '../qr-png.ts';
 import { QrScreen } from '../qr.ts';
 import { systemMessage, UserError } from '../user-error.ts';
@@ -22,8 +23,6 @@ import {
   type PhoneNumber,
   type Session,
 } from '../types.ts';
-
-const execFileAsync = promisify(execFile);
 
 /** Credentials file, mode 600, inside the account's private directory. */
 const CREDENTIALS_FILE = 'credentials.json';
@@ -103,12 +102,7 @@ function isStoredCredentials(value: unknown): value is StoredCredentials {
 
 async function saveCredentials(ctx: AdapterContext, credentials: StoredCredentials): Promise<void> {
   await mkdir(ctx.accountDir, { recursive: true, mode: 0o700 });
-  const target = join(ctx.accountDir, CREDENTIALS_FILE);
-  const tmp = `${target}.tmp`;
-  await writeFile(tmp, JSON.stringify(credentials), { mode: 0o600 });
-  // mode in writeFile is subject to umask and ignored for pre-existing files.
-  await chmod(tmp, 0o600);
-  await rename(tmp, target);
+  writePrivateFileAtomic(join(ctx.accountDir, CREDENTIALS_FILE), JSON.stringify(credentials));
 }
 
 async function loadCredentials(ctx: AdapterContext): Promise<StoredCredentials> {
@@ -224,17 +218,14 @@ function describe(err: unknown): string {
 }
 
 /**
- * Open the QR picture in the default viewer, only when it is safe to: macOS, a terminal on stdout, and a
- * private (mode 600) regular file inside this account's own directory. Never throws; false when not opened.
+ * Open the QR picture in the default viewer, only when it is safe to: a terminal on stdout, and a private
+ * regular file inside this account's own directory. Never throws; false when not opened.
  */
 export async function openQrPicture(path: string, accountDir: string): Promise<boolean> {
-  if (process.platform !== 'darwin' || process.stdout.isTTY !== true) return false;
   try {
     const info = await stat(path);
     const inside = resolve(path).startsWith(`${resolve(accountDir)}${sep}`);
-    if (!inside || !info.isFile() || (info.mode & 0o777) !== 0o600) return false;
-    await execFileAsync('/usr/bin/open', [path], { timeout: 10_000 });
-    return true;
+    return inside && info.isFile() && hasPrivateMode(info) && (await openPicture(path));
   } catch {
     return false;
   }
@@ -259,7 +250,7 @@ export const zaloAdapter: Adapter = {
      * Draw the code in the terminal. zca-js hands over the login QR as a PNG (and a token whose use is not
      * documented), so the module grid is read back from the picture and redrawn. When the picture is not
      * a plain QR this reader understands, the PNG is saved (mode 600, removed afterwards), its path printed
-     * and, on a Mac terminal, the picture opened.
+     * and, where that is possible, the picture opened.
      */
     const present = (event: Extract<LoginQRCallbackEvent, { type: LoginQRCallbackEventType.QRCodeGenerated }>): void => {
       const image: unknown = event.data?.image;

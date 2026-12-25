@@ -1,9 +1,10 @@
-import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { carryUsage, localDay, nextLocalMidnight, refreshDay, roomResetAt, roomToday, settleUsage, Store, type AccountState } from '../src/store.ts';
 import type { CheckStatus } from '../src/types.ts';
+import { expectPrivate } from './helpers/modes.ts';
 
 const dirs: string[] = [];
 const open: Store[] = [];
@@ -67,8 +68,8 @@ describe('Store results', () => {
     open.push(second);
     expect(second.getResult('+84901234567', 'zalo')).toEqual({ status: 'yes', checkedAt: 5 });
     expect(second.getAccount('zalo', 'z').usedToday).toBe(7);
-    expect(statSync(dataDir).mode & 0o077).toBe(0);
-    expect(statSync(join(dataDir, 'checker.db')).mode & 0o077).toBe(0);
+    expectPrivate(dataDir);
+    expectPrivate(join(dataDir, 'checker.db'));
   });
 });
 

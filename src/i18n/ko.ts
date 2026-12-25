@@ -33,6 +33,7 @@ export const ko = {
   checkStarting: ({ apps }) => `다음 앱으로 확인을 시작합니다: ${apps}. 오래 걸릴 수 있습니다. Ctrl+C를 한 번 누르면 중단하고 결과를 저장합니다.`,
 
   accountNameInvalid: '악센트 없는 영문자, 숫자, "-" 또는 "_"만 사용하세요 (최대 32자, 영문자 또는 숫자로 시작).',
+  accountNameDevice: ({ name }) => `Windows에서는 "${name}" 이름을 쓸 수 없습니다. 다른 이름을 고르세요.`,
   accountExists: ({ account, app }) => `${app} 계정 "${account}"은(는) 이 컴퓨터에 이미 로그인되어 있습니다. 다시 로그인하면 기존 로그인이 교체됩니다.`,
   loginAgainConfirm: '그래도 다시 로그인할까요?',
   loginDone: ({ app, account }) => `${app}에 로그인했습니다 (계정 ${account}).`,
@@ -198,6 +199,7 @@ export const ko = {
   reportSavedTo: ({ path }) => `보고서를 ${path}에 저장했습니다`,
   finalNextOpen: '다음: 파일을 Excel 또는 Numbers로 여세요 (더블클릭).',
   finalNextFinder: ({ command }) => `Finder에서 보려면 입력하세요: ${command}`,
+  finalNextOpenExcel: '다음: 파일을 Excel로 여세요 (더블클릭).',
   finalIncomplete: ({ count }) => `INCOMPLETE: 보고서는 최종본이 아닙니다. 새 답변이 없는 확인: ${count}건.`,
   finalIncompleteNext: '같은 파일로 같은 확인을 다시 실행하면 이어서 진행합니다. 완료된 번호는 다시 확인하지 않습니다.',
 
@@ -432,6 +434,7 @@ export const ko = {
   reportFolderReadOnly: ({ path }) => `${path} 폴더에 쓸 수 없습니다. 결과 파일을 저장할 다른 위치를 선택하세요.`,
   reportIsInput: '결과 파일로 전화번호 목록 자체를 덮어쓸 수 없습니다. 다른 이름을 선택하세요.',
   reportInDataFolder: '이 프로그램의 데이터 폴더에는 결과 파일을 저장할 수 없습니다. 다른 위치를 선택하세요.',
+  reportInProgramFolder: '결과 파일은 프로그램 폴더에 저장할 수 없습니다. 업데이트하거나 제거하면 그 안의 내용이 삭제됩니다. 다른 위치를 선택하세요.',
   reportPathUnusable: ({ path }) => `결과 파일로 사용할 수 없습니다: ${path}`,
   historyReportChanged: '이 확인 뒤에 결과 파일이 수정되었거나 바뀌었습니다. 여기의 숫자는 그 확인 자체의 결과입니다.',
   historyFromFile: '이전 버전은 이 확인의 숫자를 기록하지 않았으므로 지금 있는 결과 파일에서 읽었습니다.',
@@ -622,6 +625,7 @@ export const ko = {
   planAgreeOffer: ({ title }) => `${title} 열을 쓰지 않아 모두 조회함`,
   planUnclear: ({ count, list }) => `답이 분명하지 않아 조회하지 않는 ${count}행: ${list}.`,
   planResultOpen: '결과 파일이 다른 프로그램에서 열려 있습니다. 닫아 주세요.',
+  planSynced: '결과 폴더가 클라우드(OneDrive, Google Drive 등)에 복사되므로 파일 안의 번호도 함께 올라갑니다.',
   planAppOff: '설정에서 꺼짐',
   planTooBig: '목록이 Excel 시트 하나에 담기에는 너무 커서 결과를 .csv로 저장합니다.',
   planJobSince: ({ time }) => `${time}에 시작함. 끝난 번호는 다시 조회하지 않습니다.`,
@@ -826,6 +830,8 @@ export const ko = {
   // #region accounts
   acctRemoveAsk: ({ app, account }) => `이 컴퓨터에서 ${app} 계정 "${account}"을(를) 제거할까요? 다시 쓰려면 다시 로그인해야 합니다.`,
   acctRemoveNone: ({ app, account }) => `이 컴퓨터에는 ${app} 계정 "${account}"이(가) 없습니다.`,
+  acctLoginBusy: ({ app, account }) =>
+    `${app} 계정 "${account}"의 이전 로그인 파일이 아직 사용 중이라 삭제할 수 없습니다. 이 프로그램의 다른 창을 닫고 1분 뒤에 다시 시도하거나 다른 이름을 고르세요.`,
   acctRemoveBusy: ({ app, account }) => `${app} 계정 "${account}"의 파일이 사용 중이라 아무것도 제거하지 않았습니다. 이 프로그램의 다른 창을 닫고 다시 시도하세요.`,
   acctRemoved: ({ app, account }) => `${app} 계정 "${account}"을(를) 이 컴퓨터에서 제거했습니다.`,
   acctRemoveLater: '일부 파일은 아직 삭제하지 못했습니다. 더 이상 쓰이지 않으며, 다음에 프로그램을 쓸 때 삭제됩니다.',
@@ -1202,6 +1208,7 @@ export const ko = {
   errFolderSynced: ({ path, example }) =>
     `${path}은(는) 클라우드(iCloud, Dropbox, Google Drive, OneDrive, Box)로 복사됩니다. 전화번호와 로그인 정보는 이 컴퓨터에만 있어야 하니 ${example} 같은 다른 폴더를 선택하세요.`,
   errFolderShared: ({ path, example }) => `${path}에는 사용자의 파일이 들어 있습니다. ${example}처럼 이 프로그램만 쓸 폴더를 선택하세요.`,
+  errNoLauncher: '"Phone App Checker" 파일로 프로그램을 여세요. 다른 방법으로 열면 프로그램이 데이터의 위치를 알 수 없습니다.',
   errFolderInstall: ({ path, example }) => `${path}은(는) 프로그램이 설치된 곳이라 업데이트할 때마다 비워집니다. ${example} 같은 다른 폴더를 선택하세요.`,
   errFolderGone: ({ path }) => `${path} 폴더가 더 이상 없습니다. 다시 만들거나 결과를 저장할 다른 위치를 선택하세요.`,
   errFileTaken: ({ path }) => `${path}에 이미 다른 파일이 있습니다. 결과 파일의 이름을 다르게 지정하세요.`,
@@ -1231,6 +1238,8 @@ export const ko = {
 
   errDiskFull: '디스크가 가득 찼습니다. 공간을 비운 뒤 다시 시도하세요.',
   errNoAccess: ({ path }) => `이 컴퓨터가 ${path} 사용을 허용하지 않습니다. 열고 바꿀 권한이 있는지 확인한 뒤 다시 시도하세요.`,
+  errFileBusy: ({ path }) => `${path} 파일이 다른 프로그램에서 열려 있습니다. 거기서 닫은 뒤 다시 시도하세요.`,
+  errFileName: 'Windows에서는 이 파일 이름을 쓸 수 없습니다. < > : " | ? * 문자를 빼고 다시 시도하세요.',
   errNetwork: '앱에 연결할 수 없습니다. 인터넷 연결을 확인한 뒤 다시 시도하세요.',
   errSystem: ({ code }) => `프로그램에 필요한 작업을 이 컴퓨터가 거부했습니다 (${code}). 다시 시도하고, 계속되면 이 컴퓨터를 관리하는 사람에게 도움을 요청하세요.`,
   errAppLoad: ({ app }) => `${app}용 부분을 시작하지 못했습니다. 프로그램을 다시 설치한 뒤 다시 시도하세요.`,

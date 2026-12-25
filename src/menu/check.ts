@@ -1,7 +1,9 @@
-import { basename, dirname, extname } from 'node:path';
+import { basename, dirname, extname, sep } from 'node:path';
 import type { Config } from '../config.ts';
 import { translator } from '../i18n/index.ts';
 import { inputState } from '../job.ts';
+import { syncedFolderOf } from '../paths.ts';
+import { IS_WINDOWS } from '../platform.ts';
 import { isWorkbookPath } from '../report.ts';
 import type { App } from '../types.ts';
 import { closeRun } from './closing.ts';
@@ -35,7 +37,8 @@ export function viewOf(menu: MenuContext, draft: Draft, plan: CheckPlan, { avail
     ticked: (draft.ticked ?? available.filter((app) => !off.has(app))).filter((app) => usable.includes(app)),
     off,
     listName: listName(draft.choice.path),
-    resultName: folder === dirname(draft.choice.path) ? shown(basename(path)) : `${shownFolder(menu, folder, FOLDER_MAX)}/${shown(basename(path))}`,
+    resultName: folder === dirname(draft.choice.path) ? shown(basename(path)) : `${shownFolder(menu, folder, FOLDER_MAX)}${sep}${shown(basename(path))}`,
+    isSynced: IS_WINDOWS && syncedFolderOf(folder) !== undefined,
     force: draft.place?.force === true,
     placeProblem: plan.target.state === 'blocked' ? placeProblem(menu, plan.target) : undefined,
     job: draft.job,

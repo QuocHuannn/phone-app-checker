@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { main } from '../src/cli.ts';
 import { loadConfig } from '../src/config.ts';
@@ -14,6 +15,10 @@ import type { Adapter, App } from '../src/types.ts';
 import { workbookOrigin } from '../src/xlsx-read.ts';
 import { scriptedTerminal, type ScriptedTerminal } from './helpers/menu-io.ts';
 import { REPORT_HEADER, reportLine } from './helpers/report-rows.ts';
+import { homeEnv, useHome } from './helpers/home-env.ts';
+import { expectMode } from './helpers/modes.ts';
+import { allow, deny } from './helpers/permissions.ts';
+import { dropped } from './helpers/dropped.ts';
 
 const REPO = resolve(import.meta.dirname, '..');
 const CSV = ['name,phone', 'An,0901234567', 'Binh,+65 9123 4567', ''].join('\n');
@@ -266,9 +271,7 @@ describe('1 - check a list', () => {
   it('accepts a dragged path: quoted, escaped spaces, file:// and ~', async () => {
     const spaced = join(work, 'My Customers (1).csv');
     writeFileSync(spaced, CSV);
-    const escaped = spaced.replace(/[ ()]/g, (c) => `\\${c}`);
-    const fileUrl = `file://${encodeURI(spaced)}`;
-    for (const typed of [`${escaped} `, `'${spaced}' `, `"${spaced}"`, fileUrl]) {
+    for (const typed of [dropped(spaced), `'${spaced}' `, `"${spaced}"`, pathToFileURL(spaced).href]) {
       const f = fixture(['1', typed, '1', '0'], { accounts: { telegram: ['a'] } });
       await runMenu(f.host);
       expect(f.runs[0]?.at(-1)).toBe(spaced);
@@ -289,15 +292,16 @@ describe('1 - check a list', () => {
   it('re-asks for a missing file, a folder and an unreadable file, and b goes back', async () => {
     const locked = join(work, 'locked.csv');
     writeFileSync(locked, CSV);
-    chmodSync(locked, 0o000);
+    deny(locked, 'reading');
     const readable = process.getuid?.() === 0 || (() => { try { readFileSync(locked); return true; } catch { return false; } })();
     const f = fixture(['1', join(work, 'nope.csv'), work, ...(readable ? [] : [locked]), 'b', '0'], { accounts: { telegram: ['a'] } });
     await runMenu(f.host);
-    chmodSync(locked, 0o600);
+    allow(locked);
     const screen = f.flat();
     expect(screen.replaceAll(' ', '')).toContain(`File not found: ${join(work, 'nope.csv')}`.replaceAll(' ', ''));
     expect(screen.replaceAll(' ', '')).toContain(`This is not a file: ${work}`.replaceAll(' ', ''));
-    if (!readable) expect(screen.replaceAll(' ', '')).toContain('Cannot read the file (no permission):'.replaceAll(' ', ''));
+    // Windows says so only when the file is read.
+    if (!readable) expect(screen).toMatch(process.platform === 'win32' ? /cannot be read\./ : /Cannot read the file \(no permission\):/);
     expect(f.runs).toEqual([]);
     expect(screen).toContain('Goodbye.');
   });
@@ -357,14 +361,14 @@ describe('1 - check a list', () => {
     const readOnly = join(dir, 'readonly');
     mkdirSync(readOnly);
     writeFileSync(join(readOnly, 'in.csv'), CSV);
-    chmodSync(readOnly, 0o500);
+    deny(readOnly, 'changes');
     try {
       const writable = (() => { try { writeFileSync(join(readOnly, 'probe'), ''); return true; } catch { return false; } })();
       const f = fixture(['1', join(readOnly, 'in.csv'), '1', '0'], { accounts: { telegram: ['a'] } });
       await runMenu(f.host);
       expect(f.runs[0]?.[2]).toBe(join(writable ? readOnly : work, 'in-result.xlsx'));
     } finally {
-      chmodSync(readOnly, 0o700);
+      allow(readOnly);
     }
   });
 
@@ -546,7 +550,7 @@ describe('paths that cannot even be looked at', () => {
     const f = fixture(['1', PASTED, CSV_PATH(), '5', PASTED, '', '1', '0'], { accounts: { telegram: ['a'] } });
     expect(await runMenu(f.host)).toBe(0);
     expect(f.flat()).toContain('File not found:');
-    expect(f.flat()).toContain('This cannot be used as a result file:');
+    expect(f.flat()).toContain(process.platform === 'win32' ? 'Windows does not allow this file name.' : 'This cannot be used as a result file:');
     expect(f.runs).toHaveLength(1);
   });
 
@@ -556,7 +560,7 @@ describe('paths that cannot even be looked at', () => {
     const inside = join(locked, 'in.csv');
     writeFileSync(inside, CSV);
     openRecentFiles(join(dir, 'data'))?.add(inside);
-    chmodSync(locked, 0o000);
+    deny(locked, 'reading');
     try {
       const f = fixture(['1', inside, 'b', '4', '1', 'b', '0'], { accounts: { telegram: ['a'] } });
       expect(await runMenu(f.host)).toBe(0);
@@ -564,7 +568,7 @@ describe('paths that cannot even be looked at', () => {
       expect(f.flat()).toContain('in.csv missing');
       expect(f.runs).toEqual([]);
     } finally {
-      chmodSync(locked, 0o700);
+      allow(locked);
     }
   });
 });
@@ -802,7 +806,7 @@ describe('menu through main()', () => {
     const appHome = join(dir, 'app-home');
     return {
       terminal: terminal.io,
-      env: { HOME: join(dir, 'home'), PHONE_APP_CHECKER_HOME: appHome },
+      env: { ...homeEnv(join(dir, 'home')), TERM: 'dumb', PHONE_APP_CHECKER_HOME: appHome },
       lifecycleDir: join(dir, 'lifecycle'),
       loadAdapter: async (app: App) => fakeAdapter(app),
       now: () => Date.UTC(2026, 9, 8, 5, 0, 0),
@@ -970,7 +974,7 @@ describe('real process without a terminal', () => {
       cwd: work,
       // stdin is closed and stdout is a pipe: no terminal, so the menu must not open (and must not wait).
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, HOME: join(dir, 'home'), PHONE_APP_CHECKER_HOME: '' },
+      env: { ...process.env, ...homeEnv(join(dir, 'home')), TERM: 'dumb', PHONE_APP_CHECKER_HOME: '' },
     });
 
   it('with no arguments still prints the usage and exits 1, as before', () => {
@@ -1009,7 +1013,7 @@ describe('real process without a terminal', () => {
       timeout: 30_000,
       cwd: work,
       input: '0\n',
-      env: { ...process.env, HOME: join(dir, 'home'), PHONE_APP_CHECKER_HOME: '' },
+      env: { ...process.env, ...homeEnv(join(dir, 'home')), TERM: 'dumb', PHONE_APP_CHECKER_HOME: '' },
     });
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('Usage:');
@@ -1192,7 +1196,7 @@ describe('language through main()', () => {
   function deps(terminal: ScriptedTerminal, extraEnv: Record<string, string> = {}) {
     return {
       terminal: terminal.io,
-      env: { HOME: join(dir, 'home'), PHONE_APP_CHECKER_HOME: appHome(), ...extraEnv },
+      env: { ...homeEnv(join(dir, 'home')), TERM: 'dumb', PHONE_APP_CHECKER_HOME: appHome(), ...extraEnv },
       lifecycleDir: join(dir, 'lifecycle'),
       log: () => {},
       print: () => {},
@@ -1224,8 +1228,8 @@ describe('language through main()', () => {
     expect(first).toContain('Ngôn ngữ: Tiếng Việt.');
     expect(first).not.toContain('Could not save');
     expect(readFileSync(langFile(), 'utf8')).toBe('vi\n');
-    expect(statSync(langFile()).mode & 0o777).toBe(0o600);
-    expect(statSync(appHome()).mode & 0o777).toBe(0o700);
+    expectMode(langFile(), 0o600);
+    expectMode(appHome(), 0o700);
     // Only the language file was written: no stray temporary file, no config.
     expect(readdirSync(appHome()).sort()).toEqual(['checker.config.json', 'data', 'menu-language']);
 
@@ -1243,7 +1247,7 @@ describe('language through main()', () => {
     seed('ko\n');
     await start(['L', '6', '0']);
     expect(readFileSync(langFile(), 'utf8')).toBe('zh\n');
-    expect(statSync(langFile()).mode & 0o777).toBe(0o600);
+    expectMode(langFile(), 0o600);
     expect(readdirSync(appHome()).sort()).toEqual(['checker.config.json', 'data', 'menu-language']);
   });
 
@@ -1273,10 +1277,13 @@ describe('language through main()', () => {
     ['empty', '', 0o600],
     ['control characters', 'vi\u0000\u001b[2J', 0o600],
     ['oversized', `vi${' '.repeat(5000)}\n`, 0o600],
-    ['group-readable', 'vi\n', 0o640],
-    ['world-readable', 'vi\n', 0o644],
-    ['group-writable', 'vi\n', 0o660],
-    ['world-writable', 'vi\n', 0o666],
+    // Windows has no modes to tell by: there the folder keeps others out.
+    ...(process.platform === 'win32' ? [] : ([
+      ['group-readable', 'vi\n', 0o640],
+      ['world-readable', 'vi\n', 0o644],
+      ['group-writable', 'vi\n', 0o660],
+      ['world-writable', 'vi\n', 0o666],
+    ] as const)),
   ] as const)('ignores a language file that is %s', async (_name, content, mode) => {
     seed(content, mode);
     const screen = await start(['0']);
@@ -1329,7 +1336,7 @@ describe('language through main()', () => {
 
   it('without an app home (source checkout) the switch works but is session-only', async () => {
     const terminal = scriptedTerminal(['L', '2', '0'], true);
-    const d = { ...deps(terminal), env: { HOME: join(dir, 'home'), PHONE_APP_CHECKER_HOME: '' } };
+    const d = { ...deps(terminal), env: { ...homeEnv(join(dir, 'home')), TERM: 'dumb', PHONE_APP_CHECKER_HOME: '' } };
     // Without an app home the data folder is ./data: run from the scratch folder, not from the checkout.
     const cwd = process.cwd();
     process.chdir(dir);
@@ -1347,14 +1354,13 @@ describe('language through main()', () => {
   it('never refuses the menu over the language: a home that cannot be validated just means English', async () => {
     // The app home is the user's own home directory: assertSafeAppRoot refuses it for saving.
     const terminal = scriptedTerminal(['L', '2', '0'], true);
-    const d = { ...deps(terminal), env: { HOME: join(dir, 'home'), PHONE_APP_CHECKER_HOME: join(dir, 'home') } };
+    const d = { ...deps(terminal), env: { ...homeEnv(join(dir, 'home')), TERM: 'dumb', PHONE_APP_CHECKER_HOME: join(dir, 'home') } };
     mkdirSync(join(dir, 'home'));
-    const previous = process.env.HOME;
-    process.env.HOME = join(dir, 'home');
+    const restoreHome = useHome(join(dir, 'home'));
     try {
       expect(await main(entry, d)).toBe(0);
     } finally {
-      process.env.HOME = previous;
+      restoreHome();
     }
     expect(terminal.screen()).toContain('Không lưu được lựa chọn ngôn ngữ');
     expect(readdirSync(join(dir, 'home'))).toEqual([]);

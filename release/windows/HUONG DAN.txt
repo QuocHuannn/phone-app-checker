@@ -1,0 +1,47 @@
+PHONE APP CHECKER CHO WINDOWS (BẢN BETA)
+
+Bản này CHƯA được thử trên máy Windows thật.
+Cần Windows 10 hoặc 11, loại 64-bit (x64). Không cần cài thêm gì.
+
+
+1. BỎ CHẶN (UNBLOCK) FILE ZIP TRƯỚC KHI GIẢI NÉN
+
+   Bấm chuột phải vào file zip > Properties (Thuộc tính).
+   Ở cuối thẻ General (Chung), đánh dấu ô Unblock (Bỏ chặn), rồi bấm OK.
+   Chỉ làm vậy khi bạn tải file từ trang chính thức:
+   https://github.com/QuocHuannn/phone-app-checker/releases
+   Không thấy ô Unblock thì bỏ qua bước này.
+   Nếu quên bước này, Windows có thể cảnh báo hoặc không cho mở chương trình.
+
+2. GIẢI NÉN
+
+   Bấm chuột phải vào file zip > Extract All... (Giải nén tất cả).
+   Đừng mở chương trình ngay trong file zip.
+
+3. MỞ CHƯƠNG TRÌNH
+
+   Vào thư mục phone-app-checker, bấm đúp file "Phone App Checker".
+   Lần đầu, chương trình hỏi bạn muốn dùng ngôn ngữ nào.
+   Muốn kiểm tra một danh sách: kéo file thả vào cửa sổ ĐANG MỞ.
+   Đừng thả file lên biểu tượng của chương trình.
+
+
+MUỐN CÓ BIỂU TƯỢNG TRÊN DESKTOP (không bắt buộc)
+
+   Bấm đúp "Tao bieu tuong Desktop". Chương trình được chép vào máy;
+   sau đó bạn có thể xóa thư mục đã giải nén.
+   Có bản mới: tải về rồi làm lại đúng các bước trên. Dữ liệu được giữ.
+
+GỠ CHƯƠNG TRÌNH
+
+   Bấm đúp "Go cai dat". Dữ liệu chỉ bị xóa khi bạn gõ XOA.
+   Danh sách và kết quả của bạn không bị xóa.
+
+DỮ LIỆU CỦA BẠN
+
+   Tài khoản đã đăng nhập, cài đặt và kết quả đã lưu nằm trong thư mục
+   %LOCALAPPDATA%\phone-app-checker, chỉ trên máy này và không được mã hóa.
+
+Chỉ kiểm tra số của những người đã đồng ý.
+Hướng dẫn đầy đủ:
+https://github.com/QuocHuannn/phone-app-checker/blob/main/docs/install-windows.vi.md

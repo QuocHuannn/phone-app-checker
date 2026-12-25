@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readReportRows } from '../../src/history.ts';
 import { translator } from '../../src/i18n/index.ts';
 import { displayWidth } from '../../src/ui.ts';
-import { HOME, offlineProgram, openTerminal, pythonPty, type Step, type Terminal } from '../helpers/pty.ts';
+import { homeEnv } from '../helpers/home-env.ts';
+import { HOME, offlineProgram, openTerminal, systemPty, type Step, type Terminal } from '../helpers/pty.ts';
 import { writeTestWorkbook } from '../helpers/workbook.ts';
 
 let dir: string;
@@ -39,7 +40,7 @@ const check = (): Step[] => [
   { see: `❯ ${vi('planStartToday')}`, after: 550, press: 'enter' },
 ];
 
-describe.skipIf(!pythonPty.available()).each([
+describe.skipIf(!systemPty.available()).each([
   { columns: 80, rows: 24 },
   { columns: 60, rows: 18 },
 ])('results in a real terminal, Vietnamese, $columns x $rows', ({ columns, rows }) => {
@@ -47,7 +48,7 @@ describe.skipIf(!pythonPty.available()).each([
   const start = (): Terminal =>
     (terminal = openTerminal({
       ...offlineProgram('menu-child.ts', ['--lang', 'vi']),
-      env: { HOME: dir, PATH: process.env.PATH ?? '', TERM: 'xterm-256color', PHONE_APP_CHECKER_HOME: join(dir, 'app'), NETWORK_LOG: join(dir, 'network.log') },
+      env: { ...homeEnv(dir), PATH: process.env.PATH ?? '', TERM: 'xterm-256color', PHONE_APP_CHECKER_HOME: join(dir, 'app'), NETWORK_LOG: join(dir, 'network.log') },
       cwd: dir,
       columns,
       rows,

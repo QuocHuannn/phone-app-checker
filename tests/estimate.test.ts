@@ -114,10 +114,10 @@ async function simulate(
 
 const median = (values: number[]): number => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] as number;
 
-const originalZone = process.env.TZ;
+/** By name: Windows does not go back to the zone of the system when `TZ` is deleted. */
+const originalZone = process.env.TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 afterEach(() => {
-  if (originalZone === undefined) delete process.env.TZ;
-  else process.env.TZ = originalZone;
+  process.env.TZ = originalZone;
 });
 
 describe('the finish time against the real scheduler', () => {

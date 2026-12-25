@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { translator } from '../../src/i18n/index.ts';
 import { displayWidth } from '../../src/ui.ts';
-import { offlineProgram, openTerminal, pythonPty, type Terminal } from '../helpers/pty.ts';
+import { homeEnv } from '../helpers/home-env.ts';
+import { offlineProgram, openTerminal, systemPty, type Terminal } from '../helpers/pty.ts';
 
 let dir: string;
 let terminal: Terminal | undefined;
@@ -24,11 +25,11 @@ afterEach(async () => {
 
 const vi = translator('vi');
 
-describe.skipIf(!pythonPty.available())('one number in a real terminal, Vietnamese', () => {
+describe.skipIf(!systemPty.available())('one number in a real terminal, Vietnamese', () => {
   const start = (columns: number, rows: number): Terminal =>
     (terminal = openTerminal({
       ...offlineProgram('lookup-screens-child.ts', ['single']),
-      env: { HOME: dir, PATH: process.env.PATH ?? '', TERM: 'xterm-256color', PHONE_APP_CHECKER_HOME: join(dir, 'app'), NETWORK_LOG: join(dir, 'network.log') },
+      env: { ...homeEnv(dir), PATH: process.env.PATH ?? '', TERM: 'xterm-256color', PHONE_APP_CHECKER_HOME: join(dir, 'app'), NETWORK_LOG: join(dir, 'network.log') },
       cwd: dir,
       columns,
       rows,
@@ -51,7 +52,7 @@ describe.skipIf(!pythonPty.available())('one number in a real terminal, Vietname
     expect(await exited).toBe(0);
     expect(said()).not.toMatch(/Error|undefined/);
     // The folder of the install lock is the system's own place for program data, and named after it.
-    expect(readdirSync(dir).filter((name) => name !== 'Library' && name !== '.local')).toEqual(['app']);
+    expect(readdirSync(dir).filter((name) => !['Library', '.local', 'AppData'].includes(name))).toEqual(['app']);
     expect(existsSync(join(dir, 'app', 'data', 'runs.json'))).toBe(false);
     expect(existsSync(join(dir, 'network.log'))).toBe(false);
   });

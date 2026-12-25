@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { inspect } from 'node:util';
@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { phoneHash, threemaAdapter } from '../src/adapters/threema.ts';
 import { PromptCancelled } from '../src/prompt.ts';
 import { AccountBanned, LookupFailed, LookupStopped, RateLimited, type AdapterContext, type PhoneNumber } from '../src/types.ts';
+import { expectMode } from './helpers/modes.ts';
 
 // Test doubles for the two hidden/visible prompts only; the adapter, its HTTP mapping and its file writes are real.
 const prompts = vi.hoisted(() => ({
@@ -284,7 +285,7 @@ describe('threema login()', () => {
     expect(requests[0]?.searchParams.get('secret')).toBe(SECRET);
     const file = join(dir, 'credentials.json');
     expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ gatewayId: GATEWAY_ID, secret: SECRET });
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expectMode(file, 0o600);
     expect(existsSync(`${file}.tmp`)).toBe(false);
     // What login saved is what a later run opens.
     await expect(threemaAdapter.open(ctx())).resolves.toBeDefined();

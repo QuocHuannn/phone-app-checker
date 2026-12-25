@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -14,6 +14,7 @@ import { Store } from '../src/store.ts';
 import { createUi, displayWidth, stripAnsi, type Ui } from '../src/ui.ts';
 import { fakeTty } from './helpers/fake-tty.ts';
 import { scriptedTerminal } from './helpers/menu-io.ts';
+import { expectMode } from './helpers/modes.ts';
 
 const vi = translator('vi');
 const NOW = new Date(2026, 11, 24, 10, 0).getTime();
@@ -248,7 +249,7 @@ describe('in the menu', () => {
       expect(first).toContain(QUESTION);
       expect(saved).toEqual(['en']);
       expect(first).toContain(translator('en')('welcomeWhat'));
-      if (process.platform !== 'win32') expect(statSync(FLAG()).mode & 0o777).toBe(0o600);
+      expectMode(FLAG(), 0o600);
 
       const second = await walk(['0']);
       expect(second).not.toContain('Welcome');
@@ -261,6 +262,12 @@ describe('in the menu', () => {
       expect(screen).toContain('Esc giữ Tiếng Việt');
       expect(saved).toEqual(['vi']);
       expect(screen).toContain(WELCOME);
+    });
+
+    it('a launcher can say which language to propose; the question still comes', async () => {
+      const screen = await walk(['b', '0', '0'], { env: { LANG: 'en_US.UTF-8', PHONE_APP_CHECKER_DEFAULT_LANG: 'vi' } });
+      expect(screen).toContain(QUESTION);
+      expect(saved).toEqual(['vi']);
     });
 
     it('leaving at the question means that it was not answered: it comes again', async () => {

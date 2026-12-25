@@ -1,11 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { APP_SCOPE } from './adapters/index.ts';
 import { foldAnswer, parseConsentYes, type ConsentFacts } from './consent.ts';
 import { safeLabel, type ParsedInput } from './csv.ts';
 import { openRunHistory, type AppProgress, type RunEntry, type RunInput } from './history.ts';
-import { LOCK_FILE } from './lock.ts';
+import { runLockHolder } from './lock.ts';
 import { safeStat } from './safe-stat.ts';
 import { selectPending } from './scheduler.ts';
 import type { Store } from './store.ts';
@@ -181,15 +180,7 @@ export function movedPart(run: Pick<RunEntry, 'csv' | 'input'>, input: ParsedInp
 
 /** Whether the process that recorded `run` is still working on it: it holds the run lock from before the record until the end. */
 export function isRunning(run: Pick<RunEntry, 'state' | 'pid'>, dataDir: string): boolean {
-  if (run.state !== 'running' || run.pid === undefined) return false;
-  try {
-    if ((JSON.parse(readFileSync(join(dataDir, LOCK_FILE), 'utf8')) as { pid?: unknown } | null)?.pid !== run.pid) return false;
-    process.kill(run.pid, 0);
-    return true;
-  } catch (error) {
-    // EPERM: the process exists but belongs to someone else. Anything else: no lock, or nobody behind it.
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
-  }
+  return run.state === 'running' && run.pid !== undefined && runLockHolder(dataDir) === run.pid;
 }
 
 /** A zip file keeps dates to 2 seconds, other ways to copy to whole seconds. */

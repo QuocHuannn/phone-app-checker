@@ -8,6 +8,7 @@
  * "bright black".
  */
 
+import { sep } from 'node:path';
 import type { Translator } from './i18n/index.ts';
 
 /** The part of a terminal stream the UI reads. */
@@ -70,6 +71,23 @@ const UNICODE_ICONS: Icons = {
   bottomLeft: '╰',
   bar: '│',
   spinner: ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'],
+};
+
+/**
+ * For the classic console of Windows, also when Windows Terminal cannot be told from it. Its font (Consolas) has all of
+ * these, and lacks `✔ ⚠ ✖ ❯ ◷ ╭ ╰` and the frames of the spinner, which would show as boxes.
+ */
+const CONSOLE_ICONS: Icons = {
+  ...UNICODE_ICONS,
+  ok: '√',
+  warn: '!',
+  fail: '×',
+  pointer: '►',
+  ready: '√',
+  waiting: '~',
+  topLeft: '┌',
+  bottomLeft: '└',
+  spinner: ['|', '/', '-', '\\'],
 };
 
 const ASCII_ICONS: Icons = {
@@ -186,20 +204,28 @@ export function plainForced(env: NodeJS.ProcessEnv): boolean {
 /**
  * Whether ANSI escape sequences may be written to `stream`: it is a terminal, `TERM` names one that
  * understands them (not unset, not "dumb"), `NO_COLOR` is not set (to anything but empty, no-color.org)
- * and the plain tier is not forced with {@link PLAIN_ENV}.
+ * and the plain tier is not forced with {@link PLAIN_ENV}. Windows sets no `TERM`, and its consoles all understand them.
  */
-export function isRich(stream: UiStream, env: NodeJS.ProcessEnv): boolean {
+export function isRich(stream: UiStream, env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): boolean {
   if (plainForced(env)) return false;
   if (stream.isTTY !== true) return false;
-  const term = env.TERM?.trim().toLowerCase();
-  if (term === undefined || term === '' || term === 'dumb') return false;
+  const term = env.TERM?.trim().toLowerCase() ?? '';
+  if (term === 'dumb' || (term === '' && platform !== 'win32')) return false;
   const noColor = env.NO_COLOR;
   return noColor === undefined || noColor === '';
 }
 
+function iconsFor(rich: boolean, env: NodeJS.ProcessEnv, platform: NodeJS.Platform): Icons {
+  if (!rich) return ASCII_ICONS;
+  // Windows Terminal, VS Code and terminals that call themselves xterm take what their font lacks from another one. A
+  // program started by a double click does not learn that it is in Windows Terminal, so the rest counts as the classic console.
+  const borrowsGlyphs = (env.WT_SESSION ?? '') !== '' || env.TERM_PROGRAM === 'vscode' || /^xterm/i.test(env.TERM ?? '');
+  return platform === 'win32' && !borrowsGlyphs ? CONSOLE_ICONS : UNICODE_ICONS;
+}
+
 /** A `Ui` for one stream; width and height are read from the stream each time they are asked for. */
-export function createUi(stream: UiStream, env: NodeJS.ProcessEnv, theme: ResolvedTheme = 'neutral'): Ui {
-  const rich = isRich(stream, env);
+export function createUi(stream: UiStream, env: NodeJS.ProcessEnv, theme: ResolvedTheme = 'neutral', platform: NodeJS.Platform = process.platform): Ui {
+  const rich = isRich(stream, env, platform);
   const style = (open: number | string, close: number): Paint =>
     rich ? (text) => `${ESC}[${open}m${text}${ESC}[${close}m` : (text) => text;
   const bold = style(1, 22);
@@ -223,7 +249,7 @@ export function createUi(stream: UiStream, env: NodeJS.ProcessEnv, theme: Resolv
       const rows = stream.rows;
       return typeof rows === 'number' && Number.isFinite(rows) && rows > 0 ? Math.floor(rows) : DEFAULT_ROWS;
     },
-    icons: rich ? UNICODE_ICONS : ASCII_ICONS,
+    icons: iconsFor(rich, env, platform),
     bold,
     dim: style(2, 22),
     red: status(palette.red),
@@ -322,7 +348,7 @@ export function truncatePath(path: string, max: number, ellipsis = '…'): strin
     width += charWidth(chars[start] as string);
   }
   let tail = chars.slice(start);
-  const slash = tail.indexOf('/');
+  const slash = tail.findIndex((char) => char === '/' || char === sep);
   if (slash > 0 && slash < tail.length - 1) tail = tail.slice(slash);
   return `${ellipsis}${tail.join('')}`;
 }

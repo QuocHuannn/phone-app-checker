@@ -11,6 +11,8 @@ import { localDay, nextLocalMidnight, Store } from '../src/store.ts';
 import { APPS, AccountBanned, type Adapter, type App, type CheckStatus } from '../src/types.ts';
 import { displayWidth, formatLocalTime } from '../src/ui.ts';
 import { COLS, REPORT_HEADER, reportLine } from './helpers/report-rows.ts';
+import { expectMode } from './helpers/modes.ts';
+import { allow, deny } from './helpers/permissions.ts';
 
 const NOW = Date.UTC(2026, 9, 8, 5, 0, 0);
 const ISO = '2026-10-08T05:00:00.000Z';
@@ -201,7 +203,8 @@ describe('check', () => {
       expect(line!.includes('\n')).toBe(false);
     });
 
-    it.each(['check', 'report'])('%s: success logging prints a hostile CSV/report pathname as one control-free bounded line', async (command) => {
+    // Windows gives no file such a name: control characters are not allowed in one.
+    it.skipIf(process.platform === 'win32').each(['check', 'report'])('%s: success logging prints a hostile CSV/report pathname as one control-free bounded line', async (command) => {
       const hostile = `evil${ESC}[2K${ESC}]0;pwned\u0007\r\nforged: Report written to etc\u202e${ESC}[31m-${'y'.repeat(100)}.csv`;
       const csv = join(env.dir, hostile);
       const out = join(env.dir, `out${ESC}[1A\r\n\u202eforged.csv`);
@@ -833,8 +836,10 @@ describe('the report at the end of a check', () => {
     await expect(run([command, env.csv, '--out', join(env.dir, 'nope', 'r.csv')])).rejects.toThrow(/folder .*nope does not exist/);
     if (process.getuid?.() !== 0) {
       const locked = join(env.dir, 'locked');
-      mkdirSync(locked, { mode: 0o500 });
+      mkdirSync(locked);
+      deny(locked, 'changes');
       await expect(run([command, env.csv, '--out', join(locked, 'r.csv')])).rejects.toThrow(/folder .*locked is not writable/);
+      allow(locked);
     }
     expect(env.calls).toEqual([]);
   });
@@ -949,7 +954,7 @@ describe('run logs', () => {
   it('are for the eyes of their owner only', async () => {
     await check(RICH);
     const [log = ''] = logs();
-    expect(statSync(join(env.dir, 'data', log)).mode & 0o777).toBe(0o600);
+    expectMode(join(env.dir, 'data', log), 0o600);
   });
 
   it('a log that cannot be created leaves neither the run lock nor the database behind', async () => {
@@ -1102,8 +1107,8 @@ describe('version, doctor and app home', () => {
     await cli().parseAsync(['accounts'], { from: 'user' });
     const file = join(home, 'checker.config.json');
     expect(existsSync(file)).toBe(true);
-    expect(statSync(file).mode & 0o777).toBe(0o600);
-    expect(statSync(home).mode & 0o777).toBe(0o700);
+    expectMode(file, 0o600);
+    expectMode(home, 0o700);
     expect(statSync(join(home, 'data', 'checker.db')).isFile()).toBe(true);
     expect(env.logs.filter((line) => line.startsWith('First run: created'))).toHaveLength(1);
     expect(env.printed).toEqual([

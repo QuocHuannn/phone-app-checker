@@ -12,10 +12,11 @@ import { createUi, displayWidth, PLAIN_UI, stripAnsi, type Ui } from '../src/ui.
 import { fakeTty } from './helpers/fake-tty.ts';
 import { scriptedTerminal } from './helpers/menu-io.ts';
 import { realMenu } from './helpers/real-menu.ts';
+import { homeEnv } from './helpers/home-env.ts';
 
 let dir: string;
 let file: string;
-const env = (): NodeJS.ProcessEnv => ({ HOME: dir, PHONE_APP_CHECKER_HOME: join(dir, 'app') });
+const env = (): NodeJS.ProcessEnv => ({ ...homeEnv(dir), TERM: 'dumb', PHONE_APP_CHECKER_HOME: join(dir, 'app') });
 const saved = () => JSON.parse(readFileSync(file, 'utf8'));
 
 beforeEach(() => {

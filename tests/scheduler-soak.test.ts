@@ -437,6 +437,9 @@ function cleanRun(seed: number, total: number): Promise<Sim> {
   return run;
 }
 
+/** The longest one takes 60 to 120 s on a hosted runner. */
+const SOAK_LIMIT_MS = 300_000;
+
 describe('scheduler soak', () => {
   it('uninterrupted run answers every in-scope number correctly (10k numbers x 5 apps)', async () => {
     const s = await cleanRun(11, 10_000);
@@ -449,7 +452,7 @@ describe('scheduler soak', () => {
       for (const app of ['telegram', 'whatsapp', 'viber', 'line'] as const) expect(row.statuses[app]).toBe(truthOf(app, row.e164, 0));
     }
     expect(s.calls).toBeGreaterThan(1500);
-  }, 120_000);
+  }, SOAK_LIMIT_MS);
 
   it('is deterministic: the same seed gives the same calls and a byte-identical report', async () => {
     const first = await cleanRun(5, 2500);
@@ -461,7 +464,7 @@ describe('scheduler soak', () => {
     const other = await cleanRun(6, 2500);
     expect(other.report(false)).toBe(first.report(false)); // chaos differs, truth does not
     expect(other.callDigest()).not.toBe(first.callDigest());
-  }, 120_000);
+  }, SOAK_LIMIT_MS);
 
   it.each([
     [11, 10_000],
@@ -478,8 +481,7 @@ describe('scheduler soak', () => {
     expect(chaotic.runs - chaotic.incompleteRuns, 'runs that ended complete').toBeGreaterThan(0);
     expect(chaotic.report(false)).toBe(clean.report(false));
     expect(chaotic.definitiveCount()).toBe(clean.definitiveCount());
-    // A guard against a hang only: a shared runner with two cores needs two minutes for 10,000 numbers.
-  }, 400_000);
+  }, SOAK_LIMIT_MS);
 
   it('poison numbers: only the poison stays unanswered, nothing is lost, nothing wrong is stored', async () => {
     const s = sim({ seed: 77, total: 4000, kill: true, poisonPerApp: 8, killEvery: 60 });
@@ -496,7 +498,7 @@ describe('scheduler soak', () => {
     // And they are reported as unknown (pending), never silently dropped from the report.
     const csv = s.report(false);
     expect(csv.trimEnd().split('\n')).toHaveLength(4001);
-  }, 120_000);
+  }, SOAK_LIMIT_MS);
 
   it('stale results are refreshed after max-age, and an unknown answer never overwrites a yes/not_found', async () => {
     const s = sim({ seed: 31, total: 2000, kill: false, poisonPerApp: 0 });

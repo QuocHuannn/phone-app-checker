@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { describe, expect, it } from 'vitest';
-import { openFile, openUrl, revealPath, TELEGRAM_APPS_URL } from '../src/open-url.ts';
+import { openFile, openPicture, openUrl, revealPath, TELEGRAM_APPS_URL } from '../src/open-url.ts';
+import { windowsProgram } from '../src/platform.ts';
 
 interface Call {
   command: string;
@@ -8,7 +9,7 @@ interface Call {
   options: unknown;
 }
 
-/** A spawner that records the call and ends the "process" with `exit` (or an error). */
+/** A spawner that records the call, starts the "process" and ends it with `exit` (or an error). */
 function fakeSpawn(outcome: { exit?: number; error?: Error; throws?: Error } = { exit: 0 }) {
   const calls: Call[] = [];
   const spawn = (command: string, args: string[], options: unknown) => {
@@ -17,7 +18,10 @@ function fakeSpawn(outcome: { exit?: number; error?: Error; throws?: Error } = {
     const child = new EventEmitter();
     queueMicrotask(() => {
       if (outcome.error) child.emit('error', outcome.error);
-      else child.emit('exit', outcome.exit ?? 0);
+      else {
+        child.emit('spawn');
+        child.emit('exit', outcome.exit ?? 0);
+      }
     });
     return child as never;
   };
@@ -37,11 +41,9 @@ describe('openUrl', () => {
     expect(f.calls).toEqual([]);
   });
 
-  it('never starts anything on another platform', async () => {
+  it('never starts anything on a platform without a known way', async () => {
     const f = fakeSpawn();
-    for (const platform of ['linux', 'win32'] as const) {
-      await expect(openUrl(TELEGRAM_APPS_URL, { platform, stdoutIsTTY: true, spawn: f.spawn })).resolves.toBe(false);
-    }
+    await expect(openUrl(TELEGRAM_APPS_URL, { platform: 'linux', stdoutIsTTY: true, spawn: f.spawn })).resolves.toBe(false);
     expect(f.calls).toEqual([]);
   });
 
@@ -108,5 +110,43 @@ describe('openFile', () => {
     for (const path of ['/Applications/Calculator.app', '/tmp/run.command', '/tmp/a.xlsx.sh', '']) await expect(openFile(path, deps)).resolves.toBe(false);
     await expect(openFile('/tmp/a.csv', { ...deps, platform: 'linux' })).resolves.toBe(false);
     expect(f.calls).toHaveLength(1);
+  });
+});
+
+describe('on Windows', () => {
+  const windows = (f: ReturnType<typeof fakeSpawn>) => ({ platform: 'win32', stdoutIsTTY: true, spawn: f.spawn }) as const;
+  const explorer = (argument: string): Call => ({
+    command: windowsProgram('explorer.exe'),
+    args: [argument],
+    options: { stdio: 'ignore', detached: true, windowsVerbatimArguments: true },
+  });
+
+  it('opens the Telegram address in the default browser, with a program named by its full path', async () => {
+    const f = fakeSpawn();
+    await expect(openUrl(TELEGRAM_APPS_URL, windows(f))).resolves.toBe(true);
+    expect(f.calls).toEqual([
+      { command: windowsProgram('System32', 'rundll32.exe'), args: ['url.dll,FileProtocolHandler', TELEGRAM_APPS_URL], options: { stdio: 'ignore', detached: true } },
+    ]);
+    await expect(openUrl('https://evil.example/', windows(f))).resolves.toBe(false);
+    expect(f.calls).toHaveLength(1);
+  });
+
+  it('shows and opens a result whose path has blanks, commas and Vietnamese letters; the quotes go around the path alone', async () => {
+    // Explorer ends with 1 even when it did what it was asked.
+    const f = fakeSpawn({ exit: 1 });
+    const path = 'C:\\Khách hàng, 2026\\danh sách-ket-qua.xlsx';
+    await expect(revealPath(path, windows(f))).resolves.toBe(true);
+    await expect(openFile(path, windows(f))).resolves.toBe(true);
+    await expect(openPicture('C:\\a b\\login-qr.png', windows(f))).resolves.toBe(true);
+    expect(f.calls).toEqual([explorer(`/select,"${path}"`), explorer(`"${path}"`), explorer('"C:\\a b\\login-qr.png"')]);
+  });
+
+  it('never opens a program, nor a path that could end the quotes, and says false when the start fails', async () => {
+    const f = fakeSpawn();
+    for (const path of ['C:\\a.exe', 'C:\\a.xlsx.cmd', '']) await expect(openFile(path, windows(f))).resolves.toBe(false);
+    await expect(openPicture('C:\\a.png.exe', windows(f))).resolves.toBe(false);
+    await expect(revealPath('C:\\a" /e,"C:\\', windows(f))).resolves.toBe(false);
+    expect(f.calls).toEqual([]);
+    await expect(revealPath('C:\\a.xlsx', windows(fakeSpawn({ error: new Error('ENOENT') })))).resolves.toBe(false);
   });
 });

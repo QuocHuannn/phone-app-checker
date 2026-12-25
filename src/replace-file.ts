@@ -1,26 +1,37 @@
 import { closeSync, constants, existsSync, fchmodSync, fsyncSync, openSync, renameSync, unlinkSync, writeSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { basename, dirname, join } from 'node:path';
+import { IS_WINDOWS } from './platform.ts';
 
 /** What a rename answers when another program holds the file open (Windows); on other systems it means no permission. */
 const LOCKED_CODES: ReadonlySet<string> = new Set(['EPERM', 'EACCES', 'EBUSY']);
-/** A virus scanner or a sync client lets go within moments; a spreadsheet program does not, so waiting longer is pointless. */
-const RETRY_DELAYS_MS = [50, 100, 200, 300, 350];
+/** A virus scanner or a sync client lets go within a second or two on a slow computer; a spreadsheet program does not, so waiting longer is pointless. */
+const RETRY_DELAYS_MS = [50, 100, 200, 300, 350, 500, 1_000];
 
 /** Write all of `data`: a full disk or a file-size limit can take only part of a write without failing it; the next write then says why. */
 export function writeAll(fd: number, data: Uint8Array): void {
   for (let written = 0; written < data.length; ) written += writeSync(fd, data, written, data.length - written);
 }
 
+/** Whether another program keeps the file from being written (Windows). Excel leaves no marker for a CSV, but it does lock it. */
+function isLocked(path: string): boolean {
+  try {
+    closeSync(openSync(path, constants.O_RDWR));
+    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EBUSY';
+  }
+}
+
 /**
  * Whether a spreadsheet program has the file open right now, by the marker it keeps beside it (`~$name.xlsx` for Excel,
- * `.~lock.name.xlsx#` for LibreOffice). macOS would let the file be replaced anyway, and the next save in that program
- * would then overwrite the new one.
+ * `.~lock.name.xlsx#` for LibreOffice), and on Windows by its lock. macOS would let the file be replaced anyway, and the
+ * next save in that program would then overwrite the new one.
  */
 export function isOpenInSpreadsheet(path: string): boolean {
   const folder = dirname(path);
   const name = basename(path);
-  return existsSync(join(folder, `~$${name}`)) || existsSync(join(folder, `.~lock.${name}#`));
+  return existsSync(join(folder, `~$${name}`)) || existsSync(join(folder, `.~lock.${name}#`)) || (IS_WINDOWS && isLocked(path));
 }
 
 function renameWithRetry(from: string, to: string): void {
@@ -57,7 +68,7 @@ export function replaceFile(dest: string, write: (fd: number) => void, fallback?
     }
     if (fallback !== undefined && isOpenInSpreadsheet(dest)) {
       const free = fallback();
-      renameSync(temporary, free);
+      renameWithRetry(temporary, free);
       return free;
     }
     try {
@@ -66,7 +77,7 @@ export function replaceFile(dest: string, write: (fd: number) => void, fallback?
     } catch (error) {
       if (fallback === undefined || !LOCKED_CODES.has((error as NodeJS.ErrnoException).code ?? '')) throw error;
       const free = fallback();
-      renameSync(temporary, free);
+      renameWithRetry(temporary, free);
       return free;
     }
   } catch (error) {

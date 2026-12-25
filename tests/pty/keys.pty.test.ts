@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { translator } from '../../src/i18n/index.ts';
-import { HOME, offlineProgram, openTerminal, pythonPty, type Step, type Terminal } from '../helpers/pty.ts';
+import { homeEnv } from '../helpers/home-env.ts';
+import { HOME, offlineProgram, openTerminal, systemPty, type Step, type Terminal } from '../helpers/pty.ts';
 
 /* What is pressed while no question is open: during a read, a check, a lookup. It must not act later. */
 
@@ -31,7 +32,7 @@ const writeList = (count: number): void => writeFileSync(list, ['SĐT', ...Array
 const start = (lookupMs = 0): Terminal =>
   (terminal = openTerminal({
     ...offlineProgram('menu-child.ts', ['--lang', 'vi']),
-    env: { HOME: dir, PATH: process.env.PATH ?? '', TERM: 'xterm-256color', PHONE_APP_CHECKER_HOME: join(dir, 'app'), NETWORK_LOG: join(dir, 'network.log'), LOOKUP_MS: String(lookupMs) },
+    env: { ...homeEnv(dir), PATH: process.env.PATH ?? '', TERM: 'xterm-256color', PHONE_APP_CHECKER_HOME: join(dir, 'app'), NETWORK_LOG: join(dir, 'network.log'), LOOKUP_MS: String(lookupMs) },
     cwd: dir,
     columns: 80,
     rows: 24,
@@ -44,7 +45,7 @@ const toPlan = (): Step[] => [
 const quit: Step[] = [{ see: HOME, type: '0' }, { see: vi('goodbye') }];
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-describe.skipIf(!pythonPty.available())('keys while no question is open', () => {
+describe.skipIf(!systemPty.available())('keys while no question is open', () => {
   it.each([
     ['a short list', 3, 50],
     ['a short list', 3, 300],

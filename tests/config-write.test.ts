@@ -1,10 +1,11 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { compareDailyCap, CURRENT_CONFIG_VERSION, DEFAULT_APPS, loadConfig } from '../src/config.ts';
 import { parseDailyCap, parseTelegramApiHash, parseTelegramApiId, saveAppSettings, saveTelegramCredentials, saveTheme } from '../src/config-write.ts';
 import { readTelegramCredentials } from '../src/adapters/telegram-credentials.ts';
+import { expectMode } from './helpers/modes.ts';
 
 const HASH = '0123456789abcdef0123456789abcdef';
 let dir: string;
@@ -41,7 +42,7 @@ describe('saveTelegramCredentials', () => {
       theme: 'auto',
       apps: { zalo: { enabled: false }, telegram: { dailyCap: 7, options: { apiId: 1234567, apiHash: HASH, other: 'kept' } } },
     });
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expectMode(file, 0o600);
     const config = loadConfig(file);
     expect(config.defaultRegion).toBe('SG');
     expect(config.apps.telegram.dailyCap).toBe(7);
@@ -123,7 +124,7 @@ describe('a config still in an older format', () => {
     writeFileSync(file, OLD);
     save();
     expect(readFileSync(`${file}.v2.bak`, 'utf8')).toBe(OLD);
-    expect(statSync(`${file}.v2.bak`).mode & 0o777).toBe(0o600);
+    expectMode(`${file}.v2.bak`, 0o600);
     expect(loadConfig(file).defaultRegion).toBe('SG');
     // The next save finds the current format: no second backup.
     save();
@@ -157,7 +158,7 @@ describe('saveTheme', () => {
     saveTheme(file, 'light');
     const written = JSON.parse(readFileSync(file, 'utf8'));
     expect(written).toEqual({ configVersion: CURRENT_CONFIG_VERSION, defaultRegion: 'SG', theme: 'light', apps: { zalo: { enabled: false } } });
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expectMode(file, 0o600);
     expect(loadConfig(file).theme).toBe('light');
     expect(readdirSync(dir)).toEqual(['checker.config.json', 'checker.config.json.v1.bak']);
   });
@@ -195,7 +196,7 @@ describe('saveAppSettings', () => {
       apps: { zalo: { batchSize: 1, dailyCap: 30 }, telegram: { options: { apiId: 1, apiHash: HASH }, enabled: false, dailyCap: 50 }, line: { enabled: true } },
     });
     expect(loadConfig(file).apps).toMatchObject({ zalo: { enabled: true, dailyCap: 30 }, line: { enabled: true, dailyCap: 50 }, telegram: { enabled: false, dailyCap: 50 } });
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expectMode(file, 0o600);
     expect(readdirSync(dir)).toEqual(['checker.config.json']);
   });
 

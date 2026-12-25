@@ -665,6 +665,7 @@ export function readPhoneCsv(path: string, options: ParseOptions): ParsedInput {
     const code = (error as NodeJS.ErrnoException).code;
     if (code === 'ENOENT') return new UserError('fileNotFound', [{ path }], { message: `File not found: ${path}`, cause: error });
     if (code === 'EISDIR') return new UserError('notAFile', [{ path }], { message: `${path} is a folder, not a CSV file`, cause: error });
+    if (code === 'EBUSY') return new UserError('errFileBusy', [{ path }], { message: `Cannot read ${path}: another program has it open`, cause: error });
     return new UserError('errListUnreadable', [{ path }], { message: `Cannot read ${path}: ${(error as Error).message}`, cause: error });
   };
   let fd: number;

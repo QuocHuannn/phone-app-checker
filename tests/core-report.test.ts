@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -6,9 +6,12 @@ import { parsePhoneCsv, type InputEntry } from '../src/csv.ts';
 import { appsWithResults, buildReport, checkReportTarget, formatReportCsv, formatSummary, REPORT_COLUMNS, summarize, writeReport, type AppTotals, type ReportRow, type ReportSummary } from '../src/report.ts';
 import { translator } from '../src/i18n/index.ts';
 import { createUi, displayWidth, stripAnsi } from '../src/ui.ts';
+import { installTreeRoot } from '../src/paths.ts';
 import { Store } from '../src/store.ts';
+import { writeTrialTemplate } from '../src/trial.ts';
 import { APPS, type App, type CheckStatus } from '../src/types.ts';
 import { COLS, countsFor, REPORT_HEADER, reportLine, statusesFor } from './helpers/report-rows.ts';
+import { expectPrivate } from './helpers/modes.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 const ESC = '\u001b';
@@ -150,7 +153,7 @@ describe('report', () => {
     writeReport(path, rows);
     expect(readFileSync(path, 'utf8')).toBe(formatReportCsv(rows));
     expect(existsSync(`${path}.tmp`)).toBe(false);
-    expect(statSync(path).mode & 0o077).toBe(0);
+    expectPrivate(path);
   });
 });
 
@@ -184,6 +187,15 @@ describe('what a report covers', () => {
     expect(rows[0]?.observations.telegram?.stale).toBe(true); // T1: before the run
     expect(rows[1]?.observations.telegram?.stale).toBe(false); // T2: during the run
     expect(rows[0]?.observations.zalo?.stale).toBe(true); // T4: in the future
+  });
+});
+
+describe('the folder of the program', () => {
+  it('takes no report and no empty trial file, not even with --force: an update or uninstalling would delete them', () => {
+    const inside = join(installTreeRoot(), '0.4.0', 'report.csv');
+    expect(() => checkReportTarget(inside, { force: true })).toThrow(/folder of the program .*choose another place, for example /s);
+    expect(() => writeTrialTemplate(inside.replace('.csv', '.xlsx'), ['telegram'], translator('vi'))).toThrow(/folder of the program/);
+    expect(existsSync(installTreeRoot())).toBe(false);
   });
 });
 

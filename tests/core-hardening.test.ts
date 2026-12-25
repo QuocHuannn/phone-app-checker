@@ -29,6 +29,7 @@ import {
 } from '../src/report.ts';
 import { Store } from '../src/store.ts';
 import { APPS, type App, type Status } from '../src/types.ts';
+import { expectMode } from './helpers/modes.ts';
 
 let base: string;
 const stores: Store[] = [];
@@ -48,7 +49,6 @@ afterEach(() => {
   rmSync(base, { recursive: true, force: true });
 });
 
-const mode = (path: string) => statSync(path).mode & 0o777;
 
 function openStore(dataDir: string): Store {
   const store = Store.open(dataDir);
@@ -124,11 +124,11 @@ describe('Store.open hardening', () => {
 
     const second = openStore(dataDir);
     second.saveResults('telegram', new Map([['+84912345678', 'yes']]), 2);
-    expect(mode(dataDir)).toBe(0o700);
-    expect(mode(join(dataDir, 'checker.db'))).toBe(0o600);
+    expectMode(dataDir, 0o700);
+    expectMode(join(dataDir, 'checker.db'), 0o600);
     for (const sidecar of ['checker.db-wal', 'checker.db-shm']) {
       const path = join(dataDir, sidecar);
-      if (existsSync(path)) expect(mode(path)).toBe(0o600);
+      if (existsSync(path)) expectMode(path, 0o600);
     }
   });
 
@@ -138,11 +138,11 @@ describe('Store.open hardening', () => {
       const dataDir = join(base, 'fresh');
       const store = openStore(dataDir);
       store.saveResults('line', new Map([['+84901234567', 'yes']]), 1);
-      expect(mode(dataDir)).toBe(0o700);
-      expect(mode(join(dataDir, 'checker.db'))).toBe(0o600);
+      expectMode(dataDir, 0o700);
+      expectMode(join(dataDir, 'checker.db'), 0o600);
       for (const sidecar of ['checker.db-wal', 'checker.db-shm']) {
         const path = join(dataDir, sidecar);
-        if (existsSync(path)) expect(mode(path)).toBe(0o600);
+        if (existsSync(path)) expectMode(path, 0o600);
       }
     } finally {
       process.umask(previous);
@@ -156,7 +156,7 @@ describe('run lock', () => {
     mkdirSync(dataDir);
     const lock = acquireRunLock(dataDir);
     expect(JSON.parse(readFileSync(join(dataDir, LOCK_FILE), 'utf8')).pid).toBe(process.pid);
-    expect(mode(join(dataDir, LOCK_FILE))).toBe(0o600);
+    expectMode(join(dataDir, LOCK_FILE), 0o600);
     expect(() => acquireRunLock(dataDir)).toThrow(new RegExp(`already running \\(pid ${process.pid}`));
     lock.release();
     lock.release();
@@ -260,7 +260,7 @@ describe('writeReport target safety', () => {
   it('writes a private file through an unpredictable temp and leaves no temp behind', () => {
     const out = join(base, 'report.csv');
     writeReport(out, rows);
-    expect(mode(out)).toBe(0o600);
+    expectMode(out, 0o600);
     expect(readFileSync(out, 'utf8').split('\n')[0]).toBe(REPORT_HEADER);
     expect(readdirSync(base)).toEqual(['report.csv']);
   });
@@ -357,8 +357,10 @@ describe('writeReport target safety', () => {
     expect(isInsideProtectedDir(join(base, 'data-sibling.csv'), root, false)).toBe(false);
 
     const keys = ancestorInodeKeys(join(dataDir, 'sessions', 'missing', 'leaf.csv'));
-    expect(keys.has(`${statSync(dataDir).dev}:${statSync(dataDir).ino}`)).toBe(true);
-    expect(keys.has(`${statSync(join(dataDir, 'sessions')).dev}:${statSync(join(dataDir, 'sessions')).ino}`)).toBe(true);
+    for (const folder of [dataDir, join(dataDir, 'sessions')]) {
+      const { dev, ino } = statSync(folder, { bigint: true });
+      expect(keys.has(`${dev}:${ino}`)).toBe(true);
+    }
   });
 
   it('compares names case-folded only when the directory is absent on a case-insensitive platform', () => {

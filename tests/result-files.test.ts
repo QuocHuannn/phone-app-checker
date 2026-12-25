@@ -289,7 +289,8 @@ describe('a CSV that is not UTF-8', () => {
 });
 
 describe('names and names of attributes', () => {
-  it('escape sequences in a file name reach neither the screen nor the log', async () => {
+  // Windows has no such file names.
+  it.skipIf(process.platform === 'win32')('escape sequences in a file name reach neither the screen nor the log', async () => {
     const strange = at('a\u001b]0;HACKED\u0007b.csv');
     renameSync(list, strange);
     let drawn = '';

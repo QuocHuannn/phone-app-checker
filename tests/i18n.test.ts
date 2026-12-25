@@ -3,8 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { CATALOGS, DEFAULT_LANG, LANG_ENV, LANGS, LANGUAGE_NAMES, parseLang, resolveLang, translate, type Lang } from '../src/i18n/index.ts';
+import { CATALOGS, DEFAULT_LANG, DEFAULT_LANG_ENV, LANG_ENV, LANGS, LANGUAGE_NAMES, parseLang, resolveLang, translate, type Lang } from '../src/i18n/index.ts';
 import { LANG_FILE, readLanguageFile, writeLanguageFile } from '../src/i18n/store.ts';
+import { expectMode } from './helpers/modes.ts';
+import { allow, deny } from './helpers/permissions.ts';
 
 type Message = string | ((params: Record<string, string>) => string);
 const entries = (lang: Lang): [string, Message][] => Object.entries(CATALOGS[lang]) as [string, Message][];
@@ -146,6 +148,8 @@ describe('catalogs', () => {
         keyHintQuit: ['q'],
         finalNextOpen: ['Excel', 'Numbers'],
         finalNextFinder: ['Finder'],
+        finalNextOpenExcel: ['Excel'],
+        planSynced: ['OneDrive', 'Google Drive'],
         finalIncomplete: ['INCOMPLETE'],
       };
       for (const [key, wanted] of Object.entries(tokens)) {
@@ -236,6 +240,15 @@ describe('resolveLang', () => {
     expect(resolveLang({ env: {} })).toBe('en');
   });
 
+  it('the default of a launcher counts only while nothing was chosen, and an unknown one not at all', () => {
+    const env = { [DEFAULT_LANG_ENV]: 'vi' };
+    expect(resolveLang({ env })).toBe('vi');
+    expect(resolveLang({ env, stored: 'en' })).toBe('en');
+    expect(resolveLang({ env: { ...env, [LANG_ENV]: 'ko' } })).toBe('ko');
+    expect(resolveLang({ flag: 'id', env })).toBe('id');
+    expect(resolveLang({ env: { [DEFAULT_LANG_ENV]: 'klingon' } })).toBe('en');
+  });
+
   it('treats an empty flag or variable as not set', () => {
     expect(resolveLang({ flag: '', env: { [LANG_ENV]: ' ' }, stored: 'id' })).toBe('id');
   });
@@ -248,6 +261,8 @@ describe('resolveLang', () => {
 });
 
 describe('language file', () => {
+  /** What a file holding `vi` that others may use reads as. Windows has no modes to tell: privacy comes from the folder there. */
+  const LOOSE = process.platform === 'win32' ? 'vi' : undefined;
   let dir: string;
   let file: string;
 
@@ -265,7 +280,7 @@ describe('language file', () => {
     for (const lang of LANGS) {
       writeLanguageFile(file, lang);
       expect(readFileSync(file, 'utf8')).toBe(`${lang}\n`);
-      expect(statSync(file).mode & 0o777).toBe(0o600);
+      expectMode(file, 0o600);
       expect(readLanguageFile(file)).toBe(lang);
     }
     expect(readdirSync(dir)).toEqual([LANG_FILE]);
@@ -274,9 +289,9 @@ describe('language file', () => {
   it('replaces a file that is group/world readable with a private one', () => {
     writeFileSync(file, 'vi\n', { mode: 0o644 });
     chmodSync(file, 0o644);
-    expect(readLanguageFile(file)).toBeUndefined();
+    expect(readLanguageFile(file)).toBe(LOOSE);
     writeLanguageFile(file, 'ko');
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expectMode(file, 0o600);
     expect(readLanguageFile(file)).toBe('ko');
   });
 
@@ -307,11 +322,11 @@ describe('language file', () => {
 
   it('throws when the folder is missing or read-only', () => {
     expect(() => writeLanguageFile(join(dir, 'missing', LANG_FILE), 'vi')).toThrow();
-    chmodSync(dir, 0o500);
+    deny(dir, 'changes');
     try {
       if (process.getuid?.() !== 0) expect(() => writeLanguageFile(file, 'vi')).toThrow();
     } finally {
-      chmodSync(dir, 0o700);
+      allow(dir);
     }
     expect(readdirSync(dir)).toEqual([]);
   });
@@ -323,9 +338,9 @@ describe('language file', () => {
     expect(readLanguageFile(file)).toBeUndefined();
     writeFileSync(file, 'vi\n', { mode: 0o600 });
     chmodSync(file, 0o620);
-    expect(readLanguageFile(file)).toBeUndefined();
+    expect(readLanguageFile(file)).toBe(LOOSE);
     chmodSync(file, 0o604);
-    expect(readLanguageFile(file)).toBeUndefined();
+    expect(readLanguageFile(file)).toBe(LOOSE);
     chmodSync(file, 0o400);
     expect(readLanguageFile(file)).toBe('vi');
   });

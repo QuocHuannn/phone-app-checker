@@ -1,4 +1,4 @@
-import { existsSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { chmod, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -15,6 +15,7 @@ import {
   type Session,
 } from '../types.ts';
 import { askHidden, askVisible, PromptCancelled } from '../prompt.ts';
+import { replaceFile, writeAll } from '../replace-file.ts';
 import { UserError } from '../user-error.ts';
 import { assertNotStopped, untilStopped } from './login-stop.ts';
 import { translator, type Translator } from '../i18n/index.ts';
@@ -177,10 +178,13 @@ function useLogin(dir: string): void {
     // An earlier session that cannot be read is of no use to anybody.
   }
   for (const end of ['-wal', '-shm']) rmSync(`${session}${end}`, { force: true });
-  renameSync(join(dir, LOGIN_FILE), session);
+  // A copy and not a rename: `replaceFile` waits for a virus scanner that holds the file for a moment (Windows). Whoever
+  // called deletes the login file.
+  const login = readFileSync(join(dir, LOGIN_FILE));
+  replaceFile(session, (fd) => writeAll(fd, login));
 }
 
-function createClient(ctx: AdapterContext, name: string): TelegramClient {
+function createClient(ctx: AdapterContext, name: string, storage = createSessionStorage(join(ctx.accountDir, name))): TelegramClient {
   const { apiId, apiHash } = readTelegramCredentials(ctx.options);
   const file = join(ctx.accountDir, name);
   // Of a program that was killed during a login: nothing else can be there, a login and a check never run at the same time.
@@ -198,7 +202,7 @@ function createClient(ctx: AdapterContext, name: string): TelegramClient {
   return new TelegramClient({
     apiId,
     apiHash,
-    storage: createSessionStorage(file),
+    storage,
     platform: new SessionPlatform(),
     // No update loop: nothing should stream user objects into the session.
     disableUpdates: true,
@@ -419,7 +423,8 @@ export const telegramAdapter: Adapter = {
 
   async login(ctx) {
     const say = translator(ctx.lang);
-    const client = createClient(ctx, LOGIN_FILE);
+    const storage = createSessionStorage(join(ctx.accountDir, LOGIN_FILE));
+    const client = createClient(ctx, LOGIN_FILE, storage);
     const screen = new QrScreen({ lang: ctx.lang, write: ctx.log, waiting: say(ctx.signal === undefined ? 'spinWaitingScan' : 'spinWaitingLeave') });
     // "Connecting..." until Telegram answers with the first QR code or asks for something; never written to a pipe or a log.
     const connecting = new Spinner(process.stderr, createUi(process.stderr, process.env), say('spinConnecting')).start();
@@ -437,8 +442,15 @@ export const telegramAdapter: Adapter = {
       guard.expectAnswer();
       return answer;
     };
-    // Ctrl+C on the command line ends the program without coming back here.
-    const discard = (): void => removeLogin(ctx.accountDir);
+    // Also when the program ends: Ctrl+C on the command line does not come back here. Windows deletes no file that is still open.
+    const discard = (): void => {
+      try {
+        storage.closeFile();
+      } catch {
+        // Then it stays until the next start of a client.
+      }
+      removeLogin(ctx.accountDir);
+    };
     process.once('exit', discard);
     try {
       // SQLite gives the files beside this one the same mode.
@@ -492,6 +504,7 @@ export const telegramAdapter: Adapter = {
     } finally {
       connecting.stop();
       process.off('exit', discard);
+      // A client that never finished closing still has the file open.
       discard();
     }
   },

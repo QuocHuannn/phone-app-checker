@@ -24,6 +24,8 @@ jobs:
           - { os: macos-15, node: "24" }
           - { os: ubuntu-24.04, node: "24" }
           - { os: ubuntu-24.04, node: "22.18.0" }
+          # The journeys in a real console have a job of their own, "console".
+          - { os: windows-2025, node: "24", arguments: "--exclude tests/pty/**" }
     steps:
       - uses: actions/checkout@v7
         with:
@@ -39,14 +41,38 @@ jobs:
         run: npm run licenses:check
       - name: Tests (isolated HOME)
         # The suite also isolates HOME itself (tests/setup/); this keeps child processes and npm away from the runner's real home too.
+        # Every system in its own shell: Git Bash would give an administrator of Windows rights that no user has.
+        env:
+          HOME: ${{ runner.temp }}/home
+          USERPROFILE: ${{ runner.temp }}/home
         run: |
-          export HOME="$RUNNER_TEMP/home"
-          mkdir -p "$HOME"
-          npm test
+          node -e "fs.mkdirSync(process.env.HOME, { recursive: true })"
+          npm test -- ${{ matrix.arguments }}
       - name: Smoke test (test-only adapter)
-        run: |
-          export HOME="$RUNNER_TEMP/home"
-          npm run smoke
+        if: ${{ !cancelled() }}
+        env:
+          HOME: ${{ runner.temp }}/home
+          USERPROFILE: ${{ runner.temp }}/home
+        run: npm run smoke
+      - name: Smoke test (the real program, offline)
+        if: ${{ !cancelled() }}
+        run: node --disable-warning=ExperimentalWarning tests/smoke/program-smoke.ts
+
+  console:
+    name: console (windows-2025, node 24)
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - name: Menu in a real console
+        run: npx vitest run tests/pty
 
   audit:
     name: npm audit (production)

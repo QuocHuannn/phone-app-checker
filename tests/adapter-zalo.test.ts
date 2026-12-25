@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,6 +10,7 @@ import type * as ZcaJs from 'zca-js';
 import { openQrPicture, zaloAdapter } from '../src/adapters/zalo.ts';
 import { PromptCancelled } from '../src/prompt.ts';
 import { AccountBanned, LookupFailed, LookupStopped, RateLimited, type AdapterContext, type PhoneNumber } from '../src/types.ts';
+import { expectMode } from './helpers/modes.ts';
 
 // Test double for the zca-js client only; ZaloApiError and the QR event enum are real.
 const fake = vi.hoisted(() => ({
@@ -24,9 +25,9 @@ const fake = vi.hoisted(() => ({
 const programs = vi.hoisted(() => ({ started: [] as unknown[][] }));
 vi.mock('node:child_process', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  execFile: (file: string, args: string[], _options: object, done: (error: null, result: object) => void) => {
+  spawn: (file: string, args: string[]) => {
     programs.started.push([file, args]);
-    done(null, {});
+    return { once: (event: string, listener: (code: number) => void) => void (event === 'exit' && listener(0)) };
   },
 }));
 
@@ -346,7 +347,7 @@ describe('zalo login()', () => {
     await zaloAdapter.login(ctx());
     const file = join(dir, 'credentials.json');
     expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual(CREDENTIALS);
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expectMode(file, 0o600);
     expect(existsSync(join(dir, 'login-qr.png'))).toBe(false);
   });
 
@@ -427,7 +428,7 @@ describe('zalo login()', () => {
           }),
         );
         await vi.waitFor(() => expect(logs.join('\n')).toContain('scan this picture instead'));
-        expect(statSync(qrPath).mode & 0o777).toBe(0o600);
+        expectMode(qrPath, 0o600);
         callback(gotInfo);
         return {};
       };
@@ -455,7 +456,8 @@ describe('opening the QR picture', () => {
     return path;
   };
 
-  it('happens only for a private file inside the folder of the account', async () => {
+  // Windows has no modes, and nothing to refuse for them.
+  it.skipIf(process.platform === 'win32')('happens only for a private file inside the folder of the account', async () => {
     onMac();
     const account = join(dir, 'z1');
     mkdirSync(join(account, 'folder'), { recursive: true });

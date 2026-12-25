@@ -1,6 +1,7 @@
 import type { ParsedInput } from '../csv.ts';
 import { translate, translator, type Lang, type Translator } from '../i18n/index.ts';
 import type { AppOutcome, LeftReason, RunOutcome } from '../outcome.ts';
+import { IS_WINDOWS } from '../platform.ts';
 import { terminalSafe, type App } from '../types.ts';
 import { box, displayWidth, formatDuration, formatLocalTime, truncatePath, type BoxLine, type Ui } from '../ui.ts';
 import { shown, type CommandResult, type MenuContext } from './context.ts';
@@ -44,7 +45,8 @@ export function reportBox(ui: Ui, lang: Lang, options: ReportBoxOptions): string
     const warn = (text: string): BoxLine => ({ text, paint: (part) => ui.red(ui.bold(part)) });
     lines.push(warn(`${ui.icons.warn} ${translate(lang, 'finalIncomplete', { count: incomplete })}`), ...(options.notes ?? []), warn(translate(lang, 'finalIncompleteNext')), '');
   }
-  lines.push(translate(lang, 'finalNextOpen'), path === options.path && displayWidth(finder) <= inner ? finder : path);
+  if (IS_WINDOWS) lines.push(translate(lang, 'finalNextOpenExcel'), path);
+  else lines.push(translate(lang, 'finalNextOpen'), path === options.path && displayWidth(finder) <= inner ? finder : path);
   return box(ui, title, lines, incomplete > 0 ? 'warn' : 'ok');
 }
 

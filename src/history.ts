@@ -1,6 +1,7 @@
-import { closeSync, constants, fchmodSync, fstatSync, mkdirSync, openSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parse } from 'csv-parse/sync';
+import { hardenDirectory } from './platform.ts';
 import { writePrivateFileAtomic } from './private-file.ts';
 import { isReportHeader, STATUSES, type AppTotals, type ReportRow, type ReportSummary } from './report.ts';
 import { safeStat } from './safe-stat.ts';
@@ -114,8 +115,6 @@ const RUN_LIMIT = 20;
 /** More than the runs: a result stays where it is long after its run left the list. */
 const OUTPUT_LIMIT = 500;
 const FILE_NAME = 'runs.json';
-/** Open flag that refuses to follow a symlink in the last path component (POSIX only). */
-const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
 
 const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 
@@ -272,13 +271,7 @@ export function openRunHistory(dataDir: string): RunHistory | null {
   const dir = resolve(dataDir);
   try {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const fd = openSync(dir, constants.O_RDONLY | (constants.O_DIRECTORY ?? 0) | NOFOLLOW);
-    try {
-      const stat = fstatSync(fd);
-      if (!stat.isDirectory() || (stat.mode & 0o777) !== 0o700) fchmodSync(fd, 0o700);
-    } finally {
-      closeSync(fd);
-    }
+    hardenDirectory(dir);
     return new RunHistory(dir);
   } catch {
     return null;

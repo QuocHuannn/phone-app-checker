@@ -108,8 +108,8 @@ describe('isRich / createUi: when ANSI is allowed', () => {
     expect(isRich({}, RICH_ENV)).toBe(false);
     expect(isRich(TTY, { TERM: 'dumb' })).toBe(false);
     expect(isRich(TTY, { TERM: 'DUMB' })).toBe(false);
-    expect(isRich(TTY, {})).toBe(false);
-    expect(isRich(TTY, { TERM: '' })).toBe(false);
+    expect(isRich(TTY, {}, 'linux')).toBe(false);
+    expect(isRich(TTY, { TERM: '' }, 'linux')).toBe(false);
     expect(isRich(TTY, { ...RICH_ENV, NO_COLOR: '1' })).toBe(false);
     // no-color.org: an empty NO_COLOR counts as not set.
     expect(isRich(TTY, { ...RICH_ENV, NO_COLOR: '' })).toBe(true);

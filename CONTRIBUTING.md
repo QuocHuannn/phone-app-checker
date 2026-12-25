@@ -21,7 +21,7 @@ Three entries in `package.json` are deliberate:
 
 ## Getting set up
 
-Requirements: Node.js >= 22.18 and npm. macOS is the primary platform; Linux is covered by CI.
+Requirements: Node.js >= 22.18 and npm. macOS is the primary platform; Linux and Windows (beta) are covered by CI.
 
 ```sh
 git clone https://github.com/QuocHuannn/phone-app-checker.git
@@ -33,7 +33,7 @@ npm run smoke         # end-to-end demo with a test-only adapter
 npm run check         # typecheck + licences check + tests in one go
 ```
 
-Tests never touch your real `~/Library/Application Support/phone-app-checker*` (see `tests/setup/`). The macOS release scripts (`npm run release:build`, `npm run release:verify`) need an Apple Silicon Mac and network access.
+Tests never touch your real `~/Library/Application Support/phone-app-checker*` (see `tests/setup/`). The macOS release scripts (`npm run release:build`, `npm run release:verify`) need an Apple Silicon Mac and network access. The Windows zip (`npm run release:build:windows`, `npm run release:verify:windows`) can be put together on a Mac, but only a run on Windows proves it: see [docs/windows-checks.md](docs/windows-checks.md).
 
 ## Making a change
 

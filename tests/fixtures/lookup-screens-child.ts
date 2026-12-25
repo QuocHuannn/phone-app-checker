@@ -6,9 +6,11 @@ import type { MenuContext } from '../../src/menu/context.ts';
 import { hostData } from '../../src/menu/data.ts';
 import { singleScreen } from '../../src/menu/single.ts';
 import { trialScreen } from '../../src/menu/trial.ts';
+import { prepareConsole } from '../../src/raw-mode.ts';
 import type { App } from '../../src/types.ts';
 import { createUi, resolveTheme, wrap } from '../../src/ui.ts';
 
+prepareConsole();
 const host = menuHost(
   { input: process.stdin, output: process.stdout },
   {

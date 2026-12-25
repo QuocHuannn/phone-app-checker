@@ -13,6 +13,8 @@ import { Store } from '../src/store.ts';
 import type { App, CheckStatus } from '../src/types.ts';
 import { scriptedTerminal } from './helpers/menu-io.ts';
 import { Prng } from './helpers/prng.ts';
+import { expectMode } from './helpers/modes.ts';
+import { allow, DENIED, deny } from './helpers/permissions.ts';
 
 const dirs: string[] = [];
 const opened: Store[] = [];
@@ -48,7 +50,6 @@ function openIn(dataDir: string): Store {
   return store;
 }
 
-const mode = (path: string) => statSync(path).mode & 0o777;
 const NOT_ROOT = process.getuid?.() !== 0;
 
 function userVersion(db: DatabaseSync): number {
@@ -63,11 +64,11 @@ describe('migration', () => {
     const tables = store.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as { name: string }[];
     expect(tables.map((t) => t.name)).toEqual(['accounts', 'failed_checks', 'results', 'unanswered_checks']);
     expect((store.db.prepare('PRAGMA journal_mode').get() as { journal_mode: string }).journal_mode).toBe('wal');
-    expect(mode(dir)).toBe(0o700);
-    expect(mode(join(dir, 'checker.db'))).toBe(0o600);
+    expectMode(dir, 0o700);
+    expectMode(join(dir, 'checker.db'), 0o600);
     store.saveResults('telegram', new Map([['+84901234567', 'yes']]), 1);
     for (const sidecar of ['checker.db-wal', 'checker.db-shm']) {
-      if (existsSync(join(dir, sidecar))) expect(mode(join(dir, sidecar)), sidecar).toBe(0o600);
+      if (existsSync(join(dir, sidecar))) expectMode(join(dir, sidecar), 0o600, sidecar);
     }
   });
 
@@ -239,7 +240,7 @@ describe('upgrade from schema 3 (0.2.0 and 0.3.0)', () => {
     killed.close();
 
     const backup = `${path}.v3.bak`;
-    expect(mode(backup)).toBe(0o600);
+    expectMode(backup, 0o600);
     const copyDir = join(tempDir(), 'copy');
     mkdirSync(copyDir, { mode: 0o700 });
     copyFileSync(backup, join(copyDir, 'checker.db'));
@@ -263,7 +264,7 @@ describe('upgrade from schema 3 (0.2.0 and 0.3.0)', () => {
     openIn(dir);
     expect(readFileSync(`${path}.v3.bak`, 'utf8')).toBe('an earlier backup');
     expect(existsSync(elsewhere)).toBe(false);
-    expect(mode(`${path}.v3-3.bak`)).toBe(0o600);
+    expectMode(`${path}.v3-3.bak`, 0o600);
   });
 
   it.runIf(NOT_ROOT)('does not upgrade when the backup cannot be written', () => {
@@ -271,12 +272,12 @@ describe('upgrade from schema 3 (0.2.0 and 0.3.0)', () => {
     // An open connection keeps the WAL files in place, so the backup is the only file that must be created.
     const other = new DatabaseSync(path);
     expect(userVersion(other)).toBe(3);
-    chmodSync(dir, 0o500);
+    deny(dir, 'changes');
     try {
       // By path, because Store.open would repair the directory mode first.
-      expect(() => new Store(path)).toThrow(/EACCES/);
+      expect(() => new Store(path)).toThrow(DENIED);
     } finally {
-      chmodSync(dir, 0o700);
+      allow(dir);
     }
     expect(userVersion(other)).toBe(3);
     expect(readdirSync(dir).filter((name) => name.endsWith('.bak'))).toEqual([]);
@@ -323,7 +324,7 @@ describe('upgrade from schema 3 (0.2.0 and 0.3.0)', () => {
     const script = `
       import { writeFileSync } from 'node:fs';
       import { DatabaseSync } from 'node:sqlite';
-      import { Store } from ${JSON.stringify(fileURLToPath(new URL('../src/store.ts', import.meta.url)))};
+      import { Store } from ${JSON.stringify(new URL('../src/store.ts', import.meta.url).href)};
       const prepare = DatabaseSync.prototype.prepare;
       DatabaseSync.prototype.prepare = function (sql) {
         if (!sql.startsWith('VACUUM')) return prepare.call(this, sql);
@@ -374,7 +375,7 @@ describe('upgrade from schema 3 (0.2.0 and 0.3.0)', () => {
 
   it('two processes that open the old database together upgrade it once', async () => {
     const { dir, path } = v3Dir();
-    const store = fileURLToPath(new URL('../src/store.ts', import.meta.url));
+    const store = new URL('../src/store.ts', import.meta.url).href;
     // Every process announces itself and then waits for the go file, so all of them read version 3 at once.
     const script = `
       import { existsSync, writeFileSync } from 'node:fs';
@@ -532,7 +533,7 @@ describe('filesystem permissions', () => {
     } finally {
       uid.mockRestore();
     }
-    expect(mode(dir)).toBe(0o755);
+    expectMode(dir, 0o755);
     expect(readdirSync(dir)).toEqual([]);
   });
 
@@ -551,15 +552,16 @@ describe('filesystem permissions', () => {
     }
     const store = openIn(dir);
     expect(store.getResult('+84901234567', 'telegram')?.status).toBe('yes');
-    expect(mode(dir)).toBe(0o700);
-    expect(mode(path)).toBe(0o600);
-    for (const sidecar of ['-wal', '-shm']) if (existsSync(path + sidecar)) expect(mode(path + sidecar)).toBe(0o600);
+    expectMode(dir, 0o700);
+    expectMode(path, 0o600);
+    for (const sidecar of ['-wal', '-shm']) if (existsSync(path + sidecar)) expectMode(path + sidecar, 0o600);
   });
 
   it.runIf(NOT_ROOT)('a data directory that cannot be created fails with the OS reason', () => {
     const parent = tempDir();
-    chmodSync(parent, 0o500);
-    expect(() => Store.open(join(parent, 'data'))).toThrow(/EACCES/);
+    deny(parent, 'changes');
+    expect(() => Store.open(join(parent, 'data'))).toThrow(DENIED);
+    allow(parent);
   });
 
   it('refuses a data directory that is a file or a database path that is a directory', () => {

@@ -5,11 +5,13 @@ import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { untilStopped } from '../src/adapters/login-stop.ts';
 import { createProgram, menuHost, type CliDeps } from '../src/cli.ts';
+import { DISCARDED_LOGIN } from '../src/config.ts';
 import { translate } from '../src/i18n/index.ts';
 import type { LoginRun } from '../src/menu/context.ts';
 import { PromptCancelled } from '../src/prompt.ts';
 import type { AdapterContext } from '../src/types.ts';
 import { UserError } from '../src/user-error.ts';
+import { allow, deny } from './helpers/permissions.ts';
 
 let dir: string;
 let logs: string[];
@@ -41,6 +43,27 @@ const fromMenu = (login: (ctx: AdapterContext) => Promise<void>, run: LoginRun, 
 const waits = (ctx: AdapterContext): Promise<void> => untilStopped(ctx.signal, new Promise(() => {}));
 /** Ctrl+C as the system sends it, for the listeners the program has now. */
 const interrupt = (): void => void process.emit('SIGINT', 'SIGINT');
+
+describe('a folder that still holds what an earlier login left', () => {
+  it('takes no new login: it would be deleted as the old one', async () => {
+    const left = join(accountDir('tg1'), 'inner');
+    mkdirSync(left, { recursive: true });
+    writeFileSync(join(left, 'open.db'), '');
+    writeFileSync(join(accountDir('tg1'), DISCARDED_LOGIN), '');
+    // What an open file does on Windows: it cannot be deleted.
+    deny(left, 'changes');
+    let isAsked = false;
+    try {
+      const run = await fromMenu(async () => void (isAsked = true), {});
+      expect(run).toMatchObject({ code: 1, errorKey: 'acctLoginBusy' });
+      expect(isAsked).toBe(false);
+    } finally {
+      allow(left);
+    }
+    expect(await fromMenu(async () => {}, {})).toEqual({ code: 0 });
+    expect(existsSync(join(accountDir('tg1'), DISCARDED_LOGIN))).toBe(false);
+  });
+});
 
 describe('a login that is left', () => {
   it.each(['a key', 'Ctrl+C'])('with %s gives the menu 130, keeps no new account and lets the next login in', async (how) => {

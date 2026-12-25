@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
-import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { translate, translator, type Lang } from '../i18n/index.ts';
+import { writePrivateFileAtomic } from '../private-file.ts';
 import { askHidden, askVisible } from '../prompt.ts';
 import { untilStopped } from './login-stop.ts';
 import { reasonIn } from './reason.ts';
@@ -89,12 +90,7 @@ function isStoredCredentials(value: unknown): value is StoredCredentials {
 
 async function saveCredentials(ctx: AdapterContext, credentials: StoredCredentials): Promise<void> {
   await mkdir(ctx.accountDir, { recursive: true, mode: 0o700 });
-  const target = join(ctx.accountDir, CREDENTIALS_FILE);
-  const tmp = `${target}.tmp`;
-  await writeFile(tmp, JSON.stringify(credentials), { mode: 0o600 });
-  // mode in writeFile is subject to umask and ignored for pre-existing files.
-  await chmod(tmp, 0o600);
-  await rename(tmp, target);
+  writePrivateFileAtomic(join(ctx.accountDir, CREDENTIALS_FILE), JSON.stringify(credentials));
 }
 
 async function loadCredentials(ctx: AdapterContext): Promise<StoredCredentials> {

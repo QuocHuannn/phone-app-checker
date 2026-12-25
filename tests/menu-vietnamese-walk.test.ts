@@ -7,7 +7,7 @@ import { LoginQRCallbackEventType as Qr, ZaloApiError } from 'zca-js';
 import { loadAdapter } from '../src/adapters/index.ts';
 import type { CliDeps } from '../src/cli.ts';
 import { translate, type MessageKey } from '../src/i18n/index.ts';
-import { LIFECYCLE_BARRIER } from '../src/lock.ts';
+import { acquireLifecycleExclusive, LIFECYCLE_BARRIER, type LifecycleHold } from '../src/lock.ts';
 import { runMenu, SCREENS } from '../src/menu.ts';
 import type { MenuContext, MenuHost } from '../src/menu/context.ts';
 import type { Nav, ScreenId, ScreenParams } from '../src/menu/nav.ts';
@@ -17,6 +17,7 @@ import { AccountBanned, APPS, RateLimited, type App, type CheckStatus, type Phon
 import { UserError } from '../src/user-error.ts';
 import { catalogTexts, englishIn } from './helpers/english.ts';
 import { scriptedTerminal } from './helpers/menu-io.ts';
+import { deny } from './helpers/permissions.ts';
 import { realMenu } from './helpers/real-menu.ts';
 import { writeTestWorkbook } from './helpers/workbook.ts';
 
@@ -85,6 +86,9 @@ let customers: string;
 const writeConfig = (apps: object = {}, more: object = {}): void =>
   writeFileSync(configFile, JSON.stringify({ configVersion: 3, dataDir: 'data', apps: { telegram: { minIntervalMs: 0, jitterMs: 0 }, zalo: { enabled: true, minIntervalMs: 0, jitterMs: 0 }, whatsapp: { enabled: false }, ...apps }, ...more }));
 
+/** One that is under way during the test. */
+let installation: Promise<LifecycleHold> | undefined;
+
 beforeEach(() => {
   dir = realpathSync(mkdtempSync(join(tmpdir(), 'pac-walk-')));
   appHome = join(dir, 'app');
@@ -113,7 +117,9 @@ beforeEach(() => {
   store.saveResults('zalo', new Map<string, CheckStatus>([['+84987654321', 'yes']]), Date.now() - 200 * DAY);
   store.close();
 });
-afterEach(() => {
+afterEach(async () => {
+  (await installation)?.release();
+  installation = undefined;
   for (const path of [appHome, dataDir]) if (existsSync(path)) chmodSync(path, 0o700);
   rmSync(dir, { recursive: true, force: true });
 });
@@ -213,6 +219,19 @@ interface Trouble extends Visit {
 const brokenConfig = (name: string, content: string, shows: MessageKey): Trouble => ({ name, on: CONFIGURED, shows, make: () => writeFileSync(configFile, content) });
 const ofSettings = (settings: object): string => JSON.stringify({ configVersion: 3, ...settings });
 
+/** On Windows an installation that was cut off is no obstacle (see src/lock.ts). */
+const CUT_OFF: readonly Trouble[] =
+  process.platform === 'win32'
+    ? []
+    : [
+        {
+          name: 'an installation that was cut off',
+          on: CONFIGURED,
+          shows: 'errInstallBroken',
+          make: () => (mkdirSync(join(dir, 'lifecycle')), writeFileSync(join(dir, 'lifecycle', LIFECYCLE_BARRIER), 'x')),
+        },
+      ];
+
 const TROUBLES: readonly Trouble[] = [
   brokenConfig('a settings file with a typing mistake', '{ "maxAgeDays": 30, }', 'errCfgSyntaxAt'),
   brokenConfig('a settings file with curly quotes', '{ “maxAgeDays”: 30 }', 'errCfgQuotes'),
@@ -230,20 +249,15 @@ const TROUBLES: readonly Trouble[] = [
   brokenConfig('a region that is none', ofSettings({ defaultRegion: 'UK' }), 'errCfgRegion'),
   brokenConfig('no data folder', ofSettings({ dataDir: '' }), 'errCfgDataDir'),
   brokenConfig('an unknown theme', ofSettings({ theme: 'pink' }), 'errCfgTheme'),
-  { name: 'a settings file that may not be read', on: CONFIGURED, shows: 'errCfgRead', make: () => chmodSync(configFile, 0) },
+  { name: 'a settings file that may not be read', on: CONFIGURED, shows: 'errCfgRead', make: () => deny(configFile, 'reading') },
   { name: 'an app folder that is a link', on: CONFIGURED, shows: 'errFolderLink', make: () => (renameSync(appHome, join(dir, 'real')), symlinkSync(join(dir, 'real'), appHome)) },
   {
     name: 'an installation that is running',
     on: CONFIGURED,
     shows: 'errInstalling',
-    make: () => (mkdirSync(join(dir, 'lifecycle')), writeFileSync(join(dir, 'lifecycle', LIFECYCLE_BARRIER), JSON.stringify({ pid: process.pid }))),
+    make: () => void (installation = acquireLifecycleExclusive(join(dir, 'lifecycle'))),
   },
-  {
-    name: 'an installation that was cut off',
-    on: CONFIGURED,
-    shows: 'errInstallBroken',
-    make: () => (mkdirSync(join(dir, 'lifecycle')), writeFileSync(join(dir, 'lifecycle', LIFECYCLE_BARRIER), 'x')),
-  },
+  ...CUT_OFF,
   { name: 'another window that is busy', on: CHANGING, shows: 'lockBusy', make: () => writeFileSync(join(dataDir, 'check.lock'), JSON.stringify({ pid: process.pid })) },
   { name: 'a lock that cannot be read', on: CHANGING, shows: 'errLockStuck', make: () => mkdirSync(join(dataDir, 'check.lock')) },
   { name: 'saved answers that are damaged', on: CHANGING, shows: 'errDbDamaged', make: () => writeFileSync(join(dataDir, 'checker.db'), 'not a database, but long enough to be looked at as one'.repeat(40)) },
@@ -300,7 +314,8 @@ describe('the menu in Vietnamese', () => {
     const change: Partial<MenuHost> = { openFile: async (path) => (rmSync(path), true) };
     expectVietnamese(await visit('trial', { answers: ['1', template, '1', '2'], change }), 'trialOpened', 'fileNotFound');
     expectVietnamese(await visit('trial', { answers: ['1', join(dir, 'gone', 'mau.csv')] }), 'trialNotSaved');
-    mkdirSync(join(dir, 'closed'), { mode: 0o500 });
+    mkdirSync(join(dir, 'closed'));
+    deny(join(dir, 'closed'), 'changes');
     expectVietnamese(await visit('trial', { answers: ['1', join(dir, 'closed', 'mau.csv')] }), 'trialNotSaved');
   });
 
@@ -414,7 +429,8 @@ describe('whole journeys in Vietnamese', () => {
 
   it('a list that cannot be read, and a result that cannot be saved', async () => {
     const closed = join(dir, 'closed');
-    mkdirSync(closed, { mode: 0o500 });
+    mkdirSync(closed);
+    deny(closed, 'changes');
     writeFileSync(join(dir, 'khách hàng-ket-qua.xlsx'), 'something else');
     writeFileSync(join(dir, 'broken.xlsx'), Buffer.from('PK\u0003\u0004 no workbook'));
     const screen = await journey(['1', join(dir, 'gone.xlsx'), join(dir, 'broken.xlsx'), dir, CUSTOMERS, '5', '1', '7', join(closed, 'x.xlsx'), customers, join(dir, 'new', 'x'), '', '7', 'x', '1', '0', '0']);

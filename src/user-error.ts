@@ -41,6 +41,7 @@ export function systemMessage(error: Error, lang: Lang): string | undefined {
   if (DISK_FULL.includes(code)) return translate(lang, 'errDiskFull');
   if (NO_NETWORK.includes(code)) return translate(lang, 'errNetwork');
   if (path !== undefined && NO_ACCESS.includes(code)) return translate(lang, 'errNoAccess', { path });
+  if (path !== undefined && code === 'EBUSY') return translate(lang, 'errFileBusy', { path });
   if (path !== undefined && code === 'ENOENT') return translate(lang, 'fileNotFound', { path });
   return /^E[A-Z0-9]+$/.test(code) ? translate(lang, 'errSystem', { code }) : undefined;
 }

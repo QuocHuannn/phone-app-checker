@@ -36,7 +36,7 @@
     "zalo": {
       "enabled": true,
       "batchSize": 1,
-      "dailyCap": 100,
+      "dailyCap": 30,
       "minIntervalMs": 30000,
       "jitterMs": 30000,
       "rateLimitCooldownMs": 86400000,

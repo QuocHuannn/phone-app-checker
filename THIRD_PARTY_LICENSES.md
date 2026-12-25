@@ -25,15 +25,15 @@ Complete corresponding source: this repository at the release tag, plus the unmo
 
 | Package | Version | Licence |
 | --- | --- | --- |
-| `@evex/linejs` | 3.4.2 | MIT |
-| `@mtcute/node` | 0.32.4 | MIT |
+| `@evex/linejs` | 3.6.14 | MIT |
+| `@mtcute/node` | 0.32.9 | MIT |
 | `baileys` | 7.0.0-rc14 | MIT |
-| `commander` | 15.0.0 | MIT |
+| `commander` | 15.1.0 | MIT |
 | `csv-parse` | 7.0.3 | MIT |
 | `csv-stringify` | 6.9.0 | MIT |
-| `libphonenumber-js` | 1.13.15 | MIT |
+| `libphonenumber-js` | 1.13.19 | MIT |
 | `qrcode-terminal` | 0.12.0 | Apache-2.0 |
-| `zca-js` | 2.2.0 | MIT |
+| `zca-js` | 2.4.0 | MIT |
 
 ## Bundled Node.js runtime (macOS archive only)
 
@@ -43,16 +43,16 @@ and at <https://github.com/nodejs/node/blob/main/LICENSE>.
 
 ## Licence summary of the production dependency graph
 
-199 packages in `package-lock.json` outside `devDependencies` (including optional platform variants that are not installed on every OS).
+203 packages in `package-lock.json` outside `devDependencies` (including optional platform variants that are not installed on every OS).
 
 | Licence | Packages |
 | --- | --- |
-| MIT | 132 |
+| MIT | 134 |
 | Apache-2.0 | 18 |
 | BSD-3-Clause | 14 |
 | LGPL-3.0-or-later | 10 |
+| BSD-2-Clause | 7 |
 | ISC | 7 |
-| BSD-2-Clause | 5 |
 | Apache-2.0 AND LGPL-3.0-or-later | 3 |
 | (BSD-2-Clause OR MIT OR Apache-2.0) | 1 |
 | (MIT AND Zlib) | 1 |
@@ -74,11 +74,12 @@ and at <https://github.com/nodejs/node/blob/main/LICENSE>.
 | `@cacheable/node-cache` | 1.7.6 | MIT |
 | `@cacheable/utils` | 2.5.0 | MIT |
 | `@emnapi/runtime` | 1.11.3 | MIT |
-| `@evex/linejs` | 3.4.2 | MIT (verified manually) |
-| `@fuman/io` | 0.0.21 | MIT |
-| `@fuman/net` | 0.0.21 | MIT |
-| `@fuman/node` | 0.0.21 | MIT |
-| `@fuman/utils` | 0.0.21 | MIT |
+| `@evex-dev/linejs-types` | 3.6.14 | MIT |
+| `@evex/linejs` | 3.6.14 | MIT (verified manually) |
+| `@fuman/io` | 0.0.24 | MIT |
+| `@fuman/net` | 0.0.24 | MIT |
+| `@fuman/node` | 0.0.24 | MIT |
+| `@fuman/utils` | 0.0.24 | MIT |
 | `@hapi/boom` | 9.1.4 | BSD-3-Clause |
 | `@hapi/hoek` | 9.3.0 | BSD-3-Clause |
 | `@img/colour` | 1.1.0 | MIT |
@@ -108,17 +109,15 @@ and at <https://github.com/nodejs/node/blob/main/LICENSE>.
 | `@img/sharp-win32-arm64` | 0.35.5 | Apache-2.0 AND LGPL-3.0-or-later |
 | `@img/sharp-win32-ia32` | 0.35.5 | Apache-2.0 AND LGPL-3.0-or-later |
 | `@img/sharp-win32-x64` | 0.35.5 | Apache-2.0 AND LGPL-3.0-or-later |
-| `@jsr/evex__linejs-types` | 3.4.2 | MIT (verified manually) |
-| `@jsr/evex__loose-types` | 1.0.1 | MIT (verified manually) |
 | `@keyv/bigmap` | 1.3.1 | MIT |
 | `@keyv/serialize` | 1.1.1 | MIT |
-| `@mtcute/core` | 0.32.4 | MIT |
-| `@mtcute/file-id` | 0.32.0 | MIT |
-| `@mtcute/html-parser` | 0.32.4 | MIT |
-| `@mtcute/markdown-parser` | 0.32.4 | MIT |
-| `@mtcute/node` | 0.32.4 | MIT |
-| `@mtcute/tl-runtime` | 0.32.0 | MIT |
-| `@mtcute/wasm` | 0.32.0 | MIT |
+| `@mtcute/core` | 0.32.9 | MIT |
+| `@mtcute/file-id` | 0.32.9 | MIT |
+| `@mtcute/html-parser` | 0.32.9 | MIT |
+| `@mtcute/markdown-parser` | 0.32.9 | MIT |
+| `@mtcute/node` | 0.32.9 | MIT |
+| `@mtcute/tl-runtime` | 0.32.9 | MIT |
+| `@mtcute/wasm` | 0.32.9 | MIT |
 | `@noble/ciphers` | 2.4.0 | MIT |
 | `@pinojs/redact` | 0.4.0 | MIT |
 | `@protobufjs/aspromise` | 1.1.2 | BSD-3-Clause |
@@ -132,8 +131,10 @@ and at <https://github.com/nodejs/node/blob/main/LICENSE>.
 | `@protobufjs/utf8` | 1.1.2 | BSD-3-Clause |
 | `@tokenizer/inflate` | 0.4.1 | MIT |
 | `@tokenizer/token` | 0.3.0 | MIT |
+| `@types/crypto-js` | 4.2.2 | MIT |
 | `@types/events` | 3.0.0 | MIT |
-| `@types/node` | 26.6.4 | MIT |
+| `@types/node` | 24.19.5 | MIT |
+| `@types/node` | 26.6.12 | MIT |
 | `@types/node-int64` | 0.4.32 | MIT |
 | `@types/q` | 1.5.8 | MIT |
 | `@types/thrift` | 0.10.17 | MIT |
@@ -152,7 +153,7 @@ and at <https://github.com/nodejs/node/blob/main/LICENSE>.
 | `call-bind-apply-helpers` | 1.0.2 | MIT |
 | `chownr` | 1.1.4 | ISC |
 | `combined-stream` | 1.0.8 | MIT |
-| `commander` | 15.0.0 | MIT |
+| `commander` | 15.1.0 | MIT |
 | `content-type` | 2.1.0 | MIT |
 | `crypto-js` | 4.2.0 | MIT |
 | `csv-parse` | 7.0.3 | MIT |
@@ -163,14 +164,16 @@ and at <https://github.com/nodejs/node/blob/main/LICENSE>.
 | `deep-extend` | 0.6.0 | MIT |
 | `delayed-stream` | 1.0.0 | MIT |
 | `detect-libc` | 2.1.2 | Apache-2.0 |
-| `dom-serializer` | 2.0.0 | MIT |
+| `dom-serializer` | 3.2.0 | MIT |
 | `domelementtype` | 2.3.0 | BSD-2-Clause |
+| `domelementtype` | 3.0.0 | BSD-2-Clause |
 | `domhandler` | 5.0.3 | BSD-2-Clause |
-| `domutils` | 3.2.2 | BSD-2-Clause |
+| `domhandler` | 6.0.1 | BSD-2-Clause |
+| `domutils` | 4.1.2 | BSD-2-Clause |
 | `dunder-proto` | 1.0.1 | MIT |
 | `end-of-stream` | 1.4.5 | MIT |
-| `entities` | 4.5.0 | BSD-2-Clause |
 | `entities` | 7.0.1 | BSD-2-Clause |
+| `entities` | 9.0.0 | BSD-2-Clause |
 | `es-define-property` | 1.0.1 | MIT |
 | `es-errors` | 1.3.0 | MIT |
 | `es-object-atoms` | 1.1.2 | MIT |
@@ -199,7 +202,7 @@ and at <https://github.com/nodejs/node/blob/main/LICENSE>.
 | `isomorphic-ws` | 4.0.1 | MIT |
 | `json-bigint` | 1.0.0 | MIT |
 | `keyv` | 5.6.0 | MIT |
-| `libphonenumber-js` | 1.13.15 | MIT |
+| `libphonenumber-js` | 1.13.19 | MIT |
 | `libsignal` | 6.0.0 | GPL-3.0 |
 | `long` | 5.3.2 | Apache-2.0 |
 | `lru-cache` | 11.5.3 | BlueOak-1.0.0 |
@@ -237,7 +240,7 @@ and at <https://github.com/nodejs/node/blob/main/LICENSE>.
 | `real-require` | 0.2.0 | MIT |
 | `safe-buffer` | 5.2.1 | MIT |
 | `safe-stable-stringify` | 2.5.0 | MIT |
-| `semver` | 7.8.5 | ISC |
+| `semver` | 7.8.6 | ISC |
 | `sharp` | 0.35.5 | Apache-2.0 |
 | `simple-concat` | 1.0.1 | MIT |
 | `simple-get` | 4.0.1 | MIT |
@@ -259,12 +262,13 @@ and at <https://github.com/nodejs/node/blob/main/LICENSE>.
 | `tunnel-agent` | 0.6.0 | Apache-2.0 |
 | `tweetnacl` | 1.0.3 | Unlicense |
 | `uint8array-extras` | 1.6.0 | MIT |
-| `undici` | 7.30.0 | MIT |
+| `undici` | 7.30.5 | MIT |
+| `undici-types` | 7.24.6 | MIT |
 | `undici-types` | 8.9.0 | MIT |
 | `util-deprecate` | 1.0.2 | MIT |
 | `uuid` | 11.1.1 | MIT |
 | `whatsapp-rust-bridge` | 0.5.4 | MIT |
 | `win-guid` | 0.2.1 | MIT |
 | `wrappy` | 1.0.2 | ISC |
-| `ws` | 8.22.0 | MIT |
-| `zca-js` | 2.2.0 | MIT |
+| `ws` | 8.23.4 | MIT |
+| `zca-js` | 2.4.0 | MIT |

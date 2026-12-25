@@ -1,18 +1,24 @@
-import { execFileSync } from 'node:child_process';
-import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setImmediate } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { main } from '../src/cli.ts';
+import { HOME_ENV } from '../src/config.ts';
 import { Store } from '../src/store.ts';
 import type { App, CheckStatus } from '../src/types.ts';
+import { scriptedTerminal } from './helpers/menu-io.ts';
 import { Prng } from './helpers/prng.ts';
 
 const dirs: string[] = [];
 const opened: Store[] = [];
 
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const store of opened.splice(0)) {
     try {
       store.close();
@@ -53,9 +59,9 @@ describe('migration', () => {
   it('creates the schema, private modes and WAL mode from nothing', () => {
     const dir = join(tempDir(), 'data');
     const store = openIn(dir);
-    expect(userVersion(store.db)).toBe(3);
+    expect(userVersion(store.db)).toBe(4);
     const tables = store.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as { name: string }[];
-    expect(tables.map((t) => t.name)).toEqual(['accounts', 'failed_checks', 'results']);
+    expect(tables.map((t) => t.name)).toEqual(['accounts', 'failed_checks', 'results', 'unanswered_checks']);
     expect((store.db.prepare('PRAGMA journal_mode').get() as { journal_mode: string }).journal_mode).toBe('wal');
     expect(mode(dir)).toBe(0o700);
     expect(mode(join(dir, 'checker.db'))).toBe(0o600);
@@ -81,13 +87,13 @@ describe('migration', () => {
     chmodSync(path, 0o600);
 
     const store = openIn(dir);
-    expect(userVersion(store.db)).toBe(3);
+    expect(userVersion(store.db)).toBe(4);
     expect(store.getResult('+84901234567', 'zalo')).toEqual({ status: 'yes', checkedAt: 1700000000000 });
     expect(store.getAccount('zalo', 'a')).toMatchObject({ cooldownUntil: 5, disabledReason: 'banned', usedToday: 7, nextAllowedAt: 9 });
     expect(store.failedChecks('zalo').size).toBe(0);
     store.close();
     // Opening again is a no-op.
-    expect(userVersion(openIn(dir).db)).toBe(3);
+    expect(userVersion(openIn(dir).db)).toBe(4);
   });
 
   it('refuses a database from a newer version without touching it or leaving it locked', () => {
@@ -98,7 +104,7 @@ describe('migration', () => {
     future.close();
     chmodSync(path, 0o600);
     const before = readFileSync(path);
-    expect(() => Store.open(dir)).toThrow(/newer version \(schema 99, supported 3\)/);
+    expect(() => Store.open(dir)).toThrow(/newer version \(schema 99, supported 4\)/);
     expect(readFileSync(path).equals(before)).toBe(true);
     // The failed open released its handle: another connection can write immediately.
     const other = new DatabaseSync(path);
@@ -109,7 +115,9 @@ describe('migration', () => {
   it('treats an empty database file as new', () => {
     const dir = tempDir();
     writeFileSync(join(dir, 'checker.db'), '', { mode: 0o600 });
-    expect(userVersion(openIn(dir).db)).toBe(3);
+    expect(userVersion(openIn(dir).db)).toBe(4);
+    // Nothing was in it, so there is nothing to back up.
+    expect(readdirSync(dir).filter((name) => name.endsWith('.bak'))).toEqual([]);
   });
   it.each([[1], [2]])('opens the committed 0.1.0 fixture database at schema %s and keeps its rows', (schema) => {
     const dir = tempDir();
@@ -119,18 +127,19 @@ describe('migration', () => {
     chmodSync(path, 0o600);
 
     const store = openIn(dir);
-    expect(userVersion(store.db)).toBe(3);
+    expect(userVersion(store.db)).toBe(4);
     expect(store.getResult('+84901000001', 'telegram')).toEqual({ status: 'yes', checkedAt: 1700000000000 });
-    expect(store.getResult('+84902000002', 'whatsapp')).toEqual({ status: 'not_found', checkedAt: 1700000001000 });
+    expect(store.getResult('+84902000002', 'whatsapp')).toEqual({ status: 'not_found', checkedAt: 1700000001000, needsRecheck: true });
     expect(store.getResult('+84903000003', 'zalo')).toEqual({ status: 'unknown', checkedAt: 1700000002000 });
     expect(store.getAccount('telegram', 'main')).toMatchObject({ usedToday: 3, day: '2026-10-01' });
     expect(store.failedChecks('telegram').get('+84904000004')).toBe(schema === 1 ? undefined : 2);
     store.close();
-    // Reopening the migrated database is a no-op.
-    expect(userVersion(openIn(dir).db)).toBe(3);
+    // Reopening the migrated database is a no-op: one upgrade, one backup, named after the version it holds.
+    expect(userVersion(openIn(dir).db)).toBe(4);
+    expect(readdirSync(dir).filter((name) => name.endsWith('.bak'))).toEqual([`checker.db.v${schema}.bak`]);
   });
 
-  it('upgrades a version-2 database to 3 keeping accounts, with no batch timing until one is measured', () => {
+  it('upgrades a version-2 database keeping accounts, with no batch timing until one is measured', () => {
     const dir = tempDir();
     const path = join(dir, 'checker.db');
     const v2 = new DatabaseSync(path);
@@ -147,7 +156,7 @@ describe('migration', () => {
     chmodSync(path, 0o600);
 
     const store = openIn(dir);
-    expect(userVersion(store.db)).toBe(3);
+    expect(userVersion(store.db)).toBe(4);
     expect(store.getResult('+84901234567', 'telegram')).toEqual({ status: 'yes', checkedAt: 1700000000000 });
     expect(store.getAccount('telegram', 'main')).toEqual({
       app: 'telegram',
@@ -165,7 +174,294 @@ describe('migration', () => {
     store.close();
     expect(openIn(dir).getAccount('telegram', 'main')).toMatchObject({ lastBatchMs: 1200, avgBatchMs: 1500, batchesDone: 4, usedToday: 7 });
   });
+});
 
+describe('upgrade from schema 3 (0.2.0 and 0.3.0)', () => {
+  const V3 = `
+    CREATE TABLE results (e164 TEXT NOT NULL, app TEXT NOT NULL, status TEXT NOT NULL, checked_at INTEGER NOT NULL, PRIMARY KEY (e164, app));
+    CREATE TABLE accounts (app TEXT NOT NULL, name TEXT NOT NULL, cooldown_until INTEGER NOT NULL DEFAULT 0, disabled_reason TEXT,
+      day TEXT NOT NULL DEFAULT '', used_today INTEGER NOT NULL DEFAULT 0, next_allowed_at INTEGER NOT NULL DEFAULT 0,
+      last_batch_ms REAL, avg_batch_ms REAL, batches_done INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (app, name));
+    CREATE TABLE failed_checks (e164 TEXT NOT NULL, app TEXT NOT NULL, failures INTEGER NOT NULL, last_failed_at INTEGER NOT NULL, PRIMARY KEY (e164, app));
+    INSERT INTO results VALUES
+      ('+84901234567', 'whatsapp', 'not_found', 1700000000000),
+      ('+84901234568', 'whatsapp', 'yes', 1700000000000),
+      ('+84901234569', 'whatsapp', 'unknown', 1700000000000),
+      ('+84901234567', 'telegram', 'not_found', 1700000000000);
+    INSERT INTO accounts VALUES ('whatsapp', 'w', 5, NULL, '2026-10-08', 7, 9, 1200, 1500, 4);
+    PRAGMA user_version = 3;
+  `;
+
+  /** A closed schema-3 database, as 0.3.0 leaves it. */
+  function v3Dir(): { dir: string; path: string } {
+    const dir = tempDir();
+    const path = join(dir, 'checker.db');
+    const db = new DatabaseSync(path);
+    db.exec('PRAGMA journal_mode = WAL');
+    db.exec(V3);
+    db.close();
+    chmodSync(path, 0o600);
+    return { dir, path };
+  }
+
+  it('marks only stored WhatsApp not_found answers for a re-check, and keeps everything else', () => {
+    const { dir } = v3Dir();
+    const store = openIn(dir);
+    expect(userVersion(store.db)).toBe(4);
+    expect(store.getResult('+84901234567', 'whatsapp')).toEqual({ status: 'not_found', checkedAt: 1700000000000, needsRecheck: true });
+    expect(store.allResults('whatsapp')).toEqual(
+      new Map([
+        ['+84901234567', { status: 'not_found', checkedAt: 1700000000000, needsRecheck: true }],
+        ['+84901234568', { status: 'yes', checkedAt: 1700000000000 }],
+        ['+84901234569', { status: 'unknown', checkedAt: 1700000000000 }],
+      ]),
+    );
+    expect(store.getResult('+84901234567', 'telegram')).toEqual({ status: 'not_found', checkedAt: 1700000000000 });
+    expect(store.getAccount('whatsapp', 'w')).toMatchObject({ usedToday: 7, nextAllowedAt: 9, batchesDone: 4 });
+  });
+
+  it('keeps the mark and the old answer through an unknown, and clears the mark with a real answer', () => {
+    const { dir } = v3Dir();
+    const store = openIn(dir);
+    store.saveResults('whatsapp', new Map([['+84901234567', 'unknown']]), 1800000000000);
+    expect(store.getResult('+84901234567', 'whatsapp')).toEqual({ status: 'not_found', checkedAt: 1700000000000, needsRecheck: true });
+    store.saveResults('whatsapp', new Map([['+84901234567', 'not_found']]), 1800000000000);
+    expect(store.getResult('+84901234567', 'whatsapp')).toEqual({ status: 'not_found', checkedAt: 1800000000000 });
+  });
+
+  it('first copies the database, answers still in the WAL included, to a private backup that opens on its own', () => {
+    const { dir, path } = v3Dir();
+    // A run that was killed leaves its last answers in the WAL: keep a connection open so nothing is checkpointed.
+    const killed = new DatabaseSync(path);
+    killed.exec("PRAGMA wal_autocheckpoint = 0; INSERT INTO results VALUES ('+84901234570', 'zalo', 'yes', 1700000000001)");
+    const store = openIn(dir);
+    expect(store.getResult('+84901234570', 'zalo')?.status).toBe('yes');
+    killed.close();
+
+    const backup = `${path}.v3.bak`;
+    expect(mode(backup)).toBe(0o600);
+    const copyDir = join(tempDir(), 'copy');
+    mkdirSync(copyDir, { mode: 0o700 });
+    copyFileSync(backup, join(copyDir, 'checker.db'));
+    const copy = new DatabaseSync(join(copyDir, 'checker.db'), { readOnly: true });
+    expect(userVersion(copy)).toBe(3);
+    expect(copy.prepare('SELECT * FROM results ORDER BY e164, app').all()).toEqual([
+      { e164: '+84901234567', app: 'telegram', status: 'not_found', checked_at: 1700000000000 },
+      { e164: '+84901234567', app: 'whatsapp', status: 'not_found', checked_at: 1700000000000 },
+      { e164: '+84901234568', app: 'whatsapp', status: 'yes', checked_at: 1700000000000 },
+      { e164: '+84901234569', app: 'whatsapp', status: 'unknown', checked_at: 1700000000000 },
+      { e164: '+84901234570', app: 'zalo', status: 'yes', checked_at: 1700000000001 },
+    ]);
+    copy.close();
+  });
+
+  it('never overwrites an existing backup or writes through a link in its place', () => {
+    const { dir, path } = v3Dir();
+    writeFileSync(`${path}.v3.bak`, 'an earlier backup', { mode: 0o600 });
+    const elsewhere = join(tempDir(), 'elsewhere');
+    symlinkSync(elsewhere, `${path}.v3-2.bak`);
+    openIn(dir);
+    expect(readFileSync(`${path}.v3.bak`, 'utf8')).toBe('an earlier backup');
+    expect(existsSync(elsewhere)).toBe(false);
+    expect(mode(`${path}.v3-3.bak`)).toBe(0o600);
+  });
+
+  it.runIf(NOT_ROOT)('does not upgrade when the backup cannot be written', () => {
+    const { dir, path } = v3Dir();
+    // An open connection keeps the WAL files in place, so the backup is the only file that must be created.
+    const other = new DatabaseSync(path);
+    expect(userVersion(other)).toBe(3);
+    chmodSync(dir, 0o500);
+    try {
+      // By path, because Store.open would repair the directory mode first.
+      expect(() => new Store(path)).toThrow(/EACCES/);
+    } finally {
+      chmodSync(dir, 0o700);
+    }
+    expect(userVersion(other)).toBe(3);
+    expect(readdirSync(dir).filter((name) => name.endsWith('.bak'))).toEqual([]);
+    other.close();
+  });
+
+  it.each([
+    ['a full disk', { code: 'ERR_SQLITE_ERROR', errcode: 13 }, /disk is full.*intact.*free some space/],
+    ['a read-only disk', { code: 'ERR_SQLITE_ERROR', errcode: 8 }, /cannot be read or written here.*intact/],
+    ['a lock held elsewhere', { code: 'ERR_SQLITE_ERROR', errcode: 261 }, /Another program is using it.*intact/],
+    ['a full disk seen by the file system', { code: 'ENOSPC' }, /disk is full.*intact/],
+    ['a folder without write access', { code: 'EACCES' }, /cannot be read or written here.*intact/],
+  ])('%s during the upgrade is not called damage, and leaves the database and no backup', (_name, failure, message) => {
+    const { dir, path } = v3Dir();
+    const exec = DatabaseSync.prototype.exec;
+    const broken = vi.spyOn(DatabaseSync.prototype, 'exec').mockImplementation(function (this: DatabaseSync, sql: string) {
+      if (sql.includes('needs_recheck')) {
+        // The backup is complete by now, and the upgrade is rolled back.
+        expect(existsSync(`${path}.v3.bak`)).toBe(true);
+        throw Object.assign(new Error('low-level reason'), failure);
+      }
+      exec.call(this, sql);
+    });
+    let text = '';
+    try {
+      Store.open(dir);
+    } catch (error) {
+      text = (error as Error).message;
+    }
+    expect(text).toMatch(message);
+    expect(text).toContain(path);
+    expect(text).not.toMatch(/damaged|move it aside/);
+    expect(readdirSync(dir).filter((name) => /bak|tmp/.test(name))).toEqual([]);
+    broken.mockRestore();
+    const store = openIn(dir);
+    expect(store.allResults('whatsapp').size).toBe(3);
+    expect(store.upgradeBackup).toBe(`${path}.v3.bak`);
+    store.close();
+    expect(openIn(dir).upgradeBackup).toBeUndefined();
+  });
+
+  it('killed during the copy, it leaves no file under a backup name, and the next upgrade cleans up', () => {
+    const { dir, path } = v3Dir();
+    const script = `
+      import { writeFileSync } from 'node:fs';
+      import { DatabaseSync } from 'node:sqlite';
+      import { Store } from ${JSON.stringify(fileURLToPath(new URL('../src/store.ts', import.meta.url)))};
+      const prepare = DatabaseSync.prototype.prepare;
+      DatabaseSync.prototype.prepare = function (sql) {
+        if (!sql.startsWith('VACUUM')) return prepare.call(this, sql);
+        return { run(target) {
+          writeFileSync(target, 'half a copy');
+          process.kill(process.pid, 'SIGKILL');
+          while (true) {}
+        } };
+      };
+      Store.open(process.argv[1]);
+    `;
+    expect(() => execFileSync(process.execPath, ['--disable-warning=ExperimentalWarning', '--input-type=module', '-e', script, dir], { stdio: 'ignore' })).toThrow();
+    expect(readdirSync(dir).filter((name) => name.endsWith('.bak'))).toEqual([]);
+    expect(readdirSync(dir)).toContain('checker.db.backup.tmp');
+
+    openIn(dir);
+    expect(readdirSync(dir).filter((name) => /bak|tmp/.test(name))).toEqual(['checker.db.v3.bak']);
+    const copy = new DatabaseSync(`${path}.v3.bak`, { readOnly: true });
+    expect(userVersion(copy)).toBe(3);
+    copy.close();
+  });
+
+  it.each([
+    ['accounts', ['accounts'], []],
+    ['doctor', ['doctor'], []],
+    ['the menu', [], ['0']],
+  ])('%s says once where the previous database was kept', async (_name, args, answers) => {
+    const home = tempDir();
+    const { path } = v3Dir();
+    mkdirSync(join(home, 'data'), { mode: 0o700 });
+    renameSync(path, join(home, 'data', 'checker.db'));
+    const logged: string[] = [];
+    const open = () =>
+      main(['node', 'phone-app-checker', ...args], {
+        env: { [HOME_ENV]: home, TERM: 'dumb', HOME: home },
+        terminal: scriptedTerminal(answers, true).io,
+        lifecycleDir: join(home, 'lifecycle'),
+        listDevices: async () => [],
+        log: (message) => logged.push(message),
+        print: () => {},
+      });
+    await open();
+    await open();
+    process.exitCode = undefined;
+    expect(logged.filter((line) => line.includes('The previous database was kept at'))).toEqual([
+      `Results database upgraded. The previous database was kept at ${join(home, 'data', 'checker.db.v3.bak')}`,
+    ]);
+  });
+
+  it('two processes that open the old database together upgrade it once', async () => {
+    const { dir, path } = v3Dir();
+    const store = fileURLToPath(new URL('../src/store.ts', import.meta.url));
+    // Every process announces itself and then waits for the go file, so all of them read version 3 at once.
+    const script = `
+      import { existsSync, writeFileSync } from 'node:fs';
+      import { Store } from ${JSON.stringify(store)};
+      writeFileSync(process.argv[1] + '/ready-' + process.pid, '');
+      while (!existsSync(process.argv[1] + '/go')) {}
+      Store.open(process.argv[1]).close();
+    `;
+    const children = Array.from({ length: 4 }, () => {
+      const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--input-type=module', '-e', script, dir], { stdio: ['ignore', 'ignore', 'pipe'] });
+      let stderr = '';
+      child.stderr.on('data', (chunk: Buffer) => {
+        stderr += chunk.toString();
+      });
+      return once(child, 'exit').then(([code]) => ({ code: code as number | null, stderr }));
+    });
+    while (readdirSync(dir).filter((name) => name.startsWith('ready-')).length < 4) await setImmediate();
+    writeFileSync(join(dir, 'go'), '');
+    expect(await Promise.all(children)).toEqual(Array.from({ length: 4 }, () => ({ code: 0, stderr: '' })));
+    const db = new DatabaseSync(path, { readOnly: true });
+    expect(userVersion(db)).toBe(4);
+    db.close();
+    expect(readdirSync(dir).filter((name) => name.endsWith('.bak'))).toEqual(['checker.db.v3.bak']);
+  });
+});
+
+describe('a second process next to an open store', () => {
+  /*
+   * SQLite marks a database as in use with file locks, and POSIX drops all of a process's locks on a file as soon
+   * as the process closes any descriptor of it. A process that finds the database unused truncates the shared
+   * WAL index (`-shm`) when it opens it, and deletes the WAL when it closes it. Both happen under the run that is
+   * still writing, so the other process here plants a mark in an unused slot of the index and looks for both.
+   */
+  const VISITOR = `
+    import { closeSync, existsSync, openSync, readSync, writeSync } from 'node:fs';
+    import { DatabaseSync } from 'node:sqlite';
+    const path = process.argv[1];
+    // The index entry of WAL frame 4000: 136 bytes of header, then 4 bytes per frame.
+    const slot = 136 + 3999 * 4;
+    const mark = Buffer.from('mark');
+    const out = openSync(path + '-shm', 'r+');
+    writeSync(out, mark, 0, 4, slot);
+    closeSync(out);
+    const db = new DatabaseSync(path);
+    const { n } = db.prepare('SELECT COUNT(*) AS n FROM results').get();
+    db.close();
+    const found = Buffer.alloc(4);
+    if (existsSync(path + '-shm')) {
+      const back = openSync(path + '-shm', 'r');
+      readSync(back, found, 0, 4, slot);
+      closeSync(back);
+    }
+    console.log(JSON.stringify({ n, indexKept: found.equals(mark), walKept: existsSync(path + '-wal') }));
+  `;
+  const visit = (path: string): unknown =>
+    JSON.parse(execFileSync(process.execPath, ['--disable-warning=ExperimentalWarning', '--input-type=module', '-e', VISITOR, path], { encoding: 'utf8' }));
+
+  it.each([
+    ['a new database', () => {}],
+    ['an existing database', (dir: string) => Store.open(dir).close()],
+    ['a database it has just upgraded and backed up', (dir: string) => {
+      execFileSync(process.execPath, [fileURLToPath(new URL('./fixtures/v0.1.0/seed-checker-db.mjs', import.meta.url)), join(dir, 'checker.db'), '2']);
+      const db = new DatabaseSync(join(dir, 'checker.db'));
+      db.exec('DELETE FROM results');
+      db.close();
+    }],
+  ])('sees that the store has %s open, and leaves its files alone', (_name, prepare) => {
+    const dir = tempDir();
+    prepare(dir);
+    const store = openIn(dir);
+    store.saveResults('telegram', new Map([['+84901234567', 'yes']]), 1);
+    expect(visit(join(dir, 'checker.db'))).toEqual({ n: 1, indexKept: true, walKept: true });
+    store.saveResults('telegram', new Map([['+84901234568', 'yes']]), 2);
+    expect(visit(join(dir, 'checker.db'))).toEqual({ n: 2, indexKept: true, walKept: true });
+  });
+
+  it('still sees it after the same process opened and closed the database once more', () => {
+    const dir = tempDir();
+    const store = openIn(dir);
+    store.saveResults('telegram', new Map([['+84901234567', 'yes']]), 1);
+    Store.open(dir).close();
+    expect(visit(join(dir, 'checker.db'))).toEqual({ n: 1, indexKept: true, walKept: true });
+    // With the WAL deleted under it, this answer would be written to a file that no longer has a name.
+    store.saveResults('telegram', new Map([['+84901234568', 'yes']]), 2);
+    expect(visit(join(dir, 'checker.db'))).toEqual({ n: 2, indexKept: true, walKept: true });
+  });
 });
 
 describe('damaged databases', () => {
@@ -354,7 +650,7 @@ describe('transactions', () => {
     const writer = openIn(dir);
     writer.saveResults('line', new Map([['+84900000001', 'yes']]), 1);
     const reader = new DatabaseSync(join(dir, 'checker.db'), { readOnly: true });
-    writer.db.exec("BEGIN IMMEDIATE; INSERT INTO results VALUES ('+84900000002', 'line', 'yes', 2)");
+    writer.db.exec("BEGIN IMMEDIATE; INSERT INTO results (e164, app, status, checked_at) VALUES ('+84900000002', 'line', 'yes', 2)");
     expect((reader.prepare('SELECT COUNT(*) AS n FROM results').get() as { n: number }).n).toBe(1);
     writer.db.exec('COMMIT');
     expect((reader.prepare('SELECT COUNT(*) AS n FROM results').get() as { n: number }).n).toBe(2);

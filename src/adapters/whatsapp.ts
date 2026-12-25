@@ -5,12 +5,15 @@ import makeWASocket, {
   DEFAULT_CONNECTION_CONFIG,
   DisconnectReason,
   fetchLatestWaWebVersion,
+  getBinaryNodeChild,
+  getBinaryNodeChildren,
+  S_WHATSAPP_NET,
   useMultiFileAuthState,
   type BinaryNode,
   type ConnectionState,
   type WASocket,
 } from 'baileys';
-import { translator } from '../i18n/index.ts';
+import { translator, type Translator } from '../i18n/index.ts';
 import { QrScreen } from '../qr.ts';
 import {
   AccountBanned,
@@ -20,6 +23,7 @@ import {
   type CheckStatus,
   type PhoneNumber,
   type Session,
+  terminalSafe,
 } from '../types.ts';
 
 /** Max time a whole `login` may take (QR scan or pairing-code entry included). */
@@ -40,8 +44,6 @@ const TRANSIENT_CODES: ReadonlySet<number> = new Set([
 /** Grace period after a fresh login for WhatsApp to finish key upload / initial sync. */
 const POST_LOGIN_SETTLE_MS = 15_000;
 const VERSION_LOOKUP_TIMEOUT_MS = 10_000;
-
-const SET_UP_HINT = 'Run `login whatsapp --account <name>` again.';
 
 interface WhatsAppOptions {
   /** Phone number of the WhatsApp account being linked; enables pairing-code login instead of QR. */
@@ -125,53 +127,70 @@ function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+/** WhatsApp wants a passkey before it links the device; Baileys cannot answer that, so the login can never finish. */
+class PasskeyRequired extends Error {
+  constructor() {
+    super('WhatsApp asked for a passkey');
+    this.name = 'PasskeyRequired';
+  }
+}
+
+/** A failure already put into words for the person; `classify` leaves it alone. */
+class WhatsAppError extends Error {
+  constructor(message: string, cause: unknown) {
+    super(message, { cause });
+    this.name = 'WhatsAppError';
+  }
+}
+
+/** Language and account name an error message needs. */
+interface Wording {
+  say: Translator;
+  account: string;
+}
+
+const wording = (ctx: AdapterContext): Wording => ({ say: translator(ctx.lang), account: ctx.account });
+
+/**
+ * Where a failure came from. The same number means different things: 500 on a disconnect is Baileys'
+ * `badSession`, 500 in the answer to one request is a WhatsApp server error that says nothing about the session.
+ */
+type FailureSource = 'connection' | 'reply';
 
 /** Map a Baileys failure to the error contract of the scheduler. */
-function classify(err: unknown): Error {
-  if (err instanceof AccountBanned || err instanceof RateLimited) return err;
+function classify(err: unknown, { say, account }: Wording, source: FailureSource = 'connection'): Error {
+  if (err instanceof AccountBanned || err instanceof RateLimited || err instanceof WhatsAppError) return err;
   const code = errorCode(err);
   switch (code) {
     case DisconnectReason.loggedOut:
-      return new AccountBanned(
-        `WhatsApp logged this linked device out (revoked, account banned, or unlinked from the phone). ${SET_UP_HINT}`,
-      );
+      return new AccountBanned(say('whatsappErrLoggedOut', { account }));
     case DisconnectReason.forbidden:
-      return new AccountBanned(
-        'WhatsApp refused the connection (403): the account is banned or restricted. Check the phone before using it again.',
-      );
+      return new AccountBanned(say('whatsappErrForbidden'));
     case DisconnectReason.connectionReplaced:
-      return new AccountBanned(
-        `The linked-device session was replaced (440): this account was linked or opened from another place. ${SET_UP_HINT}`,
-      );
+      return new AccountBanned(say('whatsappErrReplaced', { account }));
     default:
   }
-  if (code === 429 || /rate-overlimit/i.test(errorText(err))) {
-    return new RateLimited('WhatsApp throttled the account (rate-overlimit).');
+  if (code === 429 || /rate-overlimit/i.test(errorText(err))) return new RateLimited(say('whatsappErrThrottled'));
+  if (err instanceof LinkTimeout || code === DisconnectReason.timedOut) return new WhatsAppError(say('whatsappErrConnect'), err);
+  if (source === 'connection' && (code === DisconnectReason.badSession || code === DisconnectReason.multideviceMismatch)) {
+    return new WhatsAppError(say('whatsappErrSession', { account, code: String(code) }), err);
   }
-  if (err instanceof LinkTimeout || code === DisconnectReason.timedOut) {
-    return new Error('WhatsApp connection timed out (temporary).', { cause: err });
+  if (source === 'reply' && code !== undefined && code >= 500) {
+    return new WhatsAppError(say('whatsappErrServer', { code: String(code) }), err);
   }
-  if (code === DisconnectReason.badSession || code === DisconnectReason.multideviceMismatch) {
-    return new Error(`WhatsApp session is unusable (${code}). ${SET_UP_HINT}`, { cause: err });
-  }
-  return new Error(`WhatsApp error${code === undefined ? '' : ` (${code})`}: ${errorText(err)}`, { cause: err });
+  const reason = terminalSafe(errorText(err), 200);
+  return new WhatsAppError(say('whatsappErrGeneric', { reason: code === undefined ? reason : `${code}: ${reason}` }), err);
 }
 
 /** Login-specific wording for failures that are really "the user did not finish pairing". */
-function classifyLogin(err: unknown): Error {
+function classifyLogin(err: unknown, words: Wording, source: FailureSource = 'connection'): Error {
+  if (err instanceof PasskeyRequired) return new WhatsAppError(words.say('whatsappErrPasskey'), err);
   const code = errorCode(err);
   if (err instanceof LinkTimeout || code === DisconnectReason.timedOut) {
-    return new Error(
-      'WhatsApp login timed out before the device was linked. Re-run login and, on the phone, open WhatsApp > Settings > Linked devices > Link a device, then scan the QR code (or enter the pairing code) promptly.',
-      { cause: err },
-    );
+    return new WhatsAppError(words.say('whatsappErrLoginTimeout'), err);
   }
-  if (code === DisconnectReason.loggedOut) {
-    return new AccountBanned(
-      `WhatsApp rejected the login (401). If you used a pairing code, check "pairingPhone" is the number of the phone you are linking; otherwise ${SET_UP_HINT.toLowerCase()}`,
-    );
-  }
-  return classify(err);
+  if (code === DisconnectReason.loggedOut) return new AccountBanned(words.say('whatsappErrLoginRejected'));
+  return classify(err, words, source);
 }
 
 let versionLookup: Promise<[number, number, number] | undefined> | undefined;
@@ -233,7 +252,7 @@ type QrHandler = (qr: string, sock: WASocket, rescan: boolean) => void | Promise
  * scans its QR code: the code on screen carries a registration secret that WhatsApp has just retired, the
  * phone reports that it could not link, and no `pair-success` ever follows. WhatsApp Web answers it by
  * generating a new secret and drawing the same session's QR again; Baileys 7.0.0-rc14 drops the notification
- * (WhiskeySockets/Baileys#2737, fix proposed in #2765), so the QR login does it here.
+ * (WhiskeySockets/Baileys#2737, fixed upstream in 7.2.0 by #3020), so the QR login does it here.
  */
 const REG_REFRESH_EVENT = 'CB:notification,type:companion_reg_refresh';
 
@@ -241,6 +260,13 @@ const REG_REFRESH_EVENT = 'CB:notification,type:companion_reg_refresh';
 function isRegRefresh(node: BinaryNode): boolean {
   return Array.isArray(node.content) && node.content.some((child) => child.tag === 'companion_reg_refresh' || child.tag === 'pair-device-rotate-qr');
 }
+
+/**
+ * What WhatsApp sends when it wants a passkey before it links the device (WhiskeySockets/Baileys#2672).
+ * Baileys has no answer for it, and 7.0.0-rc14 drops it without a word, so linking would hang until the timeout.
+ * The raw notification reaches this event whether or not Baileys knows its type.
+ */
+const PASSKEY_EVENT = 'CB:notification,type:passkey_prologue_request';
 
 /**
  * The QR payload is `[https://wa.me/settings/linked_devices#]ref,noisePublicKey,identityPublicKey,advSecret[,platform]`;
@@ -347,6 +373,13 @@ async function connect(ctx: AdapterContext, timeoutMs: number, onQr?: QrHandler,
     let advSecret: string | undefined;
     let currentQr: string | undefined;
 
+    // Only a login passes `onQr`; a device that is already linked is not being asked to link.
+    if (onQr && !isLinked(state.creds)) {
+      sock.ws.on(PASSKEY_EVENT, () => {
+        if (!opened) fail(new PasskeyRequired());
+      });
+    }
+
     if (onQr && refreshOnScan) {
       sock.ws.on(REG_REFRESH_EVENT, (node: BinaryNode) => {
         if (opened || settled || !isRegRefresh(node)) return;
@@ -435,12 +468,101 @@ async function settleWithin(p: Promise<unknown>, ms: number): Promise<void> {
   }
 }
 
+/**
+ * The contact-discovery request Baileys' `onWhatsApp` sends. It is sent directly because `onWhatsApp` hands
+ * back only the numbers that exist: "not registered", "refused" and "no answer" all come out as a missing
+ * number, and it drops the queried number WhatsApp repeats in each answer.
+ */
+function lookupRequest(digits: Iterable<string>, sid: string): BinaryNode {
+  const users = Array.from(digits, (number): BinaryNode => ({
+    tag: 'user',
+    attrs: {},
+    content: [{ tag: 'contact', attrs: {}, content: `+${number}` }],
+  }));
+  return {
+    tag: 'iq',
+    attrs: { to: S_WHATSAPP_NET, type: 'get', xmlns: 'usync' },
+    content: [
+      {
+        tag: 'usync',
+        attrs: { context: 'interactive', mode: 'query', sid, last: 'true', index: '0' },
+        content: [
+          { tag: 'query', attrs: {}, content: [{ tag: 'contact', attrs: {} }] },
+          { tag: 'list', attrs: {}, content: users },
+        ],
+      },
+    ],
+  };
+}
+
+/**
+ * The queried number one answer is about. WhatsApp repeats the number as it was asked, which is the only
+ * safe link: the account id can be written differently from the number (Brazil, Mexico and Argentina have
+ * an extra mobile digit) or be an anonymous LID. The account id is used only when nothing was repeated.
+ */
+function answeredNumber(user: BinaryNode, contact: BinaryNode, queried: ReadonlySet<string>): string | undefined {
+  const { content } = contact;
+  const repeated = typeof content === 'string' ? content : content instanceof Uint8Array ? Buffer.from(content).toString('utf8') : '';
+  const jid = user.attrs.jid ?? '';
+  const digits = (repeated !== '' ? repeated : jid.endsWith('@lid') ? '' : jid).split('@')[0]?.split(':')[0]?.replace(/^\+/, '') ?? '';
+  return queried.has(digits) ? digits : undefined;
+}
+
+interface LookupAnswers {
+  /** Digits of a queried number -> registered or not. Only explicit answers are here. */
+  registered: Map<string, boolean>;
+  /** There is not a single entry in the reply, and no error that says why. */
+  empty: boolean;
+  /** A 429 anywhere in the reply. */
+  throttled: boolean;
+  /** Error code of a refusal that covers the whole lookup. */
+  failed: string | undefined;
+}
+
+/** Code of the error a node carries, undefined when it carries none. */
+function refusalCode(node: BinaryNode | undefined): string | undefined {
+  const error = getBinaryNodeChild(node, 'error');
+  if (error === undefined) return undefined;
+  return /rate-overlimit/i.test(error.attrs.text ?? '') ? '429' : (error.attrs.code ?? 'unknown');
+}
+
+function readLookup(reply: BinaryNode, queried: ReadonlySet<string>): LookupAnswers {
+  const usync = getBinaryNodeChild(reply, 'usync');
+  const result = getBinaryNodeChild(usync, 'result');
+  const list = getBinaryNodeChild(usync, 'list');
+  const users = getBinaryNodeChildren(list, 'user');
+  const refusals = [reply, usync, result, getBinaryNodeChild(result, 'contact'), list].map(refusalCode).filter((code) => code !== undefined);
+  if (refusals.length === 0 && reply.attrs.type === 'error') refusals.push('unknown');
+  const failed = refusals[0];
+  let throttled = refusals.includes('429');
+
+  const registered = new Map<string, boolean>();
+  for (const user of users) {
+    const contact = getBinaryNodeChild(user, 'contact');
+    const refused = [refusalCode(user), refusalCode(contact)];
+    if (refused.includes('429')) throttled = true;
+    // An entry that carries an error proves nothing, whatever its type says.
+    if (contact === undefined || refused.some((code) => code !== undefined)) continue;
+    const { type } = contact.attrs;
+    // "in" is registered, "out" is not; anything else ("invalid") proves neither. In a lookup that failed as a
+    // whole, "out" may only mean that WhatsApp did not look; "in" cannot come from not looking.
+    if (type !== 'in' && (type !== 'out' || failed !== undefined)) continue;
+    const digits = answeredNumber(user, contact, queried);
+    if (digits !== undefined) registered.set(digits, type === 'in' || registered.get(digits) === true);
+  }
+  return { registered, empty: users.length === 0 && failed === undefined, throttled, failed };
+}
+
 class WhatsAppSession implements Session {
   private readonly link: Link;
+  private readonly words: Wording;
+  private readonly ctx: AdapterContext;
   private closeError: unknown;
 
-  constructor(link: Link) {
+  constructor(link: Link, words: Wording, ctx: AdapterContext) {
     this.link = link;
+    this.words = words;
+    this.ctx = ctx;
     link.closed.catch((err: unknown) => {
       this.closeError = err;
     });
@@ -449,37 +571,40 @@ class WhatsAppSession implements Session {
   async check(numbers: PhoneNumber[]): Promise<Map<string, CheckStatus>> {
     const out = new Map<string, CheckStatus>();
     if (numbers.length === 0) return out;
-    if (this.closeError !== undefined) throw classify(this.closeError);
+    if (this.closeError !== undefined) throw classify(this.closeError, this.words);
 
     const digitsByNumber = new Map<string, string>();
     for (const n of numbers) digitsByNumber.set(n.e164, n.e164.replace(/\D/g, ''));
     const queried = new Set(digitsByNumber.values());
 
-    let results: { jid: string; exists: boolean }[] | undefined;
-    try {
-      results = await Promise.race([this.link.sock.onWhatsApp(...queried), this.link.closed]);
-    } catch (err) {
-      throw classify(err);
-    }
-    if (results === undefined) {
-      throw new Error('WhatsApp returned no answer for the contact lookup (temporary).');
-    }
+    const { sock, closed } = this.link;
+    const reply: BinaryNode | undefined = await Promise.race([
+      sock.query(lookupRequest(queried, sock.generateMessageTag())).catch((err: unknown) => {
+        throw classify(err, this.words, 'reply');
+      }),
+      closed.catch((err: unknown) => {
+        throw classify(err, this.words);
+      }),
+    ]);
+    // Baileys resolves with nothing when no reply came in time.
+    if (reply === undefined) throw new WhatsAppError(this.words.say('whatsappErrConnect'), undefined);
 
-    const exists = new Map<string, boolean>();
-    // Positive answers whose JID we cannot tie back to a queried number (e.g. LID form).
-    let unmatchedPositives = 0;
-    for (const r of results) {
-      const digits = r.jid.endsWith('@lid') ? '' : (r.jid.split('@')[0]?.split(':')[0] ?? '');
-      if (queried.has(digits)) exists.set(digits, r.exists || exists.get(digits) === true);
-      else if (r.exists) unmatchedPositives++;
-    }
-
+    const { registered, empty, throttled, failed } = readLookup(reply, queried);
     for (const [e164, digits] of digitsByNumber) {
-      const found = exists.get(digits);
-      if (found === true) out.set(e164, 'yes');
-      // An unattributable positive means this batch cannot prove absence for numbers WhatsApp
-      // did not explicitly answer; leave them out so they are reported as `unknown`.
-      else if (found === false || unmatchedPositives === 0) out.set(e164, 'not_found');
+      const found = registered.get(digits);
+      // A number WhatsApp did not answer for is left out, so it is reported as `unknown`, never as absent.
+      if (found !== undefined) out.set(e164, found ? 'yes' : 'not_found');
+    }
+    const { say } = this.words;
+    if (throttled) throw new RateLimited(say('whatsappErrThrottled'), undefined, out);
+    if (empty) throw new RateLimited(say('whatsappErrNoAnswers', { count: queried.size }));
+    if (failed !== undefined) {
+      const message = Number(failed) >= 500 ? say('whatsappErrServer', { code: failed }) : say('whatsappErrGeneric', { reason: failed });
+      if (out.size === 0) throw new WhatsAppError(message, undefined);
+      // Only RateLimited can hand over answers. The rest is the one an ordinary error gets, and the reason is
+      // logged because the scheduler does not print it for this signal.
+      this.ctx.log(message);
+      throw new RateLimited(message, this.ctx.pacing.errorCooldownMs, out);
     }
     return out;
   }
@@ -494,7 +619,8 @@ export const whatsappAdapter: Adapter = {
 
   async login(ctx: AdapterContext): Promise<void> {
     const options = readOptions(ctx.options);
-    const say = translator(ctx.lang);
+    const words = wording(ctx);
+    const { say } = words;
     const choice = ctx.loginChoice;
     // An explicit choice (menu or flags) beats the configured pairingPhone; no choice keeps the config's behaviour.
     let pairingPhone = options.pairingPhone;
@@ -504,17 +630,17 @@ export const whatsappAdapter: Adapter = {
         pairingPhone = phoneDigits(choice.phone);
         if (pairingPhone === undefined) {
           // No example number in the text: error messages are phone-masked, and an example would come out as "+8490****567".
-          throw new Error('The phone number for the WhatsApp pairing code must be in international format: "+", the country code, then the number.');
+          throw new Error(say('whatsappErrPhoneFormat'));
         }
       } else if (pairingPhone === undefined) {
-        throw new Error('The WhatsApp pairing code needs the phone number of the account being linked: pass --phone <number>.');
+        throw new Error(say('whatsappErrPhoneMissing'));
       }
     }
 
     const { state } = await useMultiFileAuthState(ctx.accountDir);
     let resumed = isLinked(state.creds);
     if (resumed) {
-      ctx.log('Credentials already saved; verifying that the linked device still works.');
+      ctx.log(say('whatsappSavedCheck'));
     } else {
       await clearAccountDir(ctx.accountDir);
     }
@@ -535,7 +661,9 @@ export const whatsappAdapter: Adapter = {
       }
       if (pairingRequested) return;
       pairingRequested = true;
-      const code = await sock.requestPairingCode(pairingPhone);
+      const code = await sock.requestPairingCode(pairingPhone).catch((err: unknown) => {
+        throw classifyLogin(err, words, 'reply');
+      });
       const formatted = code.length === 8 ? `${code.slice(0, 4)}-${code.slice(4)}` : code;
       ctx.log(`${say('whatsappPairingCode', { code: formatted })}\n  ${say('whatsappPairingSteps')}`);
     };
@@ -558,22 +686,15 @@ export const whatsappAdapter: Adapter = {
           // again, so drop them and pair from scratch instead of failing on them forever.
           resumed = false;
           await clearAccountDir(ctx.accountDir);
-          ctx.log(
-            'WhatsApp rejected the saved credentials (401: the linked device was removed or revoked). ' +
-              'They were deleted; starting a new pairing.',
-          );
+          ctx.log(say('whatsappSavedRejected'));
           continue;
         }
         if (resumed && errorCode(err) === DisconnectReason.connectionReplaced) {
-          throw new AccountBanned(
-            'The saved WhatsApp session was replaced (440): another client is using this linked device. ' +
-              `The saved credentials in ${ctx.accountDir} were kept. Close the other client (or a running check) ` +
-              'and run login again; to pair from scratch instead, delete that directory first.',
-          );
+          throw new AccountBanned(say('whatsappSavedReplaced', { dir: ctx.accountDir }));
         }
         if (errorCode(err) === DisconnectReason.restartRequired && restarts < MAX_PAIRING_RESTARTS) {
           restarts += 1;
-          ctx.log('WhatsApp asked to restart the connection to finish pairing; reconnecting.');
+          ctx.log(say('whatsappRestarting'));
           continue;
         }
         // The connection dropped before anyone scanned: a new connection brings new codes, so try again
@@ -584,42 +705,42 @@ export const whatsappAdapter: Adapter = {
           await new Promise<void>((resolve) => setTimeout(resolve, reconnects * 1_000));
           continue;
         }
-        if (pairingPhone === undefined && !resumed) ctx.log(say('whatsappQrFailedHint'));
-        throw classifyLogin(err);
+        // The pairing code would run into the same passkey question, so it is no way out of that one.
+        if (pairingPhone === undefined && !resumed && !(err instanceof PasskeyRequired)) ctx.log(say('whatsappQrFailedHint'));
+        throw classifyLogin(err, words);
       }
 
       try {
         await link.flush();
         const fresh = link.isNewLogin();
         if (!isLinked(link.sock.authState.creds)) {
-          throw new Error(
-            'WhatsApp connected but this device is not linked to an account. ' + SET_UP_HINT,
-          );
+          throw new WhatsAppError(say('whatsappErrNotLinked', { account: ctx.account }), undefined);
         }
         if (fresh) await settleWithin(Promise.race([link.synced, link.closed]), POST_LOGIN_SETTLE_MS);
         await link.close();
         return;
       } catch (err) {
         await link.close().catch(() => {});
-        throw err instanceof AccountBanned || err instanceof RateLimited ? err : classifyLogin(err);
+        throw classifyLogin(err, words);
       }
     }
   },
 
   async open(ctx: AdapterContext): Promise<Session> {
     const options = readOptions(ctx.options);
+    const words = wording(ctx);
 
     const { state } = await useMultiFileAuthState(ctx.accountDir);
     if (!isLinked(state.creds)) {
       // Empty or half-paired directory (e.g. a re-pair that failed): retrying cannot help, only a
       // new login can. AccountBanned disables the account so every run does not retry it blindly.
-      throw new AccountBanned(`WhatsApp account "${ctx.account}" is not logged in (no linked device saved). ${SET_UP_HINT}`);
+      throw new AccountBanned(words.say('whatsappErrNotLinked', { account: ctx.account }));
     }
 
     try {
-      return new WhatsAppSession(await connect(ctx, options.connectTimeoutMs));
+      return new WhatsAppSession(await connect(ctx, options.connectTimeoutMs), words, ctx);
     } catch (err) {
-      throw classify(err);
+      throw classify(err, words);
     }
   },
 };

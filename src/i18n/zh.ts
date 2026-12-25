@@ -29,14 +29,13 @@ export const zh = {
   confirmRetry: '请输入 y (是) 或 n (否)。',
   answerYes: 'y, yes, 是, shi',
   answerNo: 'n, no, 否, 不, bu',
-  cancelledNoOverwrite: '已取消，没有覆盖任何文件。',
 
   askCsvIntro: '请把 CSV 文件从 Finder 拖到此窗口 (或输入路径)，然后按 Enter。',
   askCsvPrompt: ({ hint }) => `CSV 文件 (${hint}): `,
   askCsvHintBack: 'b = 返回',
   askCsvHintDefault: ({ path }) => `b = 返回 · Enter = ${path}`,
   askReportPrompt: ({ path }) => `报告文件 (Enter = ${path}): `,
-  reportExists: ({ path }) => `文件 ${path} 已存在。是否覆盖`,
+  reportExists: ({ path }) => `文件 ${path} 已存在，而且不是此列表之前的报告。是否覆盖并丢弃其内容`,
 
   appsLoggedInHeader: '已登录的应用:',
   appsChoosePrompt: '要用哪些应用检查? (Enter = 全部，或用逗号分隔的编号): ',
@@ -127,6 +126,72 @@ export const zh = {
   telegramErrBanned: 'Telegram 不允许此手机号码登录 (已被 Telegram 封禁或阻止)。',
   telegramErrTooMany: '由于尝试次数过多，Telegram 暂时阻止了此号码继续尝试登录。请等待几个小时后再试。',
   telegramErrGeneric: ({ code }) => `Telegram 拒绝了此请求 (${code})。请几分钟后再试; 如果仍然出现，请参阅 docs/telegram-setup.md。`,
+  telegramErrTimeout: ({ seconds }) => `Telegram 在 ${seconds} 秒内没有响应。请检查网络连接 (有些网络会屏蔽 Telegram)，然后重试。`,
+  telegramErrDropped: '查询过程中与 Telegram 的连接中断。这通常是暂时的; 本批号码暂时仍未检查。',
+  telegramErrSession: ({ account, code }) => `Telegram 已结束此次登录 (${code})。请重新登录: login telegram --account ${account}`,
+  telegramErrLimited: ({ code }) => `由于查询的人数过多，Telegram 已限制此账号 (${code})。请让账号休息几天，或改用其他账号`,
+  telegramErrThrottled: ({ reason }) => `Telegram 目前正在限制此账号的查询 (${reason})。`,
+  telegramErrFrozen: ({ code }) => `Telegram 已冻结此账号 (${code})。让账号休息没有用; 除非申诉被接受，Telegram 会删除被冻结的账号: 请用此账号打开 Telegram 并提交申诉`,
+  telegramSpacingRaised: ({ set, seconds }) => `配置文件中的 minIntervalMs 为 ${set}。Telegram 要求两次查询之间至少间隔 ${seconds} 秒，因此程序仍会等待这么久。`,
+  whatsappErrLoggedOut: ({ account }) =>
+    `WhatsApp 已让此关联设备退出登录: 设备在手机上被移除，或账号被封禁。请在手机上检查 WhatsApp，然后重新登录: login whatsapp --account ${account}`,
+  whatsappErrForbidden: 'WhatsApp 拒绝了连接 (403): 账号被封禁或受限。再次使用前请先在手机上检查 WhatsApp',
+  whatsappErrReplaced: ({ account }) => `另一个程序占用了此 WhatsApp 登录 (440)。请关闭该程序，然后重新登录: login whatsapp --account ${account}`,
+  whatsappErrThrottled: 'WhatsApp 目前正在限制此账号的查询 (rate-overlimit)。',
+  whatsappErrNoAnswers: ({ count }) =>
+    `WhatsApp 对这一批的全部 ${count} 个号码返回了空结果。这通常表示账号正受到限制，因此账号会暂停休息; 这些号码仍未检查。`,
+  whatsappErrConnect: 'WhatsApp 连接超时。这通常是暂时的; 请检查网络连接。',
+  whatsappErrSession: ({ account, code }) => `已保存的 WhatsApp 登录不再有效 (${code})。请重新登录: login whatsapp --account ${account}`,
+  whatsappErrServer: ({ code }) => `WhatsApp 服务器出错 (${code})。这通常是暂时的; 已保存的登录没有问题。`,
+  whatsappErrGeneric: ({ reason }) => `WhatsApp 连接失败 (${reason})。请检查网络连接后重试; 如果仍然出现，请参阅 docs/whatsapp-setup.md。`,
+  whatsappErrNotLinked: ({ account }) => `WhatsApp 尚未登录: 此设备没有关联任何账号。请登录: login whatsapp --account ${account}`,
+  whatsappErrPasskey: 'WhatsApp 要求此账号先使用通行密钥 (passkey) 才能关联设备，而本工具不支持通行密钥。重试也没有用: 请改用另一个专用的 WhatsApp 账号。',
+  whatsappErrLoginTimeout:
+    'WhatsApp 登录超时，设备尚未关联。请准备好手机并重新运行登录: WhatsApp > 设置 > 已关联的设备 > 关联设备，然后立即扫描二维码 (或输入配对码)。',
+  whatsappErrLoginRejected:
+    'WhatsApp 拒绝了登录 (401)。如果使用配对码，请确认手机号码 (--phone，或配置文件中的 "pairingPhone") 就是要关联的手机的号码，然后重新运行登录。',
+  whatsappErrPhoneFormat: '用于 WhatsApp 配对码的手机号码必须是国际格式: "+"、国家区号，然后是号码。',
+  whatsappErrPhoneMissing: 'WhatsApp 配对码需要所关联账号的手机号码: 请加上 --phone <号码>。',
+  whatsappSavedCheck: '此账号已有保存的登录; 正在检查是否仍然有效。',
+  whatsappSavedRejected: 'WhatsApp 拒绝了已保存的登录 (401): 关联设备已被移除。旧的登录已删除; 开始重新配对。',
+  whatsappSavedReplaced: ({ dir }) =>
+    `另一个程序正在使用此 WhatsApp 登录 (440)。已保存的登录被保留。请关闭另一个程序 (或正在运行的检查)，然后重新运行登录; 如果要从头配对，请先删除此文件夹: ${dir}`,
+  whatsappRestarting: 'WhatsApp 要求重新建立连接以完成配对; 正在重新连接。',
+  zaloErrLogin: ({ reason }) => `Zalo 登录未完成 (${reason})。请在手机上打开 Zalo，处理出现的安全提示 (例如确认密码)，然后重新运行登录。`,
+  zaloErrTimeout: ({ seconds }) => `Zalo 在 ${seconds} 秒内没有响应。请检查网络连接，然后重试。`,
+  zaloErrThrottled: ({ reason }) => `Zalo 表示此账号搜索的手机号码过多 (${reason})。请让账号休息到明天，并减少每天检查的号码数量。`,
+  zaloErrSession: ({ account, reason }) =>
+    `Zalo 拒绝了已保存的登录 (${reason}): 账号已退出登录或被封锁。请在手机上打开 Zalo 检查，然后重新登录: login zalo --account ${account}`,
+  lineEmailPrompt: 'LINE 账号的邮箱: ',
+  linePasswordPrompt: 'LINE 密码 (输入时不显示): ',
+  lineErrService:
+    'LINE 自身的服务目前出现故障 (HTTP 404); 你的账号和电脑没有问题。请不要扫描二维码或重新登录: 这没有帮助，还可能使仍然有效的登录失效。请几个小时后再试。',
+  lineErrNoScan: '没有及时扫描 LINE 二维码。请重新运行登录，并立即用 LINE 应用扫描。',
+  lineErrPassword: 'LINE 不接受此邮箱或密码。请在 LINE 应用 (设置 > 账号) 中检查两者，然后重新运行登录。',
+  lineErrThrottled: ({ reason }) => `LINE 目前正在限制此账号 (${reason})。请让账号休息; 今天不要再试。`,
+  lineErrSession: ({ account, reason }) => `LINE 已让此账号退出登录或将其封锁 (${reason})。请在手机上检查 LINE 应用，然后重新登录: login line --account ${account}`,
+  lineErrOutdated: ({ reason }) => `LINE 不再接受此版本的 phone-app-checker (${reason})。请先安装最新版本; 在此之前重新登录没有用`,
+  lineErrLogin: ({ reason }) =>
+    `LINE 登录未完成 (${reason})。之前的登录 (如果有) 会保留。请等几分钟后再试一次; 如果仍然失败，请参阅 docs/line-setup.md。`,
+  lineSavedUnchecked: ({ reason }) => `LINE 已接受登录并已保存，但之后的一个步骤失败了 (${reason})。请不要再次扫描; 先检查少量号码，看看是否可用。`,
+  threemaErrNetwork: ({ reason }) => `无法连接 Threema Gateway (${reason})。请检查网络连接，然后重试。`,
+  threemaErrNoSecret: '没有输入密钥; 没有保存任何内容。请重新运行登录，并粘贴 gateway.threema.ch 上的 API 密钥。',
+  threemaErrRejected: 'Threema 拒绝了 Gateway ID 或密钥; 没有保存任何内容。请从 gateway.threema.ch 重新复制两者，然后重新运行登录。',
+  threemaErrHttp: ({ status }) => `检查 ID 和密钥时，Threema Gateway 返回了 HTTP ${status}; 没有保存任何内容。请几分钟后再试。`,
+  threemaErrSession: ({ account }) => `Threema 不再接受已保存的 Gateway ID 或密钥。请重新登录: login threema --account ${account}`,
+  threemaErrNoCredits: 'Threema 表示此 Gateway ID 的点数已用完。请在 gateway.threema.ch 充值',
+  threemaErrThrottled: 'Threema 目前正在限制此 Gateway ID 的查询 (HTTP 429)。',
+  matrixErrNetwork: ({ server, reason }) => `无法连接 Matrix 服务器 ${server} (${reason})。请检查地址和网络连接，然后重试。`,
+  matrixErrNoInput: '没有输入用户名或密码; 没有保存任何内容。请重新运行登录。',
+  matrixErrCredentials:
+    'Matrix 拒绝了用户名或密码; 没有保存任何内容。请先登录 Element 确认两者是否正确，然后重新运行登录。只使用单点登录 (SSO) 的账号无法在这里使用。',
+  matrixErrTooMany: '由于尝试次数过多，Matrix 服务器正在限制登录; 没有保存任何内容。请等一个小时后再试。',
+  matrixErrLogin: ({ server, reason }) => `在 Matrix 服务器 ${server} 上登录失败 (${reason}); 没有保存任何内容。请检查服务器地址，稍后再试。`,
+  matrixErrIdentity: ({ server, reason }) =>
+    `身份服务器 ${server} 没有完成登录 (${reason}); 没有保存任何内容。请稍后再试; 如需使用其他身份服务器，请参阅 docs/matrix-setup.md。`,
+  matrixErrTerms: ({ account }) => `Matrix 身份服务器有新的条款需要接受。请重新登录以阅读并接受: login matrix --account ${account}`,
+  matrixErrSession: ({ account }) => `Matrix 身份服务器不再接受已保存的登录。请重新登录: login matrix --account ${account}`,
+  matrixErrLimited: ({ reason }) => `Matrix 身份服务器目前正在限制此账号的查询 (${reason})。`,
   spinConnecting: '正在连接 Telegram...',
   spinWaitingScan: '正在等待你扫描二维码...',
   keyHintNavigate: '↑↓ 移动',
@@ -139,7 +204,7 @@ export const zh = {
   reportSavedTo: ({ path }) => `报告已保存到 ${path}`,
   finalNextOpen: '下一步: 用 Excel 或 Numbers 打开文件 (双击即可)。',
   finalNextFinder: ({ command }) => `要在 Finder 中显示，请输入: ${command}`,
-  finalIncomplete: ({ count }) => `INCOMPLETE: 报告并非最终版本。没有新答案的号码: ${count}。`,
+  finalIncomplete: ({ count }) => `INCOMPLETE: 报告并非最终版本。没有新答案的查询: ${count}。`,
   finalIncompleteNext: '用同一个文件再次运行相同的检查即可继续; 已完成的号码不会重复检查。',
 
   qrPlainNote: '纯文本二维码 (无颜色)。如果扫不出来，请使用浅色终端主题或普通彩色终端 (不要设置 NO_COLOR)。',
@@ -352,8 +417,6 @@ export const zh = {
     `${count} ${count === 1 ? '个号码' : '个号码'}在一次正常的运行中失败了 ${failures} 次；` +
     '本次运行将它们留为 unknown (不会因此让任何账号进入冷却)',
   schDropped: ({ account }) => `${account}: 因反复出错，本次运行剩余时间不再使用`,
-  schBatchTimeout: ({ account, count }) =>
-    `${account}: 一批 ${count} ${count === 1 ? '个号码' : '个号码'}未及时返回；这些号码保持 unknown 且计入今日上限`,
   schNoUsable: ({ count }) =>
     `没有可用账号 (已禁用或出错)，${count} ${count === 1 ? '个号码' : '个号码'}未检查`,
   schAllBlockedNowait: ({ count }) =>
@@ -401,4 +464,44 @@ export const zh = {
   themeDark: '深色',
   themeLight: '浅色',
   themeHighContrast: '高对比度',
+
+  // v0.4.0: report updates, column choice, history counts, account states.
+  homeRestingCount: ({ count }) => `${count} 个休息中`,
+  homeDisabledCount: ({ count }) => `${count} 个已禁用`,
+  homeConfigProblem: ({ reason }) => `配置文件无法使用，因此无法检查或登录: ${reason}`,
+  previewColumns: ({ list }) => `列: ${list} (输入编号可改用其他列)`,
+  previewPromptNone: '这一列没有可用的电话号码。请输入其他列的编号，或 b = 选择其他文件: ',
+  appsOff: '已在配置中关闭',
+  appsChoosePromptOn: ({ apps }) => `要用哪些应用检查? (Enter = ${apps}，或用逗号分隔的编号): `,
+  appsChooseNumbers: '要用哪些应用检查? (用逗号分隔的编号): ',
+  reportPickAnother: '没有做任何更改。请为报告选择其他名称。',
+  reportFolderMissing: ({ path }) => `文件夹 ${path} 不存在。是否创建`,
+  reportFolderFailed: ({ path }) => `无法创建文件夹 ${path}。请为报告选择其他位置。`,
+  reportFolderReadOnly: ({ path }) => `无法写入文件夹 ${path}。请为报告选择其他位置。`,
+  reportIsInput: '报告不能覆盖电话号码列表本身。请选择其他名称。',
+  reportInDataFolder: '报告不能保存在本程序的数据文件夹中。请选择其他位置。',
+  reportPathUnusable: ({ path }) => `不能用作报告文件: ${path}`,
+  historyReportChanged: '本次运行之后报告文件已被更改。上面的表格是本次运行自身的结果。',
+  historyFromFile: '本次运行由旧版本记录，因此表格显示的是报告文件现在的内容。',
+  cliAccountNoSession: '没有会话: 请重新登录',
+  cliKeptApps: ({ apps }) => `这次没有检查，但已保存的答案仍保留在报告中: ${apps}`,
+  cliReportMoved: ({ path, moved }) => `检查期间 ${path} 被更改，因此保持原样。报告位于 ${moved}`,
+  cliReportNotWritten: ({ reason }) => `无法写入报告: ${reason}。答案已保存: 请再次运行相同的检查，或重新生成报告。`,
+  finalResumeAt: ({ time }) => `从 ${time} 起可以继续检查。`,
+  resetRestingWhy: ({ app, account, time, left }) => `${app} 账号 "${account}" 正在休息，直到 ${time} (还剩 ${left}): 应用要求放慢速度，或最近的查询失败。提前结束休息可能导致账号被封禁。`,
+  resetDisabledWhy: ({ app, account, reason }) => `${app} 账号 "${account}" 已禁用: ${reason}。在这里清除标记并不能解封账号: 请先在手机上查看该应用，然后重新登录。`,
+  resetLoginInstead: '现在重新登录吗?',
+  resetConfirm: '仍要立即再次使用这个账号吗?',
+  resetNothing: ({ app, account }) => `${app} 账号 "${account}" 既没有休息也没有被禁用; 没有需要清除的内容。`,
+  previewOtherPhones: ({ list }) =>
+    `此文件还有其他电话号码列: ${list}。请确认这一列属于已同意的人; 输入编号可切换。`,
+  cliOtherPhones: ({ list }) =>
+    `此文件还有其他电话号码列: ${list}; 请确认所用的列正确，或用 --column <编号> 切换`,
+  reportDiffers: ({ path }) =>
+    `文件 ${path} 是包含其他号码的报告，或由其他文件或电话号码列生成。是否覆盖`,
+  csvSomeoneElse: ({ name }) =>
+    `列 "${name}" 看起来是其他人的号码，而不是客户的。仅当这些人同意被检查时才继续。`,
+  previewUndecided: ({ list }) =>
+    `无法判断哪一列是要检查的人的号码: ${list}。一列的标题是其他人的号码，另一列也有电话号码。`,
+  previewPromptPick: '请输入要检查的列的编号，或 b = 选择其他文件: ',
 } satisfies Catalog;

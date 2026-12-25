@@ -8,7 +8,7 @@ This page is general information, **not legal advice**. Rules differ by country 
 
 1. **Consent first.** Only check numbers of people who agreed to be contacted or checked, or where you have another lawful basis that you have assessed yourself. The tool does not and cannot verify consent. Do not check numbers you scraped, bought, guessed or generated.
 2. **Purpose limitation.** Use the result for the purpose you collected the number for (for example: finding the channel a customer who asked to be reached prefers). Do not use it to track, profile, harass, stalk, discriminate against, pressure or spam anyone.
-3. **Data minimisation.** Check only what you need. The tool stores each number, its status and a timestamp locally, and nothing else about the person. Delete the database and reports when you no longer need them (see [data and secrets](reference.md#data-and-secrets)).
+3. **Data minimisation.** Check only what you need. The tool stores each number, its status and a timestamp locally, and nothing else about the person. Delete the database, its `checker.db.v<N>.bak` copies (an upgrade leaves one, with every number checked until then) and the reports when you no longer need them (see [data and secrets](reference.md#data-and-secrets)).
 4. **Keep it local and private.** The data folder holds live login sessions of your checking accounts and the numbers you checked. Do not commit, share, sync or upload it. Do not paste phone numbers, session files, `api_hash` values or reports into public issues, chats or logs.
 5. **No contact, no side effects.** The tool never sends messages, calls, friend requests or invitations. Do not extend it, or combine it with other tools, to do so for people who did not ask for it.
 
@@ -58,6 +58,6 @@ phone-app-checker is an independent project. It is **not affiliated with, endors
 
 ## If something goes wrong
 
-- A platform or a person asks you to stop: stop, delete the related data, and do not retry.
+- A platform or a person asks you to stop: stop, delete the related data (including the `checker.db.v<N>.bak` copies), and do not retry.
 - A session file or `api_hash` leaked: log the device out in the app (Linked devices / Devices / Sessions), delete the account directory, and for Telegram regenerate the key at <https://my.telegram.org/apps>.
 - You found a security problem in this project: see [SECURITY.md](../SECURITY.md) and report it privately.

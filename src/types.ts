@@ -51,7 +51,7 @@ export interface AdapterContext {
   /** App-specific options from config `apps.<app>` (e.g. Telegram apiId). */
   options: Record<string, unknown>;
   log: (message: string) => void;
-  /** Language of the login instructions and prompts (default: English). Only `login` reads it. */
+  /** Language of login instructions and of the reasons shown for a throttled or disabled account (default: English). */
   lang?: Lang;
   /** What the person chose for this login (menu choices or command-line flags). Only `login` reads it. */
   loginChoice?: LoginChoice;
@@ -60,7 +60,9 @@ export interface AdapterContext {
 export interface Session {
   /**
    * Check a batch. Return a status per E.164; numbers missing from the map are
-   * treated as `unknown`. Throw RateLimited / AccountBanned to signal account state.
+   * treated as `unknown`. Throw RateLimited / AccountBanned to signal account state. An adapter that
+   * sends one request per number and stops part-way throws LookupFailed for any other error, and names
+   * the numbers it did not ask for in `unasked`.
    */
   check(numbers: PhoneNumber[]): Promise<Map<string, CheckStatus>>;
   close(): Promise<void>;
@@ -78,6 +80,8 @@ export interface Adapter {
 export class RateLimited extends Error {
   readonly retryAfterMs: number | undefined;
   readonly partial: Map<string, CheckStatus>;
+  /** Numbers of the batch that were never sent to the platform. */
+  unasked: readonly string[] = [];
   constructor(message: string, retryAfterMs?: number, partial?: Map<string, CheckStatus>) {
     super(message);
     this.name = 'RateLimited';
@@ -89,10 +93,24 @@ export class RateLimited extends Error {
 /** Account is logged out, banned, or otherwise unusable until a human intervenes. */
 export class AccountBanned extends Error {
   readonly partial: Map<string, CheckStatus>;
+  /** Numbers of the batch that were never sent to the platform. */
+  unasked: readonly string[] = [];
   constructor(message: string, partial?: Map<string, CheckStatus>) {
     super(message);
     this.name = 'AccountBanned';
     this.partial = partial ?? new Map();
+  }
+}
+
+/** An ordinary error ended the batch part-way. What is neither in `partial` nor in `unasked` failed. */
+export class LookupFailed extends Error {
+  readonly partial: Map<string, CheckStatus>;
+  /** Numbers of the batch that were never sent to the platform. */
+  unasked: readonly string[] = [];
+  constructor(message: string, partial: Map<string, CheckStatus>, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'LookupFailed';
+    this.partial = partial;
   }
 }
 

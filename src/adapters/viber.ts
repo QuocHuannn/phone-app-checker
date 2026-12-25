@@ -518,7 +518,10 @@ class ViberSession implements Session {
       const key = numbers.filter((n) => snap.registered.has(digits(n))).join(',');
       stable = key === previous ? stable + 1 : 0;
       previous = key;
-      const settled = stable >= this.opts.stablePolls;
+      const elapsed = Date.now() - started;
+      // An unchanged set proves nothing before `minWaitMs`: Viber may not have started to mark users yet, and
+      // the answers so far are kept when the device drops off later in this loop.
+      const settled = stable >= this.opts.stablePolls && elapsed >= this.opts.minWaitMs;
 
       partial.clear();
       let allIngested = true;
@@ -531,8 +534,7 @@ class ViberSession implements Session {
         } else allIngested = false;
       }
 
-      const elapsed = Date.now() - started;
-      if (allIngested && settled && elapsed >= this.opts.minWaitMs) return false;
+      if (allIngested && settled) return false;
       if (elapsed >= this.opts.syncTimeoutMs) return true;
     }
   }

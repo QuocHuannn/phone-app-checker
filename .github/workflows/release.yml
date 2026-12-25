@@ -16,8 +16,8 @@ concurrency:
 
 jobs:
   build-macos-arm64:
-    name: build and verify (macos-14)
-    runs-on: macos-14
+    name: build and verify (macos-15)
+    runs-on: macos-15
     timeout-minutes: 45
     permissions:
       contents: write

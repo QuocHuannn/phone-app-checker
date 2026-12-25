@@ -37,6 +37,8 @@ const device = vi.hoisted(() => ({
   launched: 0,
   /** Number of upcoming DB reads that return a torn (truncated) copy. */
   tornReads: 0,
+  /** From this time on every DB read returns a torn copy, which the adapter treats like a device that dropped off. */
+  tornReadsAfter: Infinity,
   /** [dir, ...names] of every readFileSet call. */
   fileSetCalls: [] as string[][],
   serial: 'emulator-5554',
@@ -82,7 +84,7 @@ vi.mock('../src/android/adb.ts', async (importOriginal) => {
         if (host !== undefined) out.set(name, Buffer.from(readFileSync(host)));
       }
       const main = out.get(names[0] ?? '');
-      if (main !== undefined && device.tornReads > 0) {
+      if (main !== undefined && (device.tornReads > 0 || Date.now() >= device.tornReadsAfter)) {
         // Viber checkpointed while the archive was read: the copy of the main DB is cut short.
         device.tornReads -= 1;
         out.set(names[0] ?? '', main.subarray(0, 2048));
@@ -201,6 +203,7 @@ beforeEach(() => {
   device.dropPhoneRows = false;
   device.launched = 0;
   device.tornReads = 0;
+  device.tornReadsAfter = Infinity;
   device.fileSetCalls.length = 0;
   // Viber's contact sync: every injected number appears in `phonebook`, users are flagged.
   device.onSync = (numbers, users) =>
@@ -383,6 +386,21 @@ describe('viber check()', () => {
     const partial = (error as RateLimited).partial;
     expect(partial.get(B.e164)).toBe('not_found');
     expect(partial.has(A.e164)).toBe(false);
+  });
+
+  it('does not keep an early "not_found" when the device drops off before the minimum wait is over', async () => {
+    options.minWaitMs = 60_000; // polls run every 5 s, so the answers look settled long before this
+    device.onSync = (numbers) =>
+      mutateDb((db) => {
+        for (const number of numbers) db.prepare('INSERT INTO phonebook (number, is_viber) VALUES (?, 0)').run(number);
+      });
+    const s = await session();
+    const started = Date.now();
+    device.tornReadsAfter = started + 30_000;
+    const error = await s.check([A, B]).catch((e: unknown) => e);
+    expect(Date.now() - started).toBeLessThan(60_000);
+    expect(error).toBeInstanceOf(RateLimited);
+    expect((error as RateLimited).partial.size).toBe(0);
   });
 
   it('maps a dropped adb link to RateLimited with the error cooldown and cleans up when it can', async () => {

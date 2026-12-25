@@ -1,9 +1,10 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { inspect } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { phoneHash, threemaAdapter } from '../src/adapters/threema.ts';
-import { AccountBanned, RateLimited, type AdapterContext, type PhoneNumber } from '../src/types.ts';
+import { AccountBanned, LookupFailed, RateLimited, type AdapterContext, type PhoneNumber } from '../src/types.ts';
 
 // Test doubles for the two hidden/visible prompts only; the adapter, its HTTP mapping and its file writes are real.
 const prompts = vi.hoisted(() => ({
@@ -168,6 +169,13 @@ describe('threema check()', () => {
     expect((failure as AccountBanned).partial.has(B.e164)).toBe(false);
   });
 
+  it('gives the reasons in the language of the run when it has one', async () => {
+    replies = [reply(401)];
+    saveCredentials();
+    const s = await threemaAdapter.open({ ...ctx(), lang: 'vi' });
+    await expect(s.check([A])).rejects.toThrow('Threema không còn chấp nhận Gateway ID hoặc mã bí mật đã lưu');
+  });
+
   it('treats 402 (no credits) as an account that cannot continue, with a message that says why', async () => {
     replies = [reply(402)];
     const failure = await (await session()).check([A]).catch((error: unknown) => error);
@@ -199,6 +207,19 @@ describe('threema check()', () => {
     expect((failure as Error).message).toContain(String(status));
   });
 
+  it.each([
+    ['an ordinary error', reply(500), LookupFailed],
+    ['a network failure', new Error('connect ECONNREFUSED'), LookupFailed],
+    ['a throttle', reply(429), RateLimited],
+    ['a rejected secret', reply(401), AccountBanned],
+  ])('keeps the answers before %s and names the numbers it did not ask about', async (_name, answer, kind) => {
+    replies = [reply(404), answer];
+    const failure = await (await session()).check([A, B, C]).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(kind);
+    expect(failure).toMatchObject({ partial: new Map([[A.e164, 'not_found']]), unasked: [C.e164] });
+    expect(requests).toHaveLength(2);
+  });
+
   it('leaves malformed numbers out of the answer (they become unknown) without calling the Gateway', async () => {
     replies = [reply(200, 'ABCD1234')];
     const result = await (await session()).check([{ e164: '+0123', country: '' }, { e164: 'not a number', country: '' }, A]);
@@ -216,8 +237,8 @@ describe('threema check()', () => {
     const failure = await (await session()).check([A]).catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(Error);
     expect(failure).not.toBeInstanceOf(RateLimited);
-    expect(String((failure as Error).message)).not.toContain(SECRET);
-    expect((failure as Error).cause).toBeUndefined();
+    // inspect() follows `cause`, as an uncaught-error printout would.
+    expect(inspect(failure)).not.toMatch(new RegExp(`${SECRET}|secret=(?!\\[secret\\])`));
   });
 
   it('never logs the secret, the request URL, a full number or the Threema ID', async () => {
@@ -289,6 +310,16 @@ describe('threema login()', () => {
     answer('*OTHER99', 'wrong-secret');
     await expect(threemaAdapter.login(ctx())).rejects.toThrow(/nothing was saved/);
     expect(JSON.parse(readFileSync(join(dir, 'credentials.json'), 'utf8'))).toEqual({ gatewayId: GATEWAY_ID, secret: SECRET });
+  });
+
+  it.each([
+    ['a refusal', reply(401), 'Threema từ chối Gateway ID hoặc mã bí mật; chưa lưu gì'],
+    ['a server error', reply(500), 'Threema Gateway trả về HTTP 500'],
+    ['a network failure', new Error('getaddrinfo ENOTFOUND'), 'Không kết nối được tới Threema Gateway (getaddrinfo ENOTFOUND)'],
+  ])('explains %s in the language of the login', async (_name, answered, wanted) => {
+    replies = [answered];
+    answer(GATEWAY_ID, SECRET);
+    await expect(threemaAdapter.login({ ...ctx(), lang: 'vi' })).rejects.toThrow(wanted);
   });
 
   it.each([402, 500])('saves nothing and names the status when the Gateway answers %i', async (status) => {

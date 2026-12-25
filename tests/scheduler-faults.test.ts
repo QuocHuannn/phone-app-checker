@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_APPS, type Config } from '../src/config.ts';
 import { runChecks, type AppRunSummary } from '../src/scheduler.ts';
 import { Store } from '../src/store.ts';
-import { APPS, RateLimited, type Adapter, type App, type CheckStatus, type PacingSettings, type PhoneNumber, type Session } from '../src/types.ts';
+import { AccountBanned, APPS, LookupFailed, RateLimited, type Adapter, type App, type CheckStatus, type PacingSettings, type PhoneNumber, type Session } from '../src/types.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOON = new Date(2026, 9, 8, 12, 0, 0).getTime();
@@ -102,11 +102,99 @@ describe('adapters that misbehave', () => {
     const [summary] = await r.run({ numbers: numbers(4), session: () => ({ check: result }) });
     expect(summary).toMatchObject({ answered: 0, remaining: 4 });
     expect(answered(r.store, 'telegram', 4)).toBe(0);
-    expect(r.store.getAccount('telegram', 'a').usedToday).toBe(0);
+    // The platform was asked about both numbers of the batch, so both count against the daily cap.
+    expect(r.store.getAccount('telegram', 'a').usedToday).toBe(2);
     expect(r.store.getAccount('telegram', 'a').cooldownUntil).toBeGreaterThan(NOON);
     expect(r.logs.join('\n')).toContain('error (1/3)');
     // The numbers are suspects for the next run.
     expect(r.store.failedChecks('telegram').size).toBe(2);
+  });
+
+  describe('a batch that ends part-way: one answer, one failure, two numbers not asked', () => {
+    const [first, second, third, fourth] = numbers(4).map((n) => n.e164) as [string, string, string, string];
+    const partial = () => new Map<string, CheckStatus>([[first, 'yes']]);
+    const stopped = <T extends LookupFailed | RateLimited | AccountBanned>(error: T): T => {
+      error.unasked = [third, fourth];
+      return error;
+    };
+
+    it.each([
+      ['an ordinary error', () => stopped(new LookupFailed('no answer', partial())), [second]],
+      ['a throttle', () => stopped(new RateLimited('slow down', 60_000, partial())), []],
+      ['a banned account', () => stopped(new AccountBanned('limited', partial())), []],
+    ])('%s keeps the answer and leaves the others as never tried', async (_name, failure, failed) => {
+      const r = rig();
+      const [summary] = await r.run({ numbers: numbers(4), config: config({ batchSize: 4 }), session: () => ({ check: () => Promise.reject(failure()) }) });
+      expect(summary).toMatchObject({ answered: 1, attempted: 2, remaining: 3 });
+      expect(r.store.getResult(first, 'telegram')?.status).toBe('yes');
+      expect([...r.store.failedChecks('telegram').keys()]).toEqual(failed);
+      // The next run starts with the numbers nobody asked about; the one that got no answer comes last.
+      const batches: string[][] = [];
+      const next = rig(r.store);
+      r.store.saveAccount({ ...r.store.getAccount('telegram', 'a'), cooldownUntil: 0, nextAllowedAt: 0, disabledReason: null });
+      next.clock.t = NOON + 60_000;
+      await next.run({
+        numbers: numbers(4),
+        config: config({ batchSize: 4 }),
+        session: () => ({
+          check: async (batch) => {
+            batches.push(batch.map((n) => n.e164));
+            return new Map(batch.map((n) => [n.e164, 'yes' as const]));
+          },
+        }),
+      });
+      expect(batches.flat()).toEqual([third, fourth, second]);
+    });
+
+    it('every number gets its turn, however often others stop the batch', async () => {
+      const r = rig();
+      const [stuck, alsoStuck] = [first, second];
+      const asked = new Set<string>();
+      for (let day = 0; day < 6; day += 1) {
+        const next = rig(r.store);
+        r.store.saveAccount({ ...r.store.getAccount('telegram', 'a'), cooldownUntil: 0, nextAllowedAt: 0 });
+        next.clock.t = NOON + day * 24 * 60 * 60_000;
+        await next.run({
+          numbers: numbers(4),
+          config: config({ batchSize: 4 }),
+          session: () => ({
+            check: async (batch) => {
+              const answers = new Map<string, CheckStatus>();
+              for (const [index, { e164 }] of batch.entries()) {
+                asked.add(e164);
+                if (e164 === stuck || e164 === alsoStuck) {
+                  const error = new RateLimited('slow down', 60_000, answers);
+                  error.unasked = batch.slice(index + 1).map((n) => n.e164);
+                  throw error;
+                }
+                answers.set(e164, 'yes');
+              }
+              return answers;
+            },
+          }),
+        });
+      }
+      expect([...asked].sort()).toEqual([first, second, third, fourth].sort());
+    });
+
+    it('does not ask the answered number again in the same run, and finishes the rest', async () => {
+      const r = rig();
+      const batches: string[][] = [];
+      const [summary] = await r.run({
+        numbers: numbers(4),
+        config: config({ batchSize: 4 }),
+        wait: true,
+        session: () => ({
+          check: async (batch) => {
+            batches.push(batch.map((n) => n.e164));
+            if (batches.length === 1) throw stopped(new LookupFailed('no answer', partial()));
+            return new Map(batch.map((n) => [n.e164, 'yes' as const]));
+          },
+        }),
+      });
+      expect(batches).toEqual([[first, second, third, fourth], [third, fourth], [second]]);
+      expect(summary).toMatchObject({ answered: 4, attempted: 4, remaining: 0 });
+    });
   });
 
   it('a session that cannot be opened is an account problem, not a verdict on the numbers', async () => {
@@ -181,7 +269,8 @@ describe('adapters that misbehave', () => {
     expect(r.store.getResult(nums[5]!.e164, 'telegram')).toBeUndefined();
     expect(r.store.getResult('+84999999999', 'telegram')).toBeUndefined();
     expect(r.store.getResult(nums[1]!.e164, 'telegram')).toBeUndefined();
-    expect(r.store.getAccount('telegram', 'a').usedToday).toBe(1);
+    // Two numbers were sent, although only one was answered.
+    expect(r.store.getAccount('telegram', 'a').usedToday).toBe(2);
   });
 
   it.each([
@@ -244,19 +333,36 @@ describe('database failure in the middle of a run', () => {
     expect(r.logs.join('\n')).toContain('stopped by an unexpected error: database or disk is full');
     const integrity = r.store.db.prepare('PRAGMA integrity_check').get() as { integrity_check: string };
     expect(integrity.integrity_check).toBe('ok');
-    // The failed transaction was rolled back as a unit: results and account usage agree.
+    // The write that failed was a charge, so its batch was never sent: usage and answers agree everywhere.
     for (const app of ['telegram', 'whatsapp', 'zalo'] as const) {
       const checked = answered(r.store, app, 40);
       expect(r.store.getAccount(app, 'a').usedToday).toBe(checked);
     }
+    expect(sent).toHaveLength(['telegram', 'whatsapp', 'zalo'].reduce((total, app) => total + answered(r.store, app as App, 40), 0));
 
     r.store.saveAccount = original;
     r.clock.t += DAY;
     const summaries = await r.run({ numbers: nums, apps: ['telegram', 'whatsapp', 'zalo'], session });
     expect(summaries.every((s) => s.stopped === 'done' && s.remaining === 0)).toBe(true);
     for (const app of ['telegram', 'whatsapp', 'zalo'] as const) expect(answered(r.store, app, 40)).toBe(40);
-    // 3 apps x 40 numbers; only the one batch (2 numbers) whose commit failed is asked again.
-    expect(sent.length).toBeLessThanOrEqual(3 * 40 + 2);
+    expect(sent).toHaveLength(3 * 40);
+  });
+
+  it('a commit that fails after the lookup keeps the charge: the batch was sent, its answers are lost', async () => {
+    const r = rig();
+    const original = r.store.saveResults.bind(r.store);
+    r.store.saveResults = () => {
+      throw Object.assign(new Error('database or disk is full'), { code: 'ERR_SQLITE_ERROR' });
+    };
+    await expect(r.run({ numbers: numbers(4), session: () => ({}) })).rejects.toThrow('database or disk is full');
+    expect(r.closed).toBe(r.opened);
+    expect(answered(r.store, 'telegram', 4)).toBe(0);
+    expect(r.store.getAccount('telegram', 'a')).toMatchObject({ usedToday: 2, nextAllowedAt: NOON + 1000 });
+
+    r.store.saveResults = original;
+    const [again] = await r.run({ numbers: numbers(4), session: () => ({}) });
+    expect(again).toMatchObject({ answered: 4, remaining: 0 });
+    expect(r.store.getAccount('telegram', 'a').usedToday).toBe(6);
   });
 });
 

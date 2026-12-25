@@ -29,14 +29,13 @@ export const ms = {
   confirmRetry: 'Sila taip y (ya) atau t (tidak).',
   answerYes: 'y, ya, yes',
   answerNo: 't, tidak, n, no',
-  cancelledNoOverwrite: 'Dibatalkan, tiada fail yang ditimpa.',
 
   askCsvIntro: 'Seret fail CSV dari Finder ke tetingkap ini (atau taip laluannya), kemudian tekan Enter.',
   askCsvPrompt: ({ hint }) => `Fail CSV (${hint}): `,
   askCsvHintBack: 'b = kembali',
   askCsvHintDefault: ({ path }) => `b = kembali · Enter = ${path}`,
   askReportPrompt: ({ path }) => `Fail laporan (Enter = ${path}): `,
-  reportExists: ({ path }) => `Fail ${path} sudah wujud. Timpa`,
+  reportExists: ({ path }) => `Fail ${path} sudah wujud dan bukan laporan terdahulu untuk senarai ini. Timpa dan hilangkan kandungannya`,
 
   appsLoggedInHeader: 'Aplikasi yang telah log masuk:',
   appsChoosePrompt: 'Semak aplikasi yang mana? (Enter = semua, atau nombor dipisahkan koma): ',
@@ -128,6 +127,78 @@ export const ms = {
   telegramErrBanned: 'Telegram tidak membenarkan nombor telefon ini log masuk (disekat atau dihalang oleh Telegram).',
   telegramErrTooMany: 'Telegram menyekat cubaan log masuk selanjutnya untuk nombor ini buat sementara waktu (terlalu banyak cubaan). Tunggu beberapa jam, kemudian cuba lagi.',
   telegramErrGeneric: ({ code }) => `Telegram menolak permintaan (${code}). Cuba lagi dalam beberapa minit; jika masih berlaku, lihat docs/telegram-setup.md.`,
+  telegramErrTimeout: ({ seconds }) => `Telegram tidak menjawab dalam masa ${seconds} saat. Semak sambungan internet (sesetengah rangkaian menyekat Telegram), kemudian cuba lagi.`,
+  telegramErrDropped: 'Sambungan ke Telegram terputus semasa carian. Ini biasanya sementara; nombor dalam kelompok ini belum disemak buat masa ini.',
+  telegramErrSession: ({ account, code }) => `Telegram menamatkan log masuk ini (${code}). Log masuk semula: login telegram --account ${account}`,
+  telegramErrLimited: ({ code }) => `Telegram mengehadkan akaun ini kerana mencari terlalu ramai orang (${code}). Rehatkan akaun beberapa hari, atau gunakan akaun lain`,
+  telegramErrThrottled: ({ reason }) => `Telegram sedang mengehadkan carian pada akaun ini (${reason}).`,
+  telegramErrFrozen: ({ code }) => `Telegram telah membekukan akaun ini (${code}). Merehatkan akaun tidak membantu, dan Telegram memadamkan akaun yang dibekukan melainkan rayuan diterima: buka Telegram dengan akaun ini dan hantar rayuan`,
+  telegramSpacingRaised: ({ set, seconds }) => `minIntervalMs dalam fail konfigurasi ialah ${set}. Telegram meminta sekurang-kurangnya ${seconds} saat antara dua carian, jadi program tetap menunggu selama itu.`,
+  whatsappErrLoggedOut: ({ account }) =>
+    `WhatsApp telah melog keluar peranti dipautkan ini: peranti dibuang pada telefon, atau akaun disekat. Semak WhatsApp pada telefon, kemudian log masuk semula: login whatsapp --account ${account}`,
+  whatsappErrForbidden: 'WhatsApp menolak sambungan (403): akaun disekat atau dihadkan. Semak WhatsApp pada telefon sebelum menggunakannya semula',
+  whatsappErrReplaced: ({ account }) => `Program lain telah mengambil alih log masuk WhatsApp ini (440). Tutup program itu, kemudian log masuk semula: login whatsapp --account ${account}`,
+  whatsappErrThrottled: 'WhatsApp sedang mengehadkan carian pada akaun ini (rate-overlimit).',
+  whatsappErrNoAnswers: ({ count }) =>
+    `WhatsApp menghantar balasan kosong bagi kesemua ${count} nombor dalam kumpulan ini. Biasanya ini bermaksud akaun sedang dihadkan, jadi akaun direhatkan; nombor-nombor itu belum disemak.`,
+  whatsappErrConnect: 'Sambungan WhatsApp melebihi had masa. Biasanya ini sementara; semak sambungan internet.',
+  whatsappErrSession: ({ account, code }) => `Log masuk WhatsApp yang disimpan tidak lagi berfungsi (${code}). Log masuk semula: login whatsapp --account ${account}`,
+  whatsappErrServer: ({ code }) => `Pelayan WhatsApp mengalami ralat (${code}). Biasanya ini sementara; log masuk yang disimpan tidak bermasalah.`,
+  whatsappErrGeneric: ({ reason }) => `Sambungan WhatsApp gagal (${reason}). Semak sambungan internet dan cuba lagi; jika masih berlaku, lihat docs/whatsapp-setup.md.`,
+  whatsappErrNotLinked: ({ account }) => `WhatsApp belum log masuk: peranti ini tidak dipautkan ke mana-mana akaun. Log masuk: login whatsapp --account ${account}`,
+  whatsappErrPasskey:
+    'WhatsApp meminta kunci laluan (passkey) bagi akaun ini sebelum memautkan peranti, dan alat ini tidak menyokong passkey. Mencuba lagi tidak akan membantu: gunakan akaun WhatsApp khusus yang lain.',
+  whatsappErrLoginTimeout:
+    'Log masuk WhatsApp tamat masa sebelum peranti dipautkan. Jalankan log masuk semula dan sediakan telefon: WhatsApp > Tetapan > Peranti dipautkan > Pautkan peranti, kemudian terus imbas kod (atau taip kod pasangan).',
+  whatsappErrLoginRejected:
+    'WhatsApp menolak log masuk (401). Jika menggunakan kod pasangan, pastikan nombor telefon (--phone, atau "pairingPhone" dalam fail konfigurasi) ialah nombor telefon yang dipautkan, kemudian jalankan log masuk semula.',
+  whatsappErrPhoneFormat: 'Nombor telefon untuk kod pasangan WhatsApp mesti dalam format antarabangsa: "+", kod negara, kemudian nombornya.',
+  whatsappErrPhoneMissing: 'Kod pasangan WhatsApp memerlukan nombor telefon akaun yang dipautkan: tambah --phone <nombor>.',
+  whatsappSavedCheck: 'Akaun ini sudah mempunyai log masuk yang disimpan; menyemak sama ada ia masih berfungsi.',
+  whatsappSavedRejected: 'WhatsApp menolak log masuk yang disimpan (401): peranti dipautkan telah dibuang. Log masuk lama dipadam; memulakan pemasangan baharu.',
+  whatsappSavedReplaced: ({ dir }) =>
+    `Program lain sedang menggunakan log masuk WhatsApp ini (440). Log masuk yang disimpan dikekalkan. Tutup program lain itu (atau semakan yang sedang berjalan) dan jalankan log masuk semula; untuk memasangkan dari awal, padam folder ini dahulu: ${dir}`,
+  whatsappRestarting: 'WhatsApp meminta sambungan dimulakan semula untuk menyelesaikan pemasangan; menyambung semula.',
+  zaloErrLogin: ({ reason }) =>
+    `Log masuk Zalo tidak selesai (${reason}). Buka Zalo pada telefon, jawab permintaan keselamatan yang dipaparkan (contohnya pengesahan kata laluan), kemudian jalankan log masuk semula.`,
+  zaloErrTimeout: ({ seconds }) => `Zalo tidak menjawab dalam masa ${seconds} saat. Semak sambungan internet, kemudian cuba lagi.`,
+  zaloErrThrottled: ({ reason }) =>
+    `Zalo menyatakan akaun ini telah mencari terlalu banyak nombor telefon (${reason}). Rehatkan akaun hingga esok, dan semak lebih sedikit nombor sehari.`,
+  zaloErrSession: ({ account, reason }) =>
+    `Zalo menolak log masuk yang disimpan (${reason}): akaun telah log keluar atau disekat. Buka Zalo pada telefon untuk menyemak, kemudian log masuk semula: login zalo --account ${account}`,
+  lineEmailPrompt: 'E-mel akaun LINE: ',
+  linePasswordPrompt: 'Kata laluan LINE (tidak dipaparkan semasa menaip): ',
+  lineErrService:
+    'Perkhidmatan LINE sendiri sedang bermasalah (HTTP 404); akaun dan komputer anda tidak bermasalah. Jangan imbas kod atau log masuk semula: itu tidak membantu dan boleh menamatkan log masuk yang masih berfungsi. Cuba lagi beberapa jam kemudian.',
+  lineErrNoScan: 'Tiada sesiapa mengimbas kod LINE dalam masa yang diberi. Jalankan log masuk semula dan terus imbas dengan aplikasi LINE.',
+  lineErrPassword: 'LINE tidak menerima e-mel atau kata laluan. Semak kedua-duanya dalam aplikasi LINE (Tetapan > Akaun), kemudian jalankan log masuk semula.',
+  lineErrThrottled: ({ reason }) => `LINE sedang mengehadkan akaun ini (${reason}). Rehatkan akaun; jangan cuba lagi hari ini.`,
+  lineErrSession: ({ account, reason }) =>
+    `LINE telah melog keluar atau menyekat akaun ini (${reason}). Semak aplikasi LINE pada telefon, kemudian log masuk semula: login line --account ${account}`,
+  lineErrOutdated: ({ reason }) =>
+    `LINE tidak lagi menerima versi phone-app-checker ini (${reason}). Pasang versi terkini dahulu; log masuk semula sebelum itu tidak membantu`,
+  lineErrLogin: ({ reason }) =>
+    `Log masuk LINE tidak selesai (${reason}). Log masuk terdahulu, jika ada, dikekalkan. Tunggu beberapa minit dan cuba sekali lagi; jika gagal lagi, lihat docs/line-setup.md.`,
+  lineSavedUnchecked: ({ reason }) =>
+    `LINE menerima log masuk dan ia telah disimpan, tetapi langkah seterusnya gagal (${reason}). Jangan imbas lagi; jalankan semakan kecil untuk melihat sama ada ia berfungsi.`,
+  threemaErrNetwork: ({ reason }) => `Tidak dapat menghubungi Threema Gateway (${reason}). Semak sambungan internet, kemudian cuba lagi.`,
+  threemaErrNoSecret: 'Rahsia tidak dimasukkan; tiada apa yang disimpan. Jalankan log masuk semula dan tampal rahsia API daripada gateway.threema.ch.',
+  threemaErrRejected: 'Threema menolak Gateway ID atau rahsianya; tiada apa yang disimpan. Salin semula kedua-duanya daripada gateway.threema.ch, kemudian jalankan log masuk semula.',
+  threemaErrHttp: ({ status }) => `Threema Gateway menjawab HTTP ${status} semasa menyemak ID dan rahsia; tiada apa yang disimpan. Cuba lagi dalam beberapa minit.`,
+  threemaErrSession: ({ account }) => `Threema tidak lagi menerima Gateway ID atau rahsia yang disimpan. Log masuk semula: login threema --account ${account}`,
+  threemaErrNoCredits: 'Threema menyatakan kredit Gateway ID ini telah habis. Tambah kredit di gateway.threema.ch',
+  threemaErrThrottled: 'Threema sedang mengehadkan carian pada Gateway ID ini (HTTP 429).',
+  matrixErrNetwork: ({ server, reason }) => `Tidak dapat menghubungi pelayan Matrix ${server} (${reason}). Semak alamat dan sambungan internet, kemudian cuba lagi.`,
+  matrixErrNoInput: 'Nama pengguna atau kata laluan tidak dimasukkan; tiada apa yang disimpan. Jalankan log masuk semula.',
+  matrixErrCredentials:
+    'Matrix menolak nama pengguna atau kata laluan; tiada apa yang disimpan. Semak kedua-duanya dengan log masuk ke Element, kemudian jalankan log masuk semula. Akaun yang hanya menggunakan log masuk tunggal (SSO) tidak boleh digunakan di sini.',
+  matrixErrTooMany: 'Pelayan Matrix sedang mengehadkan log masuk (terlalu banyak cubaan); tiada apa yang disimpan. Tunggu satu jam, kemudian cuba lagi.',
+  matrixErrLogin: ({ server, reason }) => `Log masuk pada pelayan Matrix ${server} gagal (${reason}); tiada apa yang disimpan. Semak alamat pelayan, kemudian cuba lagi nanti.`,
+  matrixErrIdentity: ({ server, reason }) =>
+    `Pelayan identiti ${server} tidak menyelesaikan log masuk (${reason}); tiada apa yang disimpan. Cuba lagi nanti; untuk menggunakan pelayan identiti lain, lihat docs/matrix-setup.md.`,
+  matrixErrTerms: ({ account }) => `Pelayan identiti Matrix mempunyai syarat baharu yang perlu diterima. Log masuk semula untuk membaca dan menerimanya: login matrix --account ${account}`,
+  matrixErrSession: ({ account }) => `Pelayan identiti Matrix tidak lagi menerima log masuk yang disimpan. Log masuk semula: login matrix --account ${account}`,
+  matrixErrLimited: ({ reason }) => `Pelayan identiti Matrix sedang mengehadkan carian pada akaun ini (${reason}).`,
   spinConnecting: 'Menyambung ke Telegram...',
   spinWaitingScan: 'Menunggu anda mengimbas kod...',
   keyHintNavigate: '↑↓ alih',
@@ -140,7 +211,7 @@ export const ms = {
   reportSavedTo: ({ path }) => `Laporan disimpan ke ${path}`,
   finalNextOpen: 'Seterusnya: buka fail dengan Excel atau Numbers (klik dua kali fail).',
   finalNextFinder: ({ command }) => `Untuk memaparkannya dalam Finder, taip: ${command}`,
-  finalIncomplete: ({ count }) => `INCOMPLETE: laporan ini BUKAN muktamad. Nombor tanpa jawapan baharu: ${count}.`,
+  finalIncomplete: ({ count }) => `INCOMPLETE: laporan ini BUKAN muktamad. Semakan tanpa jawapan baharu: ${count}.`,
   finalIncompleteNext: 'Jalankan semakan yang sama dengan fail yang sama untuk meneruskan; nombor yang telah siap tidak diulang.',
 
   qrPlainNote: 'Kod QR teks biasa (tanpa warna). Jika tidak dapat diimbas, gunakan tema terminal cerah atau terminal berwarna biasa (tanpa NO_COLOR).',
@@ -355,8 +426,6 @@ export const ms = {
     `${count} ${count === 1 ? 'nombor' : 'nombor'} gagal ${failures} kali dalam larian yang sebaliknya berfungsi; ` +
     'dibiarkan unknown untuk larian ini (tiada akaun diletakkan pada cooldown untuknya)',
   schDropped: ({ account }: { account: string }) => `${account}: digugurkan untuk baki larian ini selepas ralat berulang`,
-  schBatchTimeout: ({ account, count }: { account: string; count: number }) =>
-    `${account}: satu kumpulan ${count} ${count === 1 ? 'nombor' : 'nombor'} tidak kembali tepat pada masanya; nombornya kekal unknown dan dikira dalam had hari ini`,
   schNoUsable: ({ count }: { count: number }) =>
     `tiada akaun boleh guna lagi (dinyahaktifkan atau gagal), ${count} ${count === 1 ? 'nombor' : 'nombor'} tidak disemak`,
   schAllBlockedNowait: ({ count }: { count: number }) =>
@@ -404,4 +473,47 @@ export const ms = {
   themeDark: 'Gelap',
   themeLight: 'Cerah',
   themeHighContrast: 'Kontras tinggi',
+
+  // v0.4.0: report updates, column choice, history counts, account states.
+  homeRestingCount: ({ count }) => `${count} berehat`,
+  homeDisabledCount: ({ count }) => `${count} dinyahaktifkan`,
+  homeConfigProblem: ({ reason }) => `Fail konfigurasi tidak dapat digunakan, jadi semakan dan log masuk belum boleh dijalankan: ${reason}`,
+  previewColumns: ({ list }) => `Lajur: ${list} (taip nombor untuk guna lajur lain)`,
+  previewPromptNone: 'Tiada nombor telefon yang boleh digunakan dalam lajur ini. Taip nombor lajur lain, atau b = pilih fail lain: ',
+  appsOff: 'dimatikan dalam konfigurasi',
+  appsChoosePromptOn: ({ apps }) => `Semak aplikasi yang mana? (Enter = ${apps}, atau nombor dipisahkan koma): `,
+  appsChooseNumbers: 'Semak aplikasi yang mana? (nombor dipisahkan koma): ',
+  reportPickAnother: 'Tiada apa-apa yang diubah. Pilih nama lain untuk laporan.',
+  reportFolderMissing: ({ path }) => `Folder ${path} belum wujud. Cipta folder ini`,
+  reportFolderFailed: ({ path }) => `Folder ${path} tidak dapat dicipta. Pilih tempat lain untuk laporan.`,
+  reportFolderReadOnly: ({ path }) => `Tidak dapat menulis dalam folder ${path}. Pilih tempat lain untuk laporan.`,
+  reportIsInput: 'Laporan tidak boleh menggantikan senarai nombor itu sendiri. Pilih nama lain.',
+  reportInDataFolder: 'Laporan tidak boleh disimpan dalam folder data program ini. Pilih tempat lain.',
+  reportPathUnusable: ({ path }) => `Ini tidak boleh digunakan sebagai fail laporan: ${path}`,
+  historyReportChanged: 'Fail laporan telah berubah sejak semakan ini. Jadual di atas ialah hasil semakan itu sendiri.',
+  historyFromFile: 'Semakan ini direkodkan oleh versi lama, jadi jadual menunjukkan kandungan fail laporan sekarang.',
+  cliAccountNoSession: 'tiada sesi: log masuk semula',
+  cliKeptApps: ({ apps }) => `Tidak disemak kali ini, tetapi jawapan yang disimpan kekal dalam laporan: ${apps}`,
+  cliReportMoved: ({ path, moved }) => `${path} berubah semasa semakan berjalan, jadi ia dibiarkan. Laporan berada di ${moved}`,
+  cliReportNotWritten: ({ reason }) =>
+    `Laporan tidak dapat ditulis: ${reason}. Jawapan telah disimpan: jalankan semakan yang sama sekali lagi, atau bina semula laporan.`,
+  finalResumeAt: ({ time }) => `Lebih banyak nombor boleh disemak mulai ${time}.`,
+  resetRestingWhy: ({ app, account, time, left }) =>
+    `Akaun ${app} "${account}" sedang berehat sehingga ${time} (baki ${left}): aplikasi memintanya perlahan, atau semakan terakhir gagal. Menamatkan rehat lebih awal boleh menyebabkan akaun disekat.`,
+  resetDisabledWhy: ({ app, account, reason }) =>
+    `Akaun ${app} "${account}" dinyahaktifkan: ${reason}. Memadam tanda ini tidak membuka sekatan akaun: semak aplikasi pada telefon, kemudian log masuk semula.`,
+  resetLoginInstead: 'Log masuk semula sekarang?',
+  resetConfirm: 'Tetap guna akaun ini semula sekarang?',
+  resetNothing: ({ app, account }) => `Akaun ${app} "${account}" tidak berehat atau dinyahaktifkan; tiada apa-apa untuk dipadam.`,
+  previewOtherPhones: ({ list }) =>
+    `Fail ini mempunyai lajur telefon lain: ${list}. Pastikan ini lajur orang yang telah bersetuju; taip nombor untuk menukar.`,
+  cliOtherPhones: ({ list }) =>
+    `fail ini mempunyai lajur telefon lain: ${list}; pastikan lajurnya betul, atau tukar dengan --column <nombor>`,
+  reportDiffers: ({ path }) =>
+    `Fail ${path} ialah laporan dengan nombor lain, atau dibuat daripada fail atau lajur telefon lain. Timpa`,
+  csvSomeoneElse: ({ name }) =>
+    `Lajur "${name}" kelihatan seperti nombor orang lain, bukan pelanggan. Teruskan hanya jika mereka bersetuju untuk disemak.`,
+  previewUndecided: ({ list }) =>
+    `Tidak jelas lajur mana mengandungi nombor orang yang hendak disemak: ${list}. Satu lajur bertajuk nombor orang lain, lajur yang lain juga mengandungi nombor telefon.`,
+  previewPromptPick: 'Taip nombor lajur yang hendak disemak, atau b = pilih fail lain: ',
 } satisfies Catalog;

@@ -16,32 +16,40 @@ import {
 } from './config.ts';
 import { saveTelegramCredentials, saveTheme as writeThemeToConfig } from './config-write.ts';
 import { formatDoctor, runDoctor } from './doctor.ts';
-import { openRunHistory } from './history.ts';
+import { countsOf, openRunHistory, stampOf } from './history.ts';
 import { bootstrapHome, ensureHomeDirectory, packageVersion } from './home.ts';
 import { LANG_ENV, resolveLang, translate, translator, type Lang, type Translator } from './i18n/index.ts';
 import { LANG_FILE, readLanguageFile, writeLanguageFile } from './i18n/store.ts';
-import { readPhoneCsv, safeLabel, type ParsedInput } from './csv.ts';
+import { describeColumnNumbers, readPhoneCsv, safeLabel, type ParsedInput } from './csv.ts';
 import { acquireLifecycleShared, acquireRunLock, lifecycleDir, type RunLock } from './lock.ts';
 import { isInteractive, runMenu, type CommandResult, type MenuHost } from './menu.ts';
 import { openUrl, revealPath } from './open-url.ts';
 import { ProgressRenderer, type ProgressEvent } from './progress.ts';
 import type { PromptIo } from './prompt.ts';
 import { reportBox } from './screens.ts';
-import { createUi, PLAIN_ENV, PLAIN_UI, resolveTheme, THEME_MODES, type DrawStream, type ResolvedTheme, type ThemeMode, type Ui, type UiStream } from './ui.ts';
+import { createUi, displayWidth, formatLocalTime, PLAIN_ENV, PLAIN_UI, resolveTheme, THEME_MODES, type DrawStream, type ResolvedTheme, type ThemeMode, type Ui, type UiStream } from './ui.ts';
 import {
+  appsWithResults,
   buildReport,
+  checkReportFolder,
   checkReportTarget,
   formatSummary,
+  freeSibling,
+  isPriorReport,
+  padDisplay,
+  ReportTargetError,
   summarize,
   writeReport,
   type ReportFreshness,
+  type ReportRow,
+  type ReportSummary,
   type ReportTarget,
   type SummaryExtras,
 } from './report.ts';
 import { plural } from './plural.ts';
 import { describeRun, runChecks, type SchedulerOptions } from './scheduler.ts';
-import { ensureDataDirectory, localDay, Store, type StoredResult } from './store.ts';
-import { APPS, redactPhones, terminalSafe, type Adapter, type App, type LoginMethod } from './types.ts';
+import { ensureDataDirectory, refreshDay, Store } from './store.ts';
+import { APPS, redactPhones, terminalSafe, type Adapter, type App, type LoginMethod, type PhoneNumber } from './types.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Longest path (code points) echoed to the terminal; longer ones are cut with "...". */
@@ -80,9 +88,19 @@ export interface CliDeps {
   /** Terminal the result tables are coloured for (default: stdout, when `print` is not injected). */
   printDisplay?: UiStream;
   /** Called each time a command has written a report. */
-  onReport?: (info: { path: string; inconclusive: number }) => void;
-  /** The commands run from the menu: it draws its own closing box, so the command does not. */
+  onReport?: (info: WrittenReport) => void;
+  /** The commands run from the menu: it has the closing message, so the command prints neither box nor banner. */
   embedded?: boolean;
+}
+
+/** A report a command has just written. */
+export interface WrittenReport {
+  /** Absolute path; not always the one asked for (see `cliReportMoved`). */
+  path: string;
+  /** Lookups (one number on one app) in it without a fresh yes/not_found. */
+  inconclusive: number;
+  /** Why they are missing and when to go on, one line each. */
+  notes?: string[];
 }
 
 interface GlobalOptions {
@@ -104,12 +122,12 @@ interface CheckOptions extends ReportOptions {
   progress: 'auto' | 'lines' | 'off';
 }
 
-function validCount(input: ParsedInput): number {
-  return input.entries.filter((entry) => entry.phone !== null).length;
+function validNumbers(input: ParsedInput): PhoneNumber[] {
+  return input.entries.flatMap((entry) => (entry.phone ? [entry.phone] : []));
 }
 
 function noValidNumbersMessage(input: ParsedInput, tr: Translator): string {
-  return tr('cliNoValidNumbers', { invalid: input.entries.length - validCount(input) });
+  return tr('cliNoValidNumbers', { invalid: input.entries.length - validNumbers(input).length });
 }
 
 function parseNonNegative(value: string): number {
@@ -153,11 +171,20 @@ function lockDataDir(dataDir: string): RunLock {
   return acquireRunLock(dataDir);
 }
 
+/** Open the database and, when that upgraded it, say where the previous one was kept (once: the next open finds nothing to upgrade). */
+function openStore(dataDir: string, log: (message: string) => void): Store {
+  const store = Store.open(dataDir);
+  if (store.upgradeBackup !== undefined) {
+    log(`Results database upgraded. The previous database was kept at ${terminalSafe(store.upgradeBackup, DISPLAY_PATH_MAX)}`);
+  }
+  return store;
+}
+
 /** `lockDataDir`, then open the database: nothing opens (or creates) the database before it holds the lock. */
-function openLockedStore(dataDir: string): { store: Store; lock: RunLock } {
+function openLockedStore(dataDir: string, log: (message: string) => void): { store: Store; lock: RunLock } {
   const lock = lockDataDir(dataDir);
   try {
-    return { store: Store.open(dataDir), lock };
+    return { store: openStore(dataDir, log), lock };
   } catch (error) {
     lock.release();
     throw error;
@@ -187,7 +214,7 @@ function openRunLog(dataDir: string, csv: string, count: number): RunLog {
     const logs = readdirSync(dataDir)
       .filter((name) => /^check-.+\.log$/.test(name))
       .sort();
-    for (const stale of logs.slice(0, Math.max(0, logs.length - (RUN_LOG_KEEP - 1)))) {
+    for (const stale of logs.slice(0, Math.max(0, logs.length - RUN_LOG_KEEP))) {
       try {
         unlinkSync(join(dataDir, stale));
       } catch {
@@ -198,6 +225,24 @@ function openRunLog(dataDir: string, csv: string, count: number): RunLog {
     /* listing failed; the log still works */
   }
   return { path, fd, close: () => closeSync(fd) };
+}
+
+/** Streams that already have the handler below. */
+const terminalStreams = new WeakSet<object>();
+
+/**
+ * Closing the terminal window makes every later write to it fail with EIO, possibly before SIGHUP arrives. As an
+ * unhandled stream error that would end the process before the batch in flight is saved and the report written, so it is
+ * ignored: nobody is reading any more. Every other error still ends the process, as without a handler.
+ */
+function outliveTerminal(...streams: unknown[]): void {
+  for (const stream of streams) {
+    if (typeof stream !== 'object' || stream === null || !('on' in stream) || typeof stream.on !== 'function' || terminalStreams.has(stream)) continue;
+    terminalStreams.add(stream);
+    stream.on('error', (error: NodeJS.ErrnoException) => {
+      if (error.code !== 'EIO') throw error;
+    });
+  }
 }
 
 export function createProgram(deps: CliDeps = {}): Command {
@@ -286,34 +331,59 @@ export function createProgram(deps: CliDeps = {}): Command {
         duplicates: input.duplicates,
       }),
     );
+    if (input.someoneElse) log(tr('csvSomeoneElse', { name: safeLabel(input.column) }));
+    const others = describeColumnNumbers(input.titles, input.otherPhoneColumns);
+    if (others !== '') log(tr('cliOtherPhones', { list: others }));
     return input;
   }
 
-  function emitReport(
-    cfg: Config,
-    store: Store,
-    input: ParsedInput,
-    apps: App[],
-    out: string,
-    target: ReportTarget,
-    freshness: ReportFreshness,
-    /** Results the run already holds per app (the scheduler's mirror of the store); absent for `report`, which loads them itself. */
-    stored?: Partial<Record<App, Map<string, StoredResult>>>,
-    /** Extra summary facts from the check run (duration, accounts used). */
-    extras?: SummaryExtras,
-  ): void {
-    const rows = buildReport(store, input.entries, apps, freshness, stored);
-    writeReport(out, rows, target);
-    const tr = translator(loginLanguage(undefined));
-    print(formatSummary(summarize(rows), getPrintUi(cfg), { apps, tr, ...extras }));
-    log(tr('cliReportWritten', { path: shownPath(resolve(out)) }));
+  /**
+   * Apps the report covers. A new file has the apps asked for. Updating an earlier report must not turn answers it had into
+   * `skipped`, so it also keeps every app with saved results for these numbers.
+   */
+  function reportApps(store: Store, input: ParsedInput, asked: App[], out: string): App[] {
+    if (!isPriorReport(out)) return asked;
+    const saved = appsWithResults(store, validNumbers(input));
+    return APPS.filter((app) => asked.includes(app) || saved.includes(app));
   }
 
-  /** Tell the caller a report was written and, on a terminal, close with the "Report saved to ..." box. */
-  function announceReport(cfg: Config, path: string, inconclusive: number): void {
-    deps.onReport?.({ path, inconclusive });
+  /** Print the summary of a report that was just written, for the apps in `extras.apps`. */
+  function printSummary(cfg: Config, summary: ReportSummary, extras: SummaryExtras): void {
+    print(formatSummary(summary, getPrintUi(cfg), { tr: translator(loginLanguage(undefined)), ...extras }));
+  }
+
+  /**
+   * Write the report of a finished check and return where it went. The answers took hours to get and the target was free
+   * when the check started, so a file that changed since is left alone and the report goes beside it. Any other failure
+   * says that the answers themselves are safe.
+   */
+  function writeCheckedReport(out: string, rows: ReportRow[], target: ReportTarget, tr: Translator): string {
+    try {
+      try {
+        writeReport(out, rows, target);
+        return out;
+      } catch (error) {
+        if (!(error instanceof ReportTargetError)) throw error;
+        const moved = freeSibling(out);
+        writeReport(moved, rows, { ...target, force: false });
+        log(tr('cliReportMoved', { path: shownPath(resolve(out)), moved: shownPath(resolve(moved)) }));
+        return moved;
+      }
+    } catch (error) {
+      throw new Error(tr('cliReportNotWritten', { reason: error instanceof Error ? error.message : String(error) }), { cause: error });
+    }
+  }
+
+  /** Whether a closing box follows (drawn here on a rich terminal, or the menu's own message): then nothing else closes the run. */
+  const hasClosing = (cfg: Config): boolean => deps.embedded === true || getUi(cfg).rich;
+
+  /** Say where the report is, tell the caller and, on a rich terminal, close with the "Report saved to ..." box. */
+  function announceReport(cfg: Config, info: WrittenReport): void {
+    deps.onReport?.(info);
+    if (deps.embedded) return;
+    log(translate(loginLanguage(undefined), 'cliReportWritten', { path: shownPath(info.path) }));
     const ui = getUi(cfg);
-    if (ui.rich && !deps.embedded) for (const line of reportBox(ui, loginLanguage(undefined), { path, inconclusive })) log(line);
+    if (ui.rich) for (const line of reportBox(ui, loginLanguage(undefined), info)) log(line);
   }
 
   /** Output safety rules: never the input CSV, never inside the data directory, no silent overwrite. */
@@ -382,7 +452,7 @@ export function createProgram(deps: CliDeps = {}): Command {
           for (const signal of STOP_SIGNALS) process.off(signal, onInterrupt);
         }
         // Account state is touched only after a successful login.
-        const store = Store.open(cfg.dataDir);
+        const store = openStore(cfg.dataDir, log);
         try {
           store.resetAccount(app, options.account);
         } finally {
@@ -412,59 +482,45 @@ export function createProgram(deps: CliDeps = {}): Command {
       const cfg = config();
       const target = reportTarget(cfg, csv, options);
       checkReportTarget(options.out, target);
+      checkReportFolder(options.out);
       const apps = resolveApps(cfg, options.apps);
       const tr = translator(loginLanguage(undefined));
       const input = readInput(csv, options, cfg, tr);
-      if (validCount(input) === 0) throw new Error(noValidNumbersMessage(input, tr));
+      if (validNumbers(input).length === 0) throw new Error(noValidNumbersMessage(input, tr));
       const maxAgeDays = options.maxAge ?? cfg.maxAgeDays;
 
-      const { store, lock } = openLockedStore(cfg.dataDir);
+      const { store, lock } = openLockedStore(cfg.dataDir, log);
       const abort = new AbortController();
-      const numbers = input.entries.flatMap((entry) => (entry.phone ? [entry.phone] : []));
-      const ui = getUi(cfg);
-      const bar = options.progress === 'auto' && ui.rich && display !== undefined;
-      const runLog = bar ? openRunLog(cfg.dataDir, csv, numbers.length) : undefined;
+      let runLog: RunLog | undefined;
+      let progress: ProgressRenderer | undefined;
       const fileLine = (message: string): void => {
         if (runLog !== undefined) writeSync(runLog.fd, `${message}\n`);
       };
-      const progress =
-        options.progress === 'lines'
-          ? new ProgressRenderer({ mode: 'lines', ui, stream: { write: () => undefined }, line: log, now, tr })
-          : bar
-            ? new ProgressRenderer({
-                mode: 'bar',
-                ui,
-                stream: display as DrawStream,
-                line: log,
-                now,
-                tr,
-                title: tr('dashTitle', { file: basename(csv), numbers: numbers.length }),
-                ...(runLog === undefined ? {} : { logPath: runLog.path }),
-              })
-            : display !== undefined && display.isTTY === true
-              ? new ProgressRenderer({ mode: 'plain', ui, stream: { write: () => undefined }, line: log, now, tr })
-              : undefined;
+      const screenAndFile = (message: string): void => {
+        fileLine(message);
+        log(message);
+      };
       // State changes and warnings go to the screen and the run log; routine per-batch lines go to the
       // file alone while the dashboard is up (and to the screen as before on every other tier).
-      const say = progress?.wrapLog((message: string) => {
-        fileLine(message);
-        log(message);
-      }) ?? ((message: string) => {
-        fileLine(message);
-        log(message);
-      });
-      const onInterrupt = () => {
-        if (abort.signal.aborted) {
-          say(tr('cliInterruptTwice'));
-          exit(130);
-          return;
-        }
+      let say = screenAndFile;
+      const stopGently = () => {
+        if (abort.signal.aborted) return;
         const parallel = apps.some((app) => cfg.apps[app].maxParallelAccounts > 1);
         say(parallel ? tr('cliInterruptOnceParallel') : tr('cliInterruptOnce'));
         abort.abort();
       };
-      for (const signal of STOP_SIGNALS) process.on(signal, onInterrupt);
-      const startedAt = now();
+      let asked = false;
+      const onInterrupt = () => {
+        if (asked) {
+          say(tr('cliInterruptTwice'));
+          exit(130);
+          return;
+        }
+        asked = true;
+        stopGently();
+      };
+      // Closing the window can send SIGHUP more than once (zsh passes it on again), so it never counts as a second Ctrl-C.
+      const handlers = { SIGINT: onInterrupt, SIGTERM: onInterrupt, SIGHUP: stopGently };
       const accountsUsed = new Map<App, Set<string>>();
       const recordAccounts = (event: ProgressEvent): void => {
         for (const row of event.accounts ?? []) {
@@ -475,6 +531,32 @@ export function createProgram(deps: CliDeps = {}): Command {
         }
       };
       try {
+        const numbers = validNumbers(input);
+        const covered = reportApps(store, input, apps, options.out);
+        const ui = getUi(cfg);
+        const bar = options.progress === 'auto' && ui.rich && display !== undefined;
+        if (bar) runLog = openRunLog(cfg.dataDir, csv, numbers.length);
+        progress =
+          options.progress === 'lines'
+            ? new ProgressRenderer({ mode: 'lines', ui, stream: { write: () => undefined }, line: log, now, tr })
+            : bar
+              ? new ProgressRenderer({
+                  mode: 'bar',
+                  ui,
+                  stream: display as DrawStream,
+                  line: log,
+                  now,
+                  tr,
+                  title: tr('dashTitle', { file: basename(csv), numbers: numbers.length }),
+                  ...(runLog === undefined ? {} : { logPath: runLog.path }),
+                })
+              : display !== undefined && display.isTTY === true
+                ? new ProgressRenderer({ mode: 'plain', ui, stream: { write: () => undefined }, line: log, now, tr })
+                : undefined;
+        if (progress !== undefined) say = progress.wrapLog(screenAndFile);
+        outliveTerminal(process.stdout, process.stderr, display);
+        for (const signal of STOP_SIGNALS) process.on(signal, handlers[signal]);
+        const startedAt = now();
         const summaries = await runChecks({
           store,
           config: cfg,
@@ -492,44 +574,63 @@ export function createProgram(deps: CliDeps = {}): Command {
           log: say,
           ...(runLog === undefined ? {} : { logDetail: fileLine }),
           tr,
+          lang: loginLanguage(undefined),
           onProgress: (event) => {
             recordAccounts(event);
             progress?.update(event);
           },
         });
+        // The dashboard is gone from here on: write below it, never through it.
         progress?.finish();
+        say = screenAndFile;
         const run = describeRun(summaries, tr, now());
-        for (const line of run.lines) say(line);
-        emitReport(
-          cfg,
+        for (const line of run.lines) (runLog === undefined ? say : fileLine)(line);
+        const rows = buildReport(
           store,
-          input,
-          apps,
-          options.out,
-          target,
-          { now: now(), maxAgeMs: maxAgeDays * DAY_MS },
+          input.entries,
+          covered,
+          { now: now(), maxAgeMs: maxAgeDays * DAY_MS, runStartedAt: startedAt },
           Object.fromEntries(summaries.map((s) => [s.app, s.results])),
-          {
-            durationMs: now() - startedAt,
-            accountsUsed: Object.fromEntries([...accountsUsed].map(([app, names]) => [app, [...names].sort()])),
-          },
         );
+        const report = resolve(writeCheckedReport(options.out, rows, target, tr));
+        const summary = summarize(rows);
+        const kept = covered.filter((app) => !apps.includes(app));
+        if (kept.length > 0) say(tr('cliKeptApps', { apps: kept.join(', ') }));
+        printSummary(cfg, summary, {
+          apps,
+          durationMs: now() - startedAt,
+          accountsUsed: Object.fromEntries([...accountsUsed].map(([app, names]) => [app, [...names].sort()])),
+        });
+        const reportStamp = stampOf(report);
         openRunHistory(cfg.dataDir)?.add({
           at: now(),
           csv,
           apps,
-          rows: input.entries.length,
-          report: resolve(options.out),
+          rows: input.rows,
+          report,
           log: runLog?.path ?? '',
+          column: input.columnNumber,
+          counts: countsOf(summary, apps),
+          ...(reportStamp === undefined ? {} : { reportStamp }),
         });
-        // Exit code is unchanged (0 = the command produced its report); the banner is the warning.
-        for (const line of run.banner) say(ui.bold(ui.red(line)));
-        announceReport(cfg, resolve(options.out), summaries.reduce((total, s) => total + s.inconclusive, 0));
+        // The banner's own lines are its frame and advice; the indented ones are the reasons, app by app.
+        const notes = run.banner.filter((line) => line.startsWith('  ')).map((line) => line.slice(2));
+        if (run.resumeAt !== undefined) notes.push(tr('finalResumeAt', { time: formatLocalTime(run.resumeAt, now()) }));
+        announceReport(cfg, {
+          path: report,
+          inconclusive: summaries.reduce((total, s) => total + s.inconclusive, 0),
+          ...(notes.length === 0 ? {} : { notes }),
+        });
+        // Exit code is unchanged (0 = the command produced its report); the last message is the warning.
+        for (const line of run.banner) {
+          if (hasClosing(cfg)) fileLine(line);
+          else say(line);
+        }
         if (abort.signal.aborted) process.exitCode = 130;
       } finally {
         progress?.finish();
         runLog?.close();
-        for (const signal of STOP_SIGNALS) process.off(signal, onInterrupt);
+        for (const signal of STOP_SIGNALS) process.off(signal, handlers[signal]);
         store.close();
         lock.release();
       }
@@ -547,16 +648,24 @@ export function createProgram(deps: CliDeps = {}): Command {
       const cfg = config();
       const target = reportTarget(cfg, csv, options);
       checkReportTarget(options.out, target);
+      checkReportFolder(options.out);
       const apps = resolveApps(cfg, options.apps);
       const input = readInput(csv, options, cfg, translator(loginLanguage(undefined)));
       const maxAgeMs = (options.maxAge ?? cfg.maxAgeDays) * DAY_MS;
-      const store = Store.open(cfg.dataDir);
+      const store = openStore(cfg.dataDir, log);
       try {
-        emitReport(cfg, store, input, apps, options.out, target, { now: now(), maxAgeMs });
-        announceReport(cfg, resolve(options.out), 0);
+        const covered = reportApps(store, input, apps, options.out);
+        const rows = buildReport(store, input.entries, covered, { now: now(), maxAgeMs });
+        writeReport(options.out, rows, target);
+        const summary = summarize(rows);
+        printSummary(cfg, summary, { apps: covered });
+        announceReport(cfg, {
+          path: resolve(options.out),
+          inconclusive: covered.reduce((total, app) => total + summary.perApp[app].unknown + summary.stale[app], 0),
+        });
         // The report is still written (its invalid rows show what went wrong), but an input without a
         // single valid number must not look like a successful report: same failure as `check`.
-        if (validCount(input) === 0) {
+        if (validNumbers(input).length === 0) {
           log(translator(loginLanguage(undefined))('cliWarnNoValid', { reason: noValidNumbersMessage(input, translator(loginLanguage(undefined))) }));
           process.exitCode = 1;
         }
@@ -570,26 +679,26 @@ export function createProgram(deps: CliDeps = {}): Command {
     .description('List accounts with cooldown, ban state and today\'s usage')
     .action(guarded(async () => {
       const cfg = config();
-      const store = Store.open(cfg.dataDir);
+      const store = openStore(cfg.dataDir, log);
       try {
-        const today = localDay(now());
         const tr = translator(loginLanguage(undefined));
         const header = [tr('cliColApp'), tr('cliColAccount'), tr('cliColState'), tr('cliColUsedToday'), tr('cliColBatchTime')];
         const lines: string[][] = [];
         const recorded = store.listAccounts();
         for (const app of APPS) {
+          const withSession = listAccountNames(cfg, app);
           const names = new Set([
-            ...listAccountNames(cfg, app),
+            ...withSession,
             ...recorded.filter((a) => a.app === app).map((a) => a.name),
           ]);
           for (const name of [...names].sort()) {
-            const state = store.getAccount(app, name);
-            const used = state.day === today ? state.usedToday : 0;
+            const state = refreshDay(store.getAccount(app, name), now());
             let status = tr('cliAccountReady');
-            if (state.disabledReason !== null) status = tr('cliAccountDisabled', { reason: state.disabledReason });
+            if (!withSession.includes(name)) status = tr('cliAccountNoSession');
+            else if (state.disabledReason !== null) status = tr('cliAccountDisabled', { reason: terminalSafe(state.disabledReason, 300) });
             else if (state.cooldownUntil > now()) status = tr('cliAccountCooling', { time: new Date(state.cooldownUntil).toLocaleString('sv-SE') });
             const took = (ms: number | null) => (ms === null ? '-' : `${(ms / 1000).toFixed(1)}s`);
-            lines.push([app, name, status, `${used}/${cfg.apps[app].dailyCap}`, `${took(state.avgBatchMs)} / ${took(state.lastBatchMs)}`]);
+            lines.push([app, name, status, `${state.usedToday}/${cfg.apps[app].dailyCap}`, `${took(state.avgBatchMs)} / ${took(state.lastBatchMs)}`]);
           }
         }
         if (lines.length === 0) {
@@ -597,8 +706,8 @@ export function createProgram(deps: CliDeps = {}): Command {
           return;
         }
         lines.unshift(header);
-        const widths = header.map((_, i) => Math.max(...lines.map((row) => (row[i] ?? '').length)));
-        print(lines.map((row) => row.map((cell, i) => cell.padEnd(widths[i] ?? 0)).join('  ').trimEnd()).join('\n'));
+        const widths = header.map((_, i) => Math.max(...lines.map((row) => displayWidth(row[i] ?? ''))));
+        print(lines.map((row) => row.map((cell, i) => padDisplay(cell, widths[i] ?? 0)).join('  ').trimEnd()).join('\n'));
       } finally {
         store.close();
       }
@@ -612,7 +721,7 @@ export function createProgram(deps: CliDeps = {}): Command {
       assertAccountName(account);
       const cfg = config();
       // Same exclusive lock as `check`/`login`: a reset must not change account state under a running check.
-      const { store, lock } = openLockedStore(cfg.dataDir);
+      const { store, lock } = openLockedStore(cfg.dataDir, log);
       try {
         if (!store.resetAccount(app, account)) {
           log(translator(loginLanguage(undefined))('cliNoResetState', { app, account }));
@@ -651,6 +760,7 @@ export function createProgram(deps: CliDeps = {}): Command {
         resolveAdapter: deps.resolveAdapter,
         deep: options.deep === true,
         listDevices: adbDevices,
+        openStore: (dataDir) => openStore(dataDir, log),
         env,
       });
       print(formatDoctor(checks));
@@ -690,6 +800,7 @@ function menuHost(io: PromptIo, deps: CliDeps, flags: { langFlag?: string; theme
   const home = env[HOME_ENV] || undefined;
   const lifecycle = deps.lifecycleDir ?? lifecycleDir(env.HOME || undefined);
   const appHome = home === undefined ? undefined : resolve(home);
+  const log = deps.log ?? ((message: string) => console.error(message));
   const languageFile = appHome === undefined ? undefined : join(appHome, LANG_FILE);
   return {
     io,
@@ -710,6 +821,27 @@ function menuHost(io: PromptIo, deps: CliDeps, flags: { langFlag?: string; theme
       }
     },
     configFile: () => configFilePath(undefined, home),
+    now: deps.now ?? Date.now,
+    readStore: (cfg, read) => {
+      // Looking must not create the database: a home without one is how the menu knows nothing has run yet.
+      if (!existsSync(join(cfg.dataDir, 'checker.db'))) return undefined;
+      try {
+        const hold = acquireLifecycleShared(lifecycle);
+        try {
+          const store = openStore(cfg.dataDir, log);
+          try {
+            return read(store);
+          } finally {
+            store.close();
+          }
+        } finally {
+          hold.release();
+        }
+      } catch {
+        // Being installed over, or a damaged database: the command the user picks next explains it.
+        return undefined;
+      }
+    },
     saveTelegramCredentials: (apiId, apiHash) => {
       // Same exclusion and home validation as every other write in the app home.
       const hold = acquireLifecycleShared(lifecycle);

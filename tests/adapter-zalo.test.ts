@@ -3,11 +3,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LoginQRCallbackEventType, ZaloApiError } from 'zca-js';
+import { DEFAULT_APPS } from '../src/config.ts';
 import { qrMatrix } from '../src/qr.ts';
 import { qrPng } from './helpers/png.ts';
 import type * as ZcaJs from 'zca-js';
 import { zaloAdapter } from '../src/adapters/zalo.ts';
-import { AccountBanned, RateLimited, type AdapterContext, type PhoneNumber } from '../src/types.ts';
+import { AccountBanned, LookupFailed, RateLimited, type AdapterContext, type PhoneNumber } from '../src/types.ts';
 
 // Test double for the zca-js client only; ZaloApiError and the QR event enum are real.
 const fake = vi.hoisted(() => ({
@@ -15,11 +16,15 @@ const fake = vi.hoisted(() => ({
   loginError: undefined as undefined | Error,
   loginQR: undefined as undefined | ((options: { qrPath: string }, callback: (event: unknown) => void) => Promise<unknown>),
   loginCalls: [] as unknown[],
+  options: undefined as undefined | { polyfill?: typeof fetch },
 }));
 
 vi.mock('zca-js', async (importOriginal) => {
   const real = await importOriginal<typeof ZcaJs>();
   class FakeZalo {
+    constructor(options: { polyfill?: typeof fetch }) {
+      fake.options = options;
+    }
     async login(credentials: unknown) {
       fake.loginCalls.push(credentials);
       if (fake.loginError) throw fake.loginError;
@@ -35,6 +40,7 @@ vi.mock('zca-js', async (importOriginal) => {
 
 const A: PhoneNumber = { e164: '+84901234567', country: 'VN' };
 const B: PhoneNumber = { e164: '+84912345678', country: 'VN' };
+const C: PhoneNumber = { e164: '+84923456789', country: 'VN' };
 const SG: PhoneNumber = { e164: '+6591234567', country: 'SG' };
 
 const CREDENTIALS = { imei: 'imei-1', userAgent: 'UA/1.0', cookie: [{ key: 'a', value: 'b' }], language: 'vi' };
@@ -154,6 +160,33 @@ describe('zalo check()', () => {
     expect([...(error as RateLimited).partial]).toEqual([[A.e164, 'yes']]);
   });
 
+  it.each([
+    ['code 221', new ZaloApiError('Vượt quá số request cho phép', 221)],
+    ['code 221 with a text we have not seen', new ZaloApiError('???', 221)],
+    ['the search lock, which came without a known code', new ZaloApiError('Tìm số điện thoại quá nhiều lần')],
+    ['the same text inside a sentence, other case and blanks', new ZaloApiError('Bạn đã TÌM SỐ  ĐIỆN THOẠI quá nhiều lần. Vui lòng thử lại sau.', 999)],
+    ['the same text in decomposed Unicode', new ZaloApiError('Tìm số điện thoại quá nhiều lần'.normalize('NFD'))],
+  ])('throws RateLimited for Zalo\'s own throttle inside an HTTP 200: %s', async (_name, failure) => {
+    fake.findUser = async (phone) => {
+      if (phone === '84901234567') return { uid: '1' };
+      throw failure;
+    };
+    const error = await (await session()).check([A, B]).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(RateLimited);
+    expect([...(error as RateLimited).partial]).toEqual([[A.e164, 'yes']]);
+    // No wait time is known, so the scheduler applies the long rate-limit rest.
+    expect((error as RateLimited).retryAfterMs).toBeUndefined();
+  });
+
+  it('gives the reasons in the language of the run when it has one', async () => {
+    saveCredentials();
+    fake.findUser = async () => {
+      throw new ZaloApiError('Vượt quá số request cho phép', 221);
+    };
+    const s = await zaloAdapter.open({ ...ctx(), lang: 'vi' });
+    await expect(s.check([A])).rejects.toThrow('Zalo báo tài khoản này đã tìm quá nhiều số điện thoại');
+  });
+
   it.each(['Request failed with status code 401', 'Request failed with status code 403', 'Đăng nhập thất bại'])(
     'throws AccountBanned when the session is rejected ("%s")',
     async (message) => {
@@ -173,13 +206,114 @@ describe('zalo check()', () => {
     expect(logs.join('\n')).toContain('+8490****567');
   });
 
+  it.each([
+    ['an ordinary error', 'Request failed with status code 500', LookupFailed],
+    ['a throttle', 'Request failed with status code 429', RateLimited],
+    ['a rejected session', 'Request failed with status code 401', AccountBanned],
+  ])('keeps the answers before %s and names the numbers it did not ask about', async (_name, message, kind) => {
+    const queried: string[] = [];
+    fake.findUser = async (phone) => {
+      queried.push(phone);
+      if (phone === '84901234567') return { uid: '1' };
+      throw new ZaloApiError(message);
+    };
+    const error = await (await session()).check([A, SG, B, C]).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(kind);
+    expect(error).toMatchObject({ partial: new Map([[A.e164, 'yes']]), unasked: [SG.e164, C.e164] });
+    expect(queried).toEqual(['84901234567', '84912345678']);
+  });
+
   it('does not guess when the response has neither error nor uid', async () => {
     fake.findUser = async () => ({});
     await expect((await session()).check([A])).rejects.toThrow(/not understood/);
   });
 });
 
+describe('zalo time limits', () => {
+  const limits: number[] = [];
+  let sent: RequestInit | undefined;
+
+  beforeEach(() => {
+    limits.length = 0;
+    sent = undefined;
+    const real = AbortSignal.timeout.bind(AbortSignal);
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+      limits.push(ms);
+      return real(ms);
+    });
+    vi.stubGlobal('fetch', async (_input: unknown, init?: RequestInit) => {
+      sent = init;
+      return new Response('{}');
+    });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('puts 30 s on every request of the library and leaves the scan and the confirmation enough time', async () => {
+    saveCredentials();
+    await zaloAdapter.open(ctx());
+    const limited = fake.options?.polyfill as typeof fetch;
+    await limited('https://friend.example/api/friend/profile/get', { method: 'GET' });
+    expect(sent?.method).toBe('GET');
+    expect(sent?.signal).toBeInstanceOf(AbortSignal);
+    await limited('https://id.zalo.me/account/authen/qr/waiting-scan');
+    await limited('https://id.zalo.me/account/authen/qr/waiting-confirm');
+    expect(limits).toEqual([30_000, 180_000, 180_000]);
+  });
+
+  it('still lets the library cancel a request itself', async () => {
+    saveCredentials();
+    await zaloAdapter.open(ctx());
+    const own = new AbortController();
+    await (fake.options?.polyfill as typeof fetch)('https://id.zalo.me/x', { signal: own.signal });
+    expect(sent?.signal?.aborted).toBe(false);
+    own.abort();
+    expect(sent?.signal?.aborted).toBe(true);
+  });
+
+  it('reports a request that ran into the limit in plain words, for a lookup and for a saved login', async () => {
+    const timeout = new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+    saveCredentials();
+    fake.findUser = async () => {
+      throw timeout;
+    };
+    const s = await zaloAdapter.open(ctx());
+    await expect(s.check([A])).rejects.toThrow('Zalo did not answer within 30 seconds');
+    fake.loginError = timeout;
+    await expect(zaloAdapter.open(ctx())).rejects.toThrow('Zalo did not answer within 30 seconds');
+  });
+});
+
+describe('zalo default pace', () => {
+  it('stays at the one daily volume a user reported a search lock for', () => {
+    expect(DEFAULT_APPS.zalo.dailyCap).toBeLessThanOrEqual(30);
+  });
+});
+
 describe('zalo login()', () => {
+  it.each(["Can't login", 'Cannot get session, login failed', 'Đăng nhập thất bại'])('turns the library\'s "%s" into a next step, in the language of the login', async (message) => {
+    const failure = new ZaloApiError(message);
+    fake.loginQR = async () => {
+      throw failure;
+    };
+    const error = await zaloAdapter.login({ ...ctx(), lang: 'vi' }).catch((e: unknown) => e);
+    expect(error).not.toBeInstanceOf(AccountBanned);
+    expect((error as Error).message).toContain(`Đăng nhập Zalo chưa hoàn tất (${message})`);
+    expect((error as Error).message).toContain('xác nhận mật khẩu');
+    expect((error as Error).cause).toBe(failure);
+  });
+
+  it('does not print the raw server answer zca-js appends to some errors', async () => {
+    fake.loginQR = async () => {
+      throw new ZaloApiError('QRCode login failed.\nResponse: {"data":{"token":"secret-token"}}');
+    };
+    const error = await zaloAdapter.login(ctx()).catch((e: unknown) => e);
+    expect((error as Error).message).toContain('(QRCode login failed.)');
+    expect((error as Error).message).not.toContain('secret-token');
+  });
+
   it('saves the QR login data with mode 600 and removes the QR image', async () => {
     fake.loginQR = async ({ qrPath }, callback) => {
       writeFileSync(qrPath, 'png');

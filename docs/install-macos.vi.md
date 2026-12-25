@@ -6,7 +6,7 @@ Tài liệu này dành cho người **không cần biết lập trình**. Làm l
 
 > **Đọc trước khi dùng.** phone-app-checker kiểm tra một danh sách số điện thoại xem có tài khoản Telegram, WhatsApp, Zalo, Viber, LINE, Threema hay Matrix hay không. Telegram, WhatsApp, Zalo, LINE và Viber được tra cứu bằng các cách *không chính thức* – cách dùng này **vi phạm điều khoản sử dụng** của các ứng dụng đó, và tài khoản dùng để kiểm tra có thể bị giới hạn hoặc bị khóa. Threema và Matrix dùng giao diện tra cứu chính thức, nhưng mỗi lần tra cứu vẫn gửi một mã băm của số điện thoại tới Threema hoặc tới máy chủ định danh Matrix. Chỉ dùng **SIM/tài khoản riêng, chấp nhận mất**; tuyệt đối không dùng số cá nhân hay số đang phục vụ kinh doanh. Chỉ kiểm tra số của người đã đồng ý được liên hệ – công cụ **không** tự kiểm tra sự đồng ý đó. Xem thêm mục 11.
 >
-> Bản này được kiểm thử tự động trên máy phát triển (macOS 27, Apple Silicon). Với tài khoản thật, mới chỉ **WhatsApp** được chạy thử một lần (đăng nhập bằng mã ghép đôi và vài lượt tra cứu); **Telegram, Zalo, Viber, LINE, Threema, Matrix chưa được kiểm chứng trên nền tảng thật**, chưa chạy thử trên Mac của bạn và chưa chạy thử trên macOS 13.5. Một kết quả `yes` / `not_found` chỉ là **quan sát tại một thời điểm** – không xác nhận người đó là ai, tài khoản còn hoạt động hay không, hay hiện giờ vẫn như vậy – nên phải đối chiếu thủ công như mục 12 trước khi tin dùng.
+> Bản này được kiểm thử tự động trên máy phát triển (macOS 27, Apple Silicon). Với tài khoản thật, mới chỉ **WhatsApp** được chạy thử một lần (đăng nhập bằng mã ghép đôi và vài lượt tra cứu, với bản 0.1.0; phần đọc câu trả lời của WhatsApp đã thay đổi từ đó và chưa được thử lại với tài khoản thật); **Telegram, Zalo, Viber, LINE, Threema, Matrix chưa được kiểm chứng trên nền tảng thật**, chưa chạy thử trên Mac của bạn và chưa chạy thử trên macOS 13.5. Một kết quả `yes` / `not_found` chỉ là **quan sát tại một thời điểm** – không xác nhận người đó là ai, tài khoản còn hoạt động hay không, hay hiện giờ vẫn như vậy – nên phải đối chiếu thủ công như mục 12 trước khi tin dùng.
 
 ## Cách dùng nhanh: cài đặt, rồi chỉ cần gõ `phone-app-checker`
 
@@ -17,15 +17,17 @@ Tài liệu này dành cho người **không cần biết lập trình**. Làm l
    phone-app-checker
    ```
 
-3. Một **menu** hiện ra (khung tên + phiên bản, dòng `Accounts ready:` cho biết app nào đã có tài khoản, rồi danh sách). Mặc định menu bằng **tiếng Anh**; muốn tiếng Việt, bấm `L`, chọn `2` (Tiếng Việt), lựa chọn được nhớ cho lần sau (xem "Ngôn ngữ của menu" ngay dưới). **Dùng phím mũi tên ↑ ↓ rồi Enter**, hoặc bấm thẳng số của dòng (`1`–`7`, `L`, `0`) không cần Enter. **Phím `b` để quay lại** ở mọi câu hỏi (`q` và `Esc` cũng vậy trong danh sách), còn Enter nhận câu trả lời mặc định hiện trong dòng nhắc. Làm xong mỗi việc menu tự quay lại (Ctrl-C hoặc Ctrl-D cũng thoát gọn). Nếu Terminal không hỗ trợ màu hoặc phím mũi tên (ví dụ đặt `NO_COLOR` hoặc `TERM=dumb`), hoặc bạn chạy chương trình với `--plain`, menu tự chuyển về kiểu cũ: gõ số rồi Enter:
+3. Một **menu** hiện ra (khung tên + phiên bản, dòng `Accounts ready:` cho biết tài khoản của từng app đang sẵn sàng, đang nghỉ hay bị vô hiệu, rồi danh sách). Mặc định menu bằng **tiếng Anh**; muốn tiếng Việt, bấm `L`, chọn `2` (Tiếng Việt), lựa chọn được nhớ cho lần sau (xem "Ngôn ngữ của menu" ngay dưới). **Dùng phím mũi tên ↑ ↓ rồi Enter**, hoặc bấm thẳng số của dòng (`1`–`7`, `L`, `0`) không cần Enter. **Phím `b` để quay lại** ở mọi câu hỏi (`q` và `Esc` cũng vậy trong danh sách), còn Enter nhận câu trả lời mặc định hiện trong dòng nhắc. Làm xong mỗi việc menu tự quay lại (Ctrl-C hoặc Ctrl-D cũng thoát gọn). Nếu Terminal không hỗ trợ màu hoặc phím mũi tên (ví dụ đặt `NO_COLOR` hoặc `TERM=dumb`), hoặc bạn chạy chương trình với `--plain`, menu tự chuyển về kiểu cũ: gõ số rồi Enter.
+
+   **Trước khi kiểm tra danh sách thật, hãy bắt đầu với khoảng 20 số mà bạn đã biết chắc câu trả lời** (mục 12). Chỉ khi đối chiếu như vậy bạn mới biết kết quả có đáng tin hay không.
 
    | Số | Việc (tên trên menu tiếng Anh → tiếng Việt) |
    | --- | --- |
-   | 1 | `Check a CSV file` = Kiểm tra file CSV: **kéo file CSV từ Finder thả vào cửa sổ Terminal**, hoặc chọn một trong **5 file dùng gần nhất**, rồi Enter. Menu hiện **bản xem trước** (đọc cột nào, bao nhiêu số dùng được, những quốc gia nào) và hỏi xác nhận. Sau đó đánh dấu các ứng dụng bằng **phím cách (Space)** rồi Enter, và chọn nơi lưu báo cáo (mặc định `report.csv` cạnh file CSV; nếu đã có file cùng tên, menu hỏi trước khi ghi đè). Chưa đăng nhập tài khoản nào thì menu báo và đề nghị đăng nhập luôn. Trong danh sách file, `c` xóa danh sách và ngừng ghi nhớ file. |
+   | 1 | `Check a CSV file` = Kiểm tra file CSV: **kéo file CSV từ Finder thả vào cửa sổ Terminal**, hoặc chọn một trong **5 file dùng gần nhất**, rồi Enter. Menu hiện **bản xem trước** (đọc cột nào, bao nhiêu số dùng được, những quốc gia nào, và các cột có đánh số) rồi hỏi xác nhận; nếu menu chọn nhầm cột, gõ số của cột đúng. Nếu cột khác cũng có số điện thoại, menu nêu tên các cột đó: hãy chắc chắn đang dùng cột của những người đã đồng ý. Sau đó đánh dấu các ứng dụng bằng **phím cách (Space)** rồi Enter, và chọn nơi lưu báo cáo (mặc định là `<tên danh sách>-report.csv` cạnh file CSV, ví dụ `customers-report.csv`). Nếu đó là báo cáo cũ của chính danh sách này (mọi số trong báo cáo đều có trong danh sách, và báo cáo không được tạo từ file hay cột số điện thoại khác), menu cập nhật luôn mà không hỏi, và vẫn giữ kết quả đã lưu của các app bạn không chọn lần này. Với bất kỳ file nào khác đã có sẵn, menu hỏi trước khi ghi đè. Chưa đăng nhập tài khoản nào thì menu báo và đề nghị đăng nhập luôn. Trong danh sách file, `c` xóa danh sách và ngừng ghi nhớ file. |
    | 2 | `Log in an app account` = Đăng nhập tài khoản app: chọn ứng dụng và đặt tên tài khoản (Enter = `default`). WhatsApp và Telegram hỏi thêm cách đăng nhập (quét QR, hoặc mã ghép đôi / số điện thoại + mã); Telegram hỏi `api_id`/`api_hash` một lần và tự lưu vào file cấu hình (mục 6.1). Mã QR hiện ngay trong cửa sổ (mục 6.0). |
-   | 3 | `View logged-in accounts` = Xem tài khoản đã đăng nhập (lệnh `accounts`). |
-   | 4 | `Rebuild the latest report` = Dựng lại báo cáo từ kết quả đã lưu (lệnh `report`), không kiểm tra thêm. |
-   | 5 | `View run history` = Xem lịch sử kiểm tra: 20 lần `check` gần nhất, mới trước. Enter hiện lại bảng tóm tắt của lần đó (đọc lại từ file báo cáo) và `o` mở báo cáo trong Finder; nếu báo cáo không còn thì menu đề nghị mở file nhật ký của lần chạy. Các lần chạy được ghi trong `runs.json` trong thư mục dữ liệu (quyền 600, ghi nguyên tử). |
+   | 3 | `View logged-in accounts` = Xem tài khoản đã đăng nhập (lệnh `accounts`), rồi chọn từng tài khoản. Phím `r` trên tài khoản đang nghỉ cho biết vì sao nó phải nghỉ và hỏi lại trước khi bỏ qua thời gian nghỉ (nên để nó nghỉ); trên tài khoản bị vô hiệu thì menu gợi ý đăng nhập lại. Phím `l` để đăng nhập lại. |
+   | 4 | `Rebuild the latest report` = Dựng lại báo cáo từ kết quả đã lưu (lệnh `report`), không kiểm tra thêm. Báo cáo gồm mọi app đã có kết quả lưu cho danh sách, kể cả khi tài khoản của app đó không còn. |
+   | 5 | `View run history` = Xem lịch sử kiểm tra: 20 lần `check` gần nhất, mới trước. Enter hiện lại bảng tóm tắt của chính lần đó và `o` hiện báo cáo trong Finder. Nếu file báo cáo đã thay đổi sau lần chạy, màn hình sẽ nói rõ; nếu báo cáo không còn, bảng tóm tắt vẫn hiện và menu chỉ ra file nhật ký của lần chạy. Các lần chạy được ghi trong `runs.json` trong thư mục dữ liệu (quyền 600, chỉ có số đếm, không có số điện thoại). |
    | 6 | `Guide / warnings` = Hướng dẫn và cảnh báo ngắn (cần sự đồng ý của người có số; `not_found` có thể do họ ẩn số; LINE chỉ có nghĩa với HK/JP/KR/TW/TH; Zalo chỉ số Việt Nam; nguy cơ tài khoản bị khóa). |
    | 7 | `Settings` = Cài đặt: đổi giao diện màu (`auto` / `dark` / `light` / `high-contrast`, lưu vào file cấu hình), đổi ngôn ngữ menu, xóa danh sách file gần đây và ngừng ghi nhớ; đồng thời hiển thị đường dẫn file cấu hình và thư mục dữ liệu. |
    | L | `Language / Ngôn ngữ / …` = đổi ngôn ngữ của menu (xem ngay dưới). |
@@ -35,11 +37,11 @@ Tài liệu này dành cho người **không cần biết lập trình**. Làm l
 
    **Ngôn ngữ của menu.** Menu **mặc định bằng tiếng Anh** (kể cả trên máy dùng tiếng Việt). Gõ `L` rồi Enter để chọn: `1` English, `2` Tiếng Việt, `3` Bahasa Indonesia, `4` Bahasa Melayu, `5` 한국어, `6` 简体中文. Menu đổi ngôn ngữ ngay và nhớ lựa chọn cho lần mở sau (lưu trong file `menu-language` ở thư mục dữ liệu `~/Library/Application Support/phone-app-checker`; file này bị xóa cùng thư mục khi gỡ cài đặt kèm `--purge-data`). Muốn đổi tạm mà không lưu: `phone-app-checker --lang vi`, hoặc đặt biến môi trường `PHONE_APP_CHECKER_LANG=vi` (thứ tự ưu tiên: `--lang` → biến môi trường → lựa chọn đã lưu → tiếng Anh; giá trị không hợp lệ cho ra tiếng Anh, không báo lỗi). Mã ngôn ngữ: `en`, `vi`, `id`, `ms`, `ko`, `zh`. Nếu menu đang ở ngôn ngữ bạn không đọc được, dòng `L. Language / Ngôn ngữ / Bahasa / 언어 / 语言` luôn có ở mọi màn hình menu; chỉ cần gõ `L`.
 
-   > **Trung thực về bản dịch:** tiếng Anh và tiếng Việt là bản chính của menu. Các bản **Bahasa Indonesia, Bahasa Melayu, 한국어, 简体中文 là bản dịch nháp đầu tiên do máy dịch, chưa được người bản ngữ xem lại**; có thể có chỗ sai hoặc không tự nhiên. Chỉ dịch menu của chương trình: các thông báo của lệnh `doctor`, `check`, `login`… vẫn bằng tiếng Anh, và tài liệu này vẫn là tiếng Việt. Nếu bạn là người bản ngữ và thấy chỗ sai, hãy báo để sửa.
+   > **Trung thực về bản dịch:** tiếng Anh và tiếng Việt là bản chính của menu. Các bản **Bahasa Indonesia, Bahasa Melayu, 한국어, 简体中文 là bản dịch nháp đầu tiên do máy dịch, chưa được người bản ngữ xem lại**; có thể có chỗ sai hoặc không tự nhiên. Menu, các màn hình đăng nhập và thông báo của `check`, `report`, `accounts` đều được dịch; riêng `doctor` vẫn bằng tiếng Anh. Tài liệu này trích màn hình tiếng Anh vì đó là ngôn ngữ mặc định. Nếu bạn là người bản ngữ và thấy chỗ sai, hãy báo để sửa.
 
    **Bạn sẽ thấy gì trên từng màn hình** (đây là bản chụp chữ từ lần chạy thử tự động trong cửa sổ 80x24; chỉ là hình minh họa, **chưa** chạy với tài khoản thật; màu và biểu tượng thấy trên Terminal thật):
 
-   - *Menu chính*: khung tên + phiên bản, trạng thái từng app (`✔` đã có tài khoản và số lượng, `○` chưa), danh sách dòng, dòng nhắc phím ở cuối.
+   - *Menu chính*: khung tên + phiên bản, trạng thái từng app (`✔` tài khoản sẵn sàng và số lượng, `◷ … resting until 16:32` đang nghỉ, `✖ … disabled` bị vô hiệu, `○` chưa có), danh sách dòng, dòng nhắc phím ở cuối.
 
      ```text
      ╭─ Phone App Checker 0.3.0 ─────────────────────────────────────────────
@@ -55,18 +57,24 @@ Tài liệu này dành cho người **không cần biết lập trình**. Làm l
      ↑↓ move · Enter select · q quit · 1-7, L, 0
      ```
 
-   - *Đăng nhập Telegram* (menu `2` → Telegram): trước khi hỏi bất cứ điều gì, màn hình cho biết **3 bước** và **vì sao cần khóa**: Telegram bắt buộc mọi chương trình đăng nhập phải có `api_id` / `api_hash` (miễn phí, chỉ tạo một lần, mỗi người tự tạo; công cụ này không kèm khóa dùng chung vì vi phạm quy định của Telegram và dễ bị khóa tài khoản). **Mã QR chỉ hiện ở Bước 3, ngay sau khi lưu khóa.** Nếu khóa đã có sẵn, màn hình ghi `API keys found` và nhảy thẳng tới Bước 3.
+   - *Đăng nhập Telegram* (menu `2` → Telegram): có **3 bước**, lần lượt hiện ra từng bước một; màn hình đầu tiên giải thích **vì sao cần khóa**: Telegram bắt buộc mọi chương trình đăng nhập phải có `api_id` / `api_hash` (miễn phí, chỉ tạo một lần, mỗi người tự tạo; công cụ này không kèm khóa dùng chung vì vi phạm quy định của Telegram và dễ bị khóa tài khoản). **Mã QR chỉ hiện ở Bước 3, ngay sau khi lưu khóa.** Nếu khóa đã có sẵn, màn hình ghi `API keys found` và nhảy thẳng tới Bước 3.
 
      ```text
-       Step 1/3 - Get your free Telegram API keys (one-time)
-       Step 2/3 - Save the keys
-       Step 3/3 - Scan the QR code (or enter phone + code)
-     Why keys? Telegram requires them from every program that logs in to Telegram.
-     The QR code appears in Step 3, right after the keys are saved.
-     Account name (Enter = default):
+     Step 1/3 - Get your free Telegram API keys (one-time)
+     Telegram needs an api_id and an api_hash (obtained once, free):
+       1) Open https://my.telegram.org/apps and sign in with the phone number of the
+       account used for checking.
+       ...
+       Why keys? Telegram requires them from every program that logs in to Telegram.
+       The QR code appears in Step 3, right after the keys are saved.
+     Open https://my.telegram.org/apps in your browser now? (y/N; y = yes, n = no):
+     Account name (Enter = default, b = back):
+     Step 2/3 - Save the keys
+     ...
+     Step 3/3 - Scan the QR code (or enter phone + code)
      ```
 
-     Bước 1 in địa chỉ <https://my.telegram.org/apps>, nói điền gì vào form (`App title` và `Short name` tùy ý, `Platform: Other`) và hỏi `Open https://my.telegram.org/apps in your browser now? (Y/n …)`: chỉ khi bạn trả lời **y** thì Mac mới mở trình duyệt (một địa chỉ cố định, chỉ trong Terminal thật). Bước 2 hỏi `api_id` (chỉ chữ số) rồi `api_hash` (32 ký tự `0-9` `a-f`; khi gõ/dán chỉ hiện `••••`, không hiện giá trị thật). Gõ sai thì có thông báo dễ hiểu (dán nhầm `api_hash` vào ô `api_id` và ngược lại, sai độ dài…). Gõ `b` hoặc Enter ở các ô này để quay lại. Bước 3: chọn quét QR hoặc số điện thoại + mã; quét xong màn hình ghi tên tài khoản đã liên kết kèm số điện thoại **đã che bớt** (không bao giờ hiện phiên đăng nhập).
+     Bước 1 in địa chỉ <https://my.telegram.org/apps>, nói điền gì vào form (`App title` và `Short name` tùy ý, `Platform: Other`) và hỏi `Open https://my.telegram.org/apps in your browser now? (y/N; y = yes, n = no)`: chỉ khi bạn trả lời **y** thì Mac mới mở trình duyệt, còn Enter nghĩa là không (một địa chỉ cố định, chỉ trong Terminal thật). Tiếp theo, bạn đặt tên cho tài khoản. Bước 2 hỏi `api_id` (chỉ chữ số) rồi `api_hash` (32 ký tự `0-9` `a-f`; khi gõ/dán chỉ hiện `••••`, không hiện giá trị thật). Gõ sai thì có thông báo dễ hiểu (dán nhầm `api_hash` vào ô `api_id` và ngược lại, sai độ dài…). Gõ `b` hoặc Enter ở các ô này để quay lại. Bước 3: chọn quét QR hoặc số điện thoại + mã; quét xong màn hình ghi tên tài khoản đã liên kết kèm số điện thoại **đã che bớt** (không bao giờ hiện phiên đăng nhập).
 
    - *Chờ quét QR / kết nối*: dòng quay `⠋ Connecting to Telegram...` và `⠋ Waiting for you to scan the code...` (chỉ trên Terminal; khi chạy qua pipe hoặc ghi log không in gì thêm).
    - *Telegram từ chối*: mỗi lỗi là một câu dễ hiểu, ví dụ `Telegram rejected the api_id / api_hash (API_ID_INVALID). Copy both values again from https://my.telegram.org/apps, …`; `FLOOD_WAIT` cho biết phải đợi bao lâu.
@@ -89,23 +97,26 @@ Tài liệu này dành cho người **không cần biết lập trình**. Làm l
      ╰──────────────────────────────────────────────────────────────────────────────
      ```
 
-     `0y 4nf 0u` nghĩa là 0 yes, 4 not_found, 0 unknown. Dòng được tô màu theo trạng thái (working và done xanh lá, cooldown vàng, disabled đỏ, chờ không việc mờ) và dòng chú giải ngay dưới liệt kê từng biểu tượng: `◷` **chỉ** nghĩa là đang nghỉ — cooldown hoặc chờ có giờ chạy lại rõ ràng — còn tài khoản chờ thường hiện `○`. Tài khoản đang nghỉ hiện giờ địa phương nó chạy lại (ví dụ `resting until 14:05`). Bảng tự thu gọn khi cửa sổ thấp. Trên Terminal thường (`--plain`, `NO_COLOR`) các thông tin đó được in thành từng dòng có giờ, ví dụ `05:54 progress 100% 7/7 | telegram 4/4, zalo 3/3`. Ctrl-C một lần: dừng gọn và lưu báo cáo. File nhật ký (`check-<timestamp>.log` trong thư mục dữ liệu, giữ 5 file mới nhất) chứa các dòng chi tiết từng lô.
+     `0y 4nf 0u` nghĩa là 0 yes, 4 not_found, 0 unknown. Dòng được tô màu theo trạng thái (working và done xanh lá, cooldown vàng, disabled đỏ, chờ không việc mờ) và dòng chú giải ngay dưới liệt kê từng biểu tượng: `◷` **chỉ** nghĩa là đang nghỉ — cooldown hoặc chờ có giờ chạy lại rõ ràng — còn tài khoản chờ thường hiện `○`. Tài khoản đang nghỉ hiện giờ địa phương nó chạy lại (ví dụ `resting until 14:05`). Khi chạy xong, bảng này biến mất và nhường chỗ cho phần tóm tắt. Bảng tự thu gọn khi cửa sổ thấp. Trên Terminal thường (`--plain`, `NO_COLOR`) các thông tin đó được in thành từng dòng có giờ, ví dụ `05:54 progress 100% 7/7 | telegram 4/4, zalo 3/3`. Bấm Ctrl-C một lần: chương trình làm nốt lô đang chạy, dừng lại và lưu báo cáo. Đó là dừng bình thường, không phải lỗi. File nhật ký (`check-<timestamp>.log` trong thư mục dữ liệu, giữ 5 file mới nhất) chứa các dòng chi tiết từng lô.
    - *Tóm tắt*: `Done in 3 s · 4 numbers · 0 unfinished`, bảng có màu (`yes` xanh lá, `not_found` vàng, `invalid` đỏ, `unknown`/`skipped` mờ), `Accounts used: telegram a · zalo z`, rồi khung cuối. Sau đó bấm Enter để về menu, hoặc `o` để hiện báo cáo trong Finder.
    - *Khung kết quả* (dòng in cuối cùng):
 
      ```text
-     ╭─ Report saved to /tmp/ux/report.csv ──────────────────────────────
-     │ ⚠ INCOMPLETE: the report is NOT final. Numbers without a fresh
-     │ answer: 18.
+     ╭─ Report saved to /tmp/ux/customers-report.csv ────────────────────────
+     │ ⚠ INCOMPLETE: the report is NOT final. Lookups without a fresh answer:
+     │ 2.
+     │ zalo: 2 inconclusive (1 attempted, 1 conclusive)
+     │   - daily cap: every usable account reached its daily limit
+     │ More numbers can be checked from 25 Dec 00:00.
      │ Run the same check again with the same file to continue; finished
      │ numbers are not repeated.
      │
      │ Next: open the file with Excel or Numbers (double-click it).
-     │ To show it in Finder, type: open -R '/tmp/ux/report.csv'
-     ╰───────────────────────────────────────────────────────────────────
+     │ To show it in Finder, type: open -R '/tmp/ux/customers-report.csv'
+     ╰───────────────────────────────────────────────────────────────────────
      ```
 
-     Nếu mọi số đã có kết quả thì khung màu xanh và không có phần `INCOMPLETE`; nếu còn số chưa có kết quả thì khung màu vàng, dòng cảnh báo **đậm, đỏ**, và báo cáo **chưa phải bản cuối**: chạy lại đúng lệnh cũ để tiếp tục (số đã xong không bị hỏi lại). Đường dẫn quá dài được cắt bên trái (`…/Khách hàng/report.csv`) để khung không bị gãy; đường dẫn đầy đủ nằm ở dòng `Report written to …` ngay phía trên.
+     Một *lượt kiểm* (lookup) là một số điện thoại trên một app. Nếu mọi lượt đều có kết quả thì khung màu xanh và không có phần `INCOMPLETE`; nếu còn thiếu thì khung màu vàng, ghi lý do của từng app và giờ có thể kiểm tra tiếp, dòng cảnh báo **đậm, đỏ**, và báo cáo **chưa phải bản cuối**: chạy lại đúng lệnh cũ để tiếp tục (số đã xong không bị hỏi lại). Đường dẫn quá dài được cắt bên trái (`…/Khách hàng/report.csv`) để khung không bị gãy; khi đó dòng cuối ghi đường dẫn đầy đủ thay cho lệnh `open -R`.
 
 ---
 
@@ -135,7 +146,7 @@ Tài liệu này dành cho người **không cần biết lập trình**. Làm l
 - Ứng dụng Terminal (có sẵn trong macOS). Nếu Terminal của bạn đang chạy ở chế độ Rosetta (Intel), hãy tắt chế độ đó (xem mục 14).
 - Khoảng 600 MB dung lượng trống (file tải về ~65 MB, thư mục giải nén ~240 MB, bản đã cài ~240 MB; có thể xóa file tải và thư mục giải nén sau khi cài xong).
 - Mỗi ứng dụng cần kiểm tra cần có **tài khoản riêng** và điện thoại/SIM của tài khoản đó ở bên cạnh lúc đăng nhập lần đầu (nhận mã, quét QR).
-- **Chỉ Viber**: thêm một máy Android (hoặc máy ảo Android) và công cụ **`adb`** (Android platform-tools). `adb` **không** nằm trong file tải về. Viber là phần thiết lập kỹ thuật phức tạp (vài giờ) – nên để sau, xem mục 6.4. Bỏ qua Viber vẫn dùng được 4 ứng dụng còn lại.
+- **Chỉ Viber**: thêm một máy Android (hoặc máy ảo Android) và công cụ **`adb`** (Android platform-tools). `adb` **không** nằm trong file tải về. Viber là phần thiết lập kỹ thuật phức tạp (vài giờ) – nên để sau, xem mục 6.4. Bỏ qua Viber vẫn dùng được 6 ứng dụng còn lại.
 
 ## 2. Kiểm tra file tải về
 
@@ -246,7 +257,7 @@ Những chỗ bạn thường cần sửa:
 
 (Trong file thật, các khóa khác như `batchSize`, `dailyCap` nằm cùng khối `telegram` – giữ nguyên, chỉ sửa `apiId` và `apiHash`.)
 
-**b) Bật/tắt từng ứng dụng** bằng `"enabled": true` hoặc `false`. Mặc định: Telegram, WhatsApp, Zalo **bật**; Viber, LINE **tắt**.
+**b) Bật/tắt từng ứng dụng** bằng `"enabled": true` hoặc `false`. Mặc định: Telegram, WhatsApp, Zalo **bật**; Viber, LINE, Threema, Matrix **tắt**. Trong menu, bạn vẫn có thể đánh dấu một ứng dụng đang tắt nếu nó đã có tài khoản.
 
 **c) `defaultRegion`** (mặc định `"VN"`): quốc gia dùng cho các số viết không có mã nước, ví dụ `0901234567`.
 
@@ -290,7 +301,7 @@ Kiểm tra bất cứ lúc nào:
 phone-app-checker accounts
 ```
 
-Dòng mỗi tài khoản cho biết `ready` (sẵn sàng), `cooling down until …` (đang nghỉ, xem mục 14 "Bị giới hạn tốc độ") hoặc `DISABLED: <lý do>` (cần người xử lý).
+Dòng mỗi tài khoản cho biết `ready` (sẵn sàng), `cooling down until …` (đang nghỉ, xem mục 14 "Bị giới hạn tốc độ"), `DISABLED: <lý do>` (cần người xử lý) hoặc `no session: log in again` (phiên đăng nhập đã lưu không còn, hãy đăng nhập lại).
 
 Hướng dẫn chi tiết, lời nhắc và ý nghĩa lỗi của từng ứng dụng nằm trong thư mục tài liệu đã cài: `~/Applications/phone-app-checker/current/app/docs/`. Mở bằng: `open ~/Applications/phone-app-checker/current/app/docs`.
 
@@ -321,7 +332,7 @@ phone-app-checker login whatsapp --account wa1
 
 Menu **2** hỏi: `1)` liên kết bằng số điện thoại: nhập mã ghép đôi 8 ký tự trên điện thoại (**khuyên dùng**, mặc định, Enter) hay `2)` quét mã QR.
 
-- **Mã ghép đôi (khuyên dùng):** menu hỏi số điện thoại của tài khoản WhatsApp cần liên kết (kèm mã nước; số sai thì hỏi lại), rồi in mã 8 ký tự dạng `ABCD-1234`. Trên điện thoại: *WhatsApp → Cài đặt → Thiết bị đã liên kết → Liên kết thiết bị → Liên kết bằng số điện thoại*, rồi nhập mã. Không cần sửa file cấu hình. Dùng lệnh trực tiếp: `phone-app-checker login whatsapp --account wa1 --method code --phone +84901234567`. Xong, menu in `Logged in...` một lần và nhắc **chọn 1 để kiểm tra file CSV**.
+- **Mã ghép đôi (khuyên dùng):** menu hỏi số điện thoại của tài khoản WhatsApp cần liên kết (kèm mã nước; số sai thì hỏi lại), rồi in mã 8 ký tự dạng `ABCD-1234`. Trên điện thoại: *WhatsApp → Cài đặt → Thiết bị đã liên kết → Liên kết thiết bị → Liên kết bằng số điện thoại*, rồi nhập mã. Không cần sửa file cấu hình. Dùng lệnh trực tiếp: `phone-app-checker login whatsapp --account wa1 --method code --phone +84901234567`. Xong, menu in `Logged in...` một lần và nhắc **chọn 1 để kiểm tra file CSV**. Nếu WhatsApp đòi tài khoản dùng **khóa truy cập (passkey)**, chương trình báo ngay rồi dừng: công cụ chưa hỗ trợ passkey, hãy dùng một tài khoản riêng khác.
 - **QR:** Terminal in mã **QR** (xem 6.0). Mã đầu dùng được ~60 giây, các mã sau ~20 giây; mã mới thay mã cũ. Từ 28/07/2026 WhatsApp yêu cầu mã mới ngay sau khi quét; chương trình xử lý việc này (điện thoại có thể báo lỗi một lần, hãy quét mã mới hiện ra). **Chưa xác nhận bằng điện thoại thật**: nếu QR vẫn báo lỗi, dùng mã ghép đôi.
 
 ### 6.3 Zalo (chỉ số Việt Nam `+84`)
@@ -331,6 +342,8 @@ phone-app-checker login zalo --account z1
 ```
 
 Terminal **vẽ mã QR ngay trong cửa sổ** – không cần mở file ảnh. Trong Zalo bấm biểu tượng quét QR cạnh thanh tìm kiếm, quét mã rồi xác nhận đăng nhập trên điện thoại. Chương trình báo "đã quét", "hết hạn" (mã hết hạn sau khoảng 100 giây và tự tạo lại tối đa 3 lần, mã mới thay mã cũ) hoặc "bị từ chối". Chỉ khi không đọc được ảnh QR mới quay về cách cũ: in đường dẫn ảnh `login-qr.png` (quyền 600, trong thư mục tài khoản, xóa sau khi xong) và tự mở ảnh trên Mac. Số không phải `+84` sẽ để `skipped` cho cột Zalo.
+
+Nếu đăng nhập mãi không xong, hãy mở Zalo trên điện thoại trước: có thể Zalo đang chờ bạn trả lời một câu hỏi bảo mật. Hạn mức mặc định là **30 số mỗi ngày** cho một tài khoản. Đây là con số ước lượng từ phản ánh của một người dùng; Zalo không công bố giới hạn. Khi Zalo báo đã tìm quá nhiều, tài khoản nghỉ 24 giờ.
 
 ### 6.4 Viber (tùy chọn, kỹ thuật)
 
@@ -351,6 +364,8 @@ Lệnh này **chỉ kiểm tra** thiết lập máy Android/`adb` có đúng kh�
 
 ### 6.5 LINE
 
+> **LINE hiện có thể không dùng được.** Từ tháng 11/2026, cổng mã hóa của LINE từ chối các chương trình không chính thức. Công cụ này vì vậy chuyển sang địa chỉ HTTPS thông thường của LINE, nhưng cách này **chưa** được xác nhận bằng tài khoản thật. Nếu thấy `LINE's own service is failing right now (HTTP 404)`, đừng quét mã lại: việc đó không giúp ích và có thể làm mất phiên đăng nhập còn dùng được.
+
 Số điện thoại chỉ tra cứu có ý nghĩa ở Hồng Kông, Nhật, Hàn Quốc, Đài Loan, Thái Lan (và tài khoản LINE cũ trước phiên bản 13.11); ở nơi khác `not_found` gần như không có thông tin. Đặt `"enabled": true` cho LINE trong file cấu hình, rồi:
 
 ```sh
@@ -358,6 +373,26 @@ phone-app-checker login line --account l1
 ```
 
 Mặc định hiện mã QR trong Terminal (cùng bộ vẽ mã với WhatsApp/Zalo/Telegram, xem mục 6.0): quét bằng ứng dụng LINE trên điện thoại của tài khoản, rồi nhập mã PIN hiển thị trong Terminal lên điện thoại. Chế độ thay thế `"loginMode": "password"` (e-mail + mật khẩu) đặt trong `apps.line.options`.
+
+### 6.6 Threema
+
+Threema có dịch vụ tra cứu chính thức, trả phí, tên là **Threema Gateway**. Bạn cần một **Gateway ID** (dấu `*` và 7 chữ cái in hoa hoặc chữ số) cùng **mã bí mật API**, lấy tại <https://gateway.threema.ch>; Threema ID cá nhân không dùng được. Chưa xác minh được mỗi lượt tra cứu có tốn credit hay không. Chỉ tìm được người **đã liên kết số điện thoại** với Threema, nên `not_found` phần lớn chỉ có nghĩa là "chưa liên kết". Mỗi lượt tra cứu gửi một mã băm của số điện thoại tới Threema, và từ mã đó Threema có thể suy ra số.
+
+```sh
+phone-app-checker login threema --account th1
+```
+
+Chương trình hỏi Gateway ID, rồi mã bí mật (không hiện khi gõ), và kiểm tra cả hai mà không tra cứu số nào. Nếu Threema từ chối thì không có gì được lưu. Muốn Threema được kiểm tra cả khi bạn không nêu tên ứng dụng, đặt `"enabled": true` cho `threema` trong file cấu hình.
+
+### 6.7 Matrix
+
+Tra cứu Matrix đi qua một **máy chủ định danh** (mặc định `https://vector.im`). Chỉ tìm được người đã liên kết số điện thoại với máy chủ đó, mà nhiều máy chủ không còn lưu các liên kết này. Mỗi lượt tra cứu gửi một mã băm của số điện thoại tới máy chủ. Bạn cần một tài khoản Matrix có mật khẩu; tài khoản chỉ dùng đăng nhập một lần (SSO) không dùng được.
+
+```sh
+phone-app-checker login matrix --account mx1
+```
+
+Chương trình hỏi địa chỉ homeserver (Enter = `https://matrix.org`), tên đăng nhập và mật khẩu (không hiện khi gõ, chỉ dùng một lần, không được lưu). Có thể bạn còn được hỏi có chấp nhận điều khoản của máy chủ định danh hay không. Muốn Matrix được kiểm tra cả khi bạn không nêu tên ứng dụng, đặt `"enabled": true` cho `matrix` trong file cấu hình.
 
 ## 7. File danh sách số (CSV)
 
@@ -379,7 +414,7 @@ Binh,+84 90 765 4321
 Chi,+82 10-1234-5678
 ```
 
-- Cột số điện thoại tự nhận diện qua tên tiêu đề (`phone`, `SĐT`, `mobile`, …) hoặc cột có nội dung giống số điện thoại. Chỉ định tay: `--column phone` hoặc `--column 2` (cột thứ 2, đếm từ 1).
+- Cột số điện thoại được tự nhận diện theo tiêu đề: ưu tiên tiêu đề chỉ ghi số điện thoại hoặc số của khách (`phone`, `SĐT`, `Số ĐT`, `SĐT khách hàng`, …), rồi đến các tiêu đề số điện thoại khác, rồi đến tên ứng dụng (`Zalo`). Tiêu đề chỉ số của người khác (người giới thiệu, cửa hàng, nhân viên, người nhận, liên hệ khẩn cấp) xếp sau cùng, và cột gần như không có số hợp lệ sẽ bị bỏ qua. Nếu cột khác cũng có số điện thoại, chương trình nêu tên các cột đó; hãy kiểm tra xem đã đúng cột chưa. Muốn tự chọn: gõ số của cột ở màn hình xem trước trong menu, hoặc dùng lệnh với `--column phone` hoặc `--column 2` (cột thứ 2, đếm từ 1).
 - Dấu phân cách `,` `;` hoặc Tab, kết thúc dòng kiểu Windows/Mac cũ, file UTF-8 có BOM và cả *Unicode Text* của Excel (UTF-16 có BOM) đều được xử lý. File `.xlsx` (không phải CSV) hoặc UTF-16 không BOM sẽ bị từ chối kèm hướng dẫn lưu lại bằng *CSV UTF-8*. Nếu dòng đầu có số dấu `,` và `;` bằng nhau và các dòng sau không phân định được, chương trình dừng với `Cannot tell how the columns are separated` thay vì đoán: lưu lại bằng *CSV UTF-8 (Comma delimited)*, tiêu đề cột đơn giản, hoặc chỉ giữ cột số điện thoại.
 - Số không có mã nước (ví dụ `0901234567`) hiểu theo `defaultRegion` (mặc định Việt Nam). Số quốc tế nên viết đầy đủ `+mã_nước…`.
 - **Cẩn thận Excel – nguyên nhân số một của số sai:**
@@ -403,9 +438,9 @@ Luôn đứng trong thư mục làm việc (mục 7). Kéo file vào cửa sổ 
 phone-app-checker check staff.csv --apps telegram --out staff-telegram.csv --no-wait
 ```
 
-- `--no-wait`: nếu mọi tài khoản đều đang nghỉ hoặc hết hạn mức trong ngày thì **dừng** (in `Next resume: …` – thời điểm chạy lại được) thay vì ngủ chờ nhiều ngày.
+- `--no-wait`: nếu mọi tài khoản đều đang nghỉ hoặc hết hạn mức trong ngày thì **dừng** thay vì ngủ chờ nhiều ngày, và cho biết từ mấy giờ có thể kiểm tra tiếp (theo giờ của máy bạn).
 - **Cắm điện** và đừng gập máy. **Khi Mac ngủ, tiến trình bị đóng băng** (không kiểm tra gì, nhưng đồng hồ vẫn trôi); nó tiếp tục khi máy thức.
-- Muốn dừng: bấm **Ctrl-C đúng một lần rồi đợi** – chương trình hoàn tất lô hiện tại, ghi báo cáo rồi thoát (mã 130); có thể mất từ vài chục giây tới vài phút. Đừng bấm lần hai, đóng cửa sổ hay buộc thoát (Force Quit/`kill -9`): kết quả đã lưu không mất, nhưng lô đang chạy có thể bị hỏi lại và danh bạ tạm trên tài khoản Telegram/Viber có thể còn sót (mục 12 bước C). Chạy lại cùng lệnh để tiếp tục.
+- Muốn dừng: bấm **Ctrl-C đúng một lần rồi đợi** – chương trình hoàn tất lô hiện tại, ghi báo cáo rồi thoát (mã 130); có thể mất từ vài chục giây tới vài phút. Đóng cửa sổ cũng làm chương trình dừng nhẹ nhàng như vậy, nhưng bạn sẽ không thấy kết quả. Đừng bấm Ctrl-C lần hai hay buộc thoát (Force Quit/`kill -9`): kết quả đã lưu không mất, nhưng lô đang chạy có thể bị hỏi lại và danh bạ tạm trên máy Android chạy Viber có thể còn sót (mục 12 bước C). Chạy lại cùng lệnh để tiếp tục.
 
 Sau khi thử nhỏ đạt (mục 12), chạy danh sách thật:
 
@@ -413,12 +448,12 @@ Sau khi thử nhỏ đạt (mục 12), chạy danh sách thật:
 phone-app-checker check customers.csv --out report.csv
 ```
 
-- Giới hạn một số ứng dụng: `--apps telegram,zalo` (các cột ứng dụng khác ghi `skipped`).
-- `--max-age 7`: dùng lại kết quả `yes`/`not_found` trẻ hơn 7 ngày; `--max-age 0`: kiểm tra lại tất cả. Mặc định theo `maxAgeDays` trong cấu hình (30 ngày). Kết quả mang ngày ở **tương lai** (đồng hồ máy bị chỉnh lùi) không bao giờ được dùng lại, kể cả khi `--max-age` rất lớn.
-- `--out` không được trùng file đầu vào; file báo cáo cũ của chính công cụ này sẽ được ghi đè, file lạ cùng tên sẽ bị từ chối trừ khi có `--force` (đừng dùng `--force` trừ khi chắc chắn).
-- Tiến độ và kết quả lưu vào cơ sở dữ liệu sau **mỗi lô**. Chạy lại cùng lệnh sẽ tiếp tục chỗ dừng; số đã có kết quả mới không bị hỏi lại. Một lần kiểm tra lại không có trả lời **không** ghi đè kết quả `yes`/`not_found` cũ – nhưng nó cũng **không** làm kết quả cũ thành mới: xem cột `<app>_checked_at` và `<app>_stale` (mục 9). Các số nằm trong một lô bị lỗi được nhớ lại, lần chạy sau kiểm tra chúng **sau cùng và từng số một** để những số lành lặn đi cùng lô được trả lời.
-- Mỗi tài khoản có hạn mức ngày (`dailyCap`) và quãng nghỉ giữa các lô (`minIntervalMs`). **Thông lượng mỗi ngày ≈ số tài khoản × `dailyCap`**: 1 tài khoản Telegram với `dailyCap` mặc định 200 mất ~50 ngày cho 10 000 số. Khi mọi tài khoản hết hạn mức mà không có `--no-wait`, lệnh `check` **ngủ chờ**, có thể nhiều ngày. Muốn Mac không tự ngủ: `caffeinate -i phone-app-checker check customers.csv --out report.csv` (giữ Mac cắm điện, không gập máy).
-- **Đọc kết thúc lệnh, đừng chỉ nhìn mã thoát.** Mã `0` chỉ nghĩa là lệnh chạy xong và ghi được báo cáo – **không** có nghĩa mọi số đã có kết quả mới (`130` nếu bị ngắt, `1` nếu lỗi hoặc không có số hợp lệ). Mỗi ứng dụng có một dòng `needed N, attempted …, conclusive …, inconclusive …`; nếu còn số chưa có kết quả mới, cuối màn hình có khung **INCOMPLETE** (mục 9).
+- Giới hạn một số ứng dụng: `--apps telegram,zalo`. Trong báo cáo mới, các cột ứng dụng khác ghi `skipped`; nếu `--out` là một báo cáo cũ, kết quả đã lưu của các ứng dụng đó vẫn được giữ.
+- `--max-age 7`: dùng lại kết quả `yes`/`not_found` trẻ hơn 7 ngày; `--max-age 0`: kiểm tra lại tất cả. Mặc định theo `maxAgeDays` trong cấu hình (30 ngày). Riêng các kết quả `not_found` của WhatsApp do bản 0.3.0 trở về trước lưu luôn được kiểm tra lại (mục 10). Kết quả mang ngày ở **tương lai** (đồng hồ máy bị chỉnh lùi) không bao giờ được dùng lại, kể cả khi `--max-age` rất lớn.
+- `--out` không được trùng file đầu vào, và thư mục chứa nó phải có sẵn; file báo cáo cũ của chính công cụ này sẽ được cập nhật, file lạ cùng tên sẽ bị từ chối trừ khi có `--force` (đừng dùng `--force` trừ khi chắc chắn).
+- Tiến độ và kết quả lưu vào cơ sở dữ liệu sau **mỗi lô**. Chạy lại cùng lệnh sẽ tiếp tục chỗ dừng; số đã có kết quả mới không bị hỏi lại. Một lần kiểm tra lại không có trả lời **không** ghi đè kết quả `yes`/`not_found` cũ – nhưng nó cũng **không** làm kết quả cũ thành mới: xem cột `<app>_checked_at` và `<app>_stale` (mục 9). Các số nằm trong một lô bị lỗi được nhớ lại, lần chạy sau kiểm tra chúng **sau cùng và từng số một** để những số lành lặn đi cùng lô được trả lời. Ngoài ra, số chưa thử lần nào được kiểm tra trước, rồi đến những số có lần thử gần nhất cách đây lâu nhất (số đã gửi đi mà không có trả lời cũng tính là đã thử).
+- Mỗi tài khoản có hạn mức ngày (`dailyCap`) và quãng nghỉ giữa các lô (`minIntervalMs`). **Số nào đã gửi đi đều tính vào hạn mức, kể cả khi lượt kiểm bị lỗi.** **Thông lượng mỗi ngày ≈ số tài khoản × `dailyCap`**: 1 tài khoản Telegram với `dailyCap` mặc định 200 mất ~50 ngày cho 10 000 số. Khi mọi tài khoản hết hạn mức mà không có `--no-wait`, lệnh `check` **ngủ chờ**, có thể nhiều ngày. Muốn Mac không tự ngủ: `caffeinate -i phone-app-checker check customers.csv --out report.csv` (giữ Mac cắm điện, không gập máy).
+- **Đọc kết thúc lệnh, đừng chỉ nhìn mã thoát.** Mã `0` chỉ nghĩa là lệnh chạy xong và ghi được báo cáo – **không** có nghĩa mọi số đã có kết quả mới (`130` nếu bị ngắt, `1` nếu lỗi hoặc không có số hợp lệ). Nếu còn lượt kiểm chưa có kết quả mới, cuối màn hình có cảnh báo **INCOMPLETE** kèm lý do (mục 9). Khi chạy với `--plain`, và trong file nhật ký, mỗi ứng dụng còn có một dòng `needed N, attempted …, conclusive …, inconclusive …`.
 
 Dựng lại báo cáo từ kết quả đã lưu, **không dùng mạng**, không hỏi ứng dụng nào:
 
@@ -446,25 +481,25 @@ Danh sách đầy đủ lệnh và tùy chọn: `phone-app-checker --help` và `
 
 ## 9. Đọc kết quả trong báo cáo
 
-Cột báo cáo: `input` (ô gốc bạn nhập), `e164` (số chuẩn quốc tế), `country`, `telegram`, `whatsapp`, `zalo`, `viber`, `line`, rồi:
+Cột báo cáo: `input` (ô gốc bạn nhập), `e164` (số chuẩn quốc tế), `country`, `telegram`, `whatsapp`, `zalo`, `viber`, `line`, `threema`, `matrix`, rồi:
 
 - `last_checked_at`: thời điểm UTC **mới nhất** của *bất kỳ* kết quả đã lưu cho số này, kể cả một lần thử không ra kết quả. Nó **không** nói gì riêng về từng ứng dụng; trống với dòng `invalid`.
-- `telegram_checked_at`, `whatsapp_checked_at`, `zalo_checked_at`, `viber_checked_at`, `line_checked_at`: thời điểm UTC của **chính câu trả lời `yes`/`not_found`** của ứng dụng đó; trống với `unknown`/`skipped`/`invalid`.
-- `telegram_stale`, …, `line_stale`: `yes` nếu câu trả lời cũ hơn hạn (`--max-age`/`maxAgeDays`) hoặc mang ngày ở tương lai, `no` nếu còn mới, trống nếu ô không phải `yes`/`not_found`. Báo cáo cũ (không có 10 cột này) vẫn được ghi đè bình thường.
+- `telegram_checked_at`, `whatsapp_checked_at`, `zalo_checked_at`, `viber_checked_at`, `line_checked_at`, `threema_checked_at`, `matrix_checked_at`: thời điểm UTC của **chính câu trả lời `yes`/`not_found`** của ứng dụng đó; trống với `unknown`/`skipped`/`invalid`.
+- `telegram_stale`, …, `matrix_stale`: `yes` nếu câu trả lời cũ hơn hạn (`--max-age`/`maxAgeDays`), mang ngày ở tương lai hoặc đã bị đánh dấu cần kiểm tra lại (mục 10); `no` nếu còn mới; trống nếu ô không phải `yes`/`not_found`. Báo cáo của mọi phiên bản trước vẫn được nhận ra và cập nhật bình thường.
 
 | Giá trị | Nghĩa |
 | --- | --- |
 | `yes` | Ứng dụng trả lời, **tại thời điểm `<app>_checked_at`**, rằng số này có tài khoản. Đó là một quan sát, không phải xác nhận người đó là ai, tài khoản còn hoạt động hay hiện giờ vẫn còn. |
 | `not_found` | Ứng dụng **không trả về** tài khoản cho số này. **Không phải bằng chứng người đó không dùng ứng dụng**: người dùng có thể ẩn mình khỏi tìm kiếm bằng số điện thoại (Telegram, Zalo, LINE), và kết quả Viber phụ thuộc đồng bộ danh bạ. Nếu ứng dụng bị giới hạn ngầm, kết quả giả `not_found` có thể xuất hiện mà công cụ không phát hiện được. |
 | `unknown` | Chưa kiểm tra, hoặc kiểm tra lỗi / bị giới hạn tốc độ, hoặc ứng dụng chưa có tài khoản đăng nhập. Chạy lại `check` – các số `unknown` được thử lại. |
-| `skipped` | Ứng dụng đang tắt, không nằm trong `--apps`, hoặc số nằm ngoài phạm vi (Zalo chỉ kiểm tra `+84`). |
+| `skipped` | Ứng dụng đang tắt hoặc không nằm trong `--apps` và cũng chưa có kết quả đã lưu để giữ lại, hoặc số nằm ngoài phạm vi (Zalo chỉ kiểm tra `+84`). |
 | `invalid` | Ô không phải số điện thoại hợp lệ (sau khi chuẩn hóa theo `defaultRegion`; số Excel đã thành dạng khoa học cũng vào đây). Ghi ở mọi cột ứng dụng. |
 
 Nên hiểu: cả `yes` lẫn `not_found` chỉ là kết quả **một lần hỏi tại một thời điểm**; `not_found` còn có thể sai âm tính. Độ chính xác với tài khoản thật **chưa được đo** (mục 12).
 
 ### Khung INCOMPLETE
 
-Cuối mỗi lần `check` (sau dòng `Report written to …`), nếu còn số chưa có câu trả lời `yes`/`not_found` **mới trong lần chạy này**, chương trình in:
+Nếu cuối lần `check` vẫn còn lượt kiểm chưa có câu trả lời `yes`/`not_found` mới, phần cuối cùng trên màn hình sẽ nói rõ điều đó. Trong Terminal có màu và trong menu, đó là khung kết quả màu vàng ở phần đầu tài liệu này. Khi chạy với `--plain`, hoặc khi ghi ra file, đó là đoạn sau:
 
 ```
 ========================================================================
@@ -476,7 +511,7 @@ Run the same command again to continue (finished numbers are not repeated).
 ========================================================================
 ```
 
-Nghĩa: **báo cáo chưa hoàn chỉnh, đừng dùng làm kết quả cuối**. Lý do hay gặp (mỗi dòng `- <lý do>`): `no_accounts` (chưa đăng nhập/tài khoản bị tắt), tài khoản đang nghỉ hoặc hết hạn mức ngày (kèm dòng `Next resume: <giờ UTC>`), `adapter_error` (lỗi từ ứng dụng), `aborted` (bạn bấm Ctrl-C), lô bị tạm gạt sang một bên sau nhiều lần lỗi. Xử lý nguyên nhân rồi chạy lại **đúng lệnh cũ**. Chỉ khi không còn khung này (dòng tóm tắt mỗi ứng dụng kết thúc bằng `(all conclusive)` thay vì số còn lại) mới nói được lần chạy đã hỏi xong mọi số. Ngay cả khi đó vẫn xem `<app>_stale`. Khung này và dòng `STALE:` chỉ hiện trên màn hình, **không** nằm trong file CSV: copy chúng khi gửi báo cáo (mục 12).
+Nghĩa: **báo cáo chưa hoàn chỉnh, đừng dùng làm kết quả cuối**. Lý do hay gặp (mỗi dòng `- <lý do>`): `no_accounts` (chưa đăng nhập/tài khoản bị tắt), tài khoản đang nghỉ hoặc hết hạn mức ngày (kèm giờ có thể kiểm tra tiếp, theo giờ của máy bạn: `More numbers can be checked from …` trong khung, `Next resume: …` trong đoạn trên), `adapter_error` (lỗi từ ứng dụng), `aborted` (bạn bấm Ctrl-C), lô bị tạm gạt sang một bên sau nhiều lần lỗi. Xử lý nguyên nhân rồi chạy lại **đúng lệnh cũ**. Chỉ khi không còn khung này (khung màu xanh; với `--plain`, dòng của mỗi ứng dụng kết thúc bằng `(all conclusive)`) mới nói được lần chạy đã hỏi xong mọi số. Ngay cả khi đó vẫn xem `<app>_stale`. Khung này và dòng `STALE:` chỉ hiện trên màn hình, **không** nằm trong file CSV: copy chúng khi gửi báo cáo (mục 12).
 
 ## 10. Dữ liệu nằm ở đâu
 
@@ -488,6 +523,7 @@ Nghĩa: **báo cáo chưa hoàn chỉnh, đừng dùng làm kết quả cuối**
 | `~/.zprofile` hoặc `~/.bash_profile` | Đoạn PATH giữa hai dòng `# >>> phone-app-checker >>>` / `# <<< phone-app-checker <<<` (chỉ thêm khi cần) | Đoạn PATH bị xóa khi gỡ cài đặt; file trống do chính trình cài đặt tạo cũng bị xóa |
 | `~/Library/Application Support/phone-app-checker/checker.config.json` | Cấu hình của bạn | **Còn lại** sau cập nhật và gỡ thường; chỉ xóa bằng `--purge-data` |
 | `~/Library/Application Support/phone-app-checker/data/checker.db` | Mọi số đã kiểm tra, kết quả, thời gian, trạng thái tài khoản | Như trên |
+| `~/Library/Application Support/phone-app-checker/data/checker.db.v3.bak` (`.v2.bak` nếu nâng cấp từ 0.1.0) | Bản sao riêng của cơ sở dữ liệu ngay trước khi nâng cấp: **mọi số đã kiểm tra tới lúc đó** | Chương trình không bao giờ tự xóa. Hãy tự xóa khi chắc chắn không quay về bản cũ; `--purge-data` xóa nó cùng các dữ liệu khác |
 | `~/Library/Application Support/phone-app-checker/data/sessions/<ứng dụng>/<tài khoản>/` | **Phiên đăng nhập** các tài khoản kiểm tra | Như trên |
 | `~/Library/Application Support/phone-app-checker/data/check.lock` | Khóa "đang có lệnh chạy" | Tự xóa khi lệnh kết thúc |
 | `~/Library/Application Support/phone-app-checker/data/check.lock.reclaim` | Chỉ tồn tại trong tích tắc lúc thu hồi một khóa cũ | Nếu còn sót → mục 14 ("Lock recovery was interrupted") |
@@ -497,16 +533,21 @@ Nghĩa: **báo cáo chưa hoàn chỉnh, đừng dùng làm kết quả cuối**
 
 Thư mục dữ liệu và `dataDir` phải là thư mục riêng, **không đồng bộ** và nằm **ngoài** `~/Applications/phone-app-checker`: dữ liệu khách hàng và phiên đăng nhập **không được nằm trong thư mục đồng bộ**. Chương trình từ chối (kể cả khi có file đánh dấu) khi `PHONE_APP_CHECKER_HOME` hoặc `dataDir` là `Documents`, `Desktop`, `Downloads`, `Library`, `Applications`, `Movies`, `Music`, `Pictures`, `Public`, `.local`, `.config`, `Library/Application Support`, `.local/bin`, thư mục home hay thư mục cha của nó, hoặc trùng/bao lấy thư mục cài đặt – hãy dùng một thư mục con riêng. Chương trình cũng từ chối **thư mục đồng bộ và mọi thư mục nằm bên trong nó**: iCloud Drive (`~/Library/Mobile Documents`, `~/iCloud Drive`), `~/Library/CloudStorage/*` (Dropbox, Google Drive, OneDrive, Box do macOS quản lý) và các thư mục `~/Dropbox*`, `~/Google Drive*` (`~/GoogleDrive*`), `~/OneDrive*`, `~/Box`, `~/Box Sync`, `~/Box Drive` (kể cả khi là symlink tới ổ khác). Ví dụ nên dùng: `~/phone-checks` hoặc để mặc định. Desktop và Documents có thể tự đồng bộ iCloud mà chương trình không phát hiện được; vì vậy đừng đặt dữ liệu ở đó.
 
-Cơ sở dữ liệu `checker.db` hiện dùng **lược đồ phiên bản 3** (bản 2 thêm bảng `failed_checks` ghi nhớ các số trong lô lỗi; bản 3 thêm thời gian lô theo từng tài khoản). Nó tự nâng cấp từ các bản cũ khi mở và kết quả của bạn được giữ nguyên. Bản dựng cũ chỉ mở được khi nó hiểu phiên bản lược đồ đó (`Database was written by a newer version` nếu không), nên **0.1.0 không mở được cơ sở dữ liệu schema 3 — còn 0.2.0 và 0.3.0 cùng dùng schema 3, đọc được của nhau**: đừng quay về bản cũ hơn lược đồ dữ liệu trên cùng thư mục nếu chưa sao lưu `checker.db`.
+Cơ sở dữ liệu `checker.db` hiện dùng **lược đồ (schema) phiên bản 4**. Nó tự nâng cấp từ các bản cũ trong lần mở đầu tiên (trình cài đặt chạy `doctor` nên việc này xảy ra ngay khi cài), và kết quả của bạn được giữ nguyên. Trước khi nâng cấp, chương trình ghi một bản sao đầy đủ ngay bên cạnh và in một dòng nêu tên bản sao: `checker.db.v3.bak` nếu nâng cấp từ 0.2.0 hoặc 0.3.0, `checker.db.v2.bak` nếu từ 0.1.0 (chỉ bạn đọc được). Bản cũ không mở được cơ sở dữ liệu đã nâng cấp (`Database was written by a newer version`); mục 13 hướng dẫn cách quay lại bằng bản sao này.
 
-**Nâng cấp từ 0.2.0.** Lần đầu 0.3.0 đọc `checker.config.json` của bạn, nó thêm `"theme": "auto"` và nâng `configVersion` lên 3, giữ file cũ ngay cạnh với tên `checker.config.json.v2.bak` (chỉ bạn đọc được; file này có thể chứa `apiHash` nên hãy coi như file cấu hình). Terminal in một dòng nêu tên bản sao lưu. Cơ sở dữ liệu không cần đổi gì — đã là schema 3 từ 0.2.0. Chạy lại không thay đổi gì nữa. **0.2.0 không đọc được cấu hình đã nâng cấp**: nó từ chối `configVersion` mới hơn với thông báo `the config file needs a newer version of this program (configVersion 3, supported 2); upgrade instead of editing it`. Muốn quay lại, chép `.v2.bak` đè lên `checker.config.json`. **Nâng cấp từ 0.1.0.** Lần chạy đầu thêm `"configVersion": 2` rồi 3 như trên và giữ `checker.config.json.v1.bak`; `checker.db` được nâng cấp tại chỗ lên schema 3 mà **0.1.0 không mở được** — nếu quay về tận 0.1.0, khôi phục bản sao `checker.db` bạn đã chép **trước** khi nâng cấp.
+**Nâng cấp từ 0.3.0.** File cấu hình không thay đổi. Có hai điều cần biết:
+
+- **Các kết quả `not_found` của WhatsApp được kiểm tra lại.** Bản 0.3.0 trở về trước cũng ghi `not_found` cả khi WhatsApp không hề trả lời. Không thể phân biệt những kết quả đó với kết quả thật, nên lần chạy tới sẽ kiểm tra lại tất cả. Cho tới lúc đó, báo cáo đánh dấu chúng là đã cũ (`stale`). Các lượt này tính vào hạn mức ngày, nên danh sách dài có thể mất vài ngày.
+- **Kiểm tra hạn mức Zalo của bạn.** Mặc định mới là 30 số mỗi ngày, nhưng file cấu hình của bạn vẫn giữ giá trị cũ. Nếu `dailyCap` trong khối `zalo` đang là `100`, hãy đổi thành `30`.
+
+**Nâng cấp từ 0.2.0.** Lần đầu bản mới đọc `checker.config.json` của bạn, nó thêm `"theme": "auto"` và nâng `configVersion` lên 3, giữ file cũ ngay cạnh với tên `checker.config.json.v2.bak` (chỉ bạn đọc được; file này có thể chứa `apiHash` nên hãy coi như file cấu hình). Terminal in một dòng nêu tên bản sao lưu. Hai điều ở trên cũng áp dụng cho bạn. Chạy lại không thay đổi gì nữa. **0.2.0 không đọc được cấu hình đã nâng cấp**: nó từ chối `configVersion` mới hơn với thông báo `the config file needs a newer version of this program (configVersion 3, supported 2); upgrade instead of editing it`. Muốn quay lại, khôi phục cả cấu hình lẫn bản sao cơ sở dữ liệu (mục 13). **Nâng cấp từ 0.1.0.** Lần chạy đầu thêm `"configVersion": 2` rồi 3 như trên và giữ `checker.config.json.v1.bak`; bản sao cơ sở dữ liệu là `checker.db.v2.bak`.
 
 Mở thư mục dữ liệu: `open ~/Library/Application\ Support/phone-app-checker`. Thư mục `Library` bị ẩn trong Finder; dùng lệnh trên hoặc Finder → *Go → Go to Folder…* → dán `~/Library/Application Support/phone-app-checker`.
 
 ## 11. Quyền riêng tư và an toàn
 
 - Công cụ **không gửi tin nhắn, không gọi, không kết bạn/mời nhóm**, không đọc hay lưu tên, ảnh đại diện, user id, lần truy cập cuối hay hồ sơ người dùng. Nhật ký trên màn hình che số điện thoại (`+8490****567`). Số đầy đủ chỉ nằm trong cơ sở dữ liệu cục bộ và trong `report.csv` bạn yêu cầu. Ngoài các truy vấn mà chính ứng dụng nhắn tin thực hiện, không có gì được gửi tới bên thứ ba.
-- **Thư mục `~/Library/Application Support/phone-app-checker` chứa phiên đăng nhập = toàn quyền truy cập các tài khoản kiểm tra**, cùng danh sách số đã kiểm tra (dữ liệu cá nhân của khách). Không gửi, không chép lên thư mục đồng bộ (iCloud Drive, Dropbox, Google Drive…), không đính kèm khi nhờ hỗ trợ, không đưa vào bản sao lưu bạn không kiểm soát. Thư mục được tạo với quyền chỉ riêng bạn đọc được; đừng đổi quyền. Gỡ cài đặt kèm xóa dữ liệu **không** đăng xuất từ xa các tài khoản và **không** phải xóa an toàn (bản sao lưu, snapshot Time Machine có thể còn dữ liệu).
+- **Thư mục `~/Library/Application Support/phone-app-checker` chứa phiên đăng nhập = toàn quyền truy cập các tài khoản kiểm tra**, cùng danh sách số đã kiểm tra (dữ liệu cá nhân của khách); sau khi nâng cấp, danh sách này còn nằm trong bản sao `data/checker.db.v3.bak` (hoặc `.v2.bak`). Không gửi, không chép lên thư mục đồng bộ (iCloud Drive, Dropbox, Google Drive…), không đính kèm khi nhờ hỗ trợ, không đưa vào bản sao lưu bạn không kiểm soát. Thư mục được tạo với quyền chỉ riêng bạn đọc được; đừng đổi quyền. Gỡ cài đặt kèm xóa dữ liệu **không** đăng xuất từ xa các tài khoản và **không** phải xóa an toàn (bản sao lưu, snapshot Time Machine có thể còn dữ liệu). Nếu bạn tự xóa `checker.db` vì không còn cần các số đó, hãy xóa luôn các bản sao `.bak` của nó.
 - `report.csv` và file danh sách khách chứa số điện thoại thật. Lưu trong thư mục không đồng bộ, xóa khi không cần nữa. Khi cần gửi bản thử nghiệm cho người khác, chỉ dùng **số của nhân viên đã đồng ý** (mục 12).
 - Dùng **SIM/tài khoản riêng, chấp nhận mất**. Mọi ứng dụng ở đây bị truy cập bằng phần mềm không chính thức; tài khoản có thể bị giới hạn hoặc khóa vĩnh viễn. Không dùng số cá nhân hay số đang phục vụ kinh doanh.
 - Chỉ kiểm tra số của người đã đồng ý được liên hệ; chương trình không kiểm tra sự đồng ý. Trách nhiệm pháp lý và tuân thủ thuộc về người dùng.
@@ -537,13 +578,13 @@ Nhắc lại: kết quả `doctor` chỉ nói về độ sẵn sàng offline.
 phone-app-checker check staff.csv --apps telegram --out staff-telegram.csv --no-wait
 ```
 
-Đổi `telegram` thành `whatsapp`, `zalo`, `viber`, `line` tùy ứng dụng. Sau mỗi lần chạy hãy ghi lại:
+Đổi `telegram` thành `whatsapp`, `zalo`, `viber`, `line`, `threema` hoặc `matrix` tùy ứng dụng. Sau mỗi lần chạy hãy ghi lại:
 
 - Có khung `INCOMPLETE` không? Nếu có thì lý do là gì (copy nguyên văn). Báo cáo có khung này **chưa tính là kết quả**: xử lý nguyên nhân rồi chạy lại cho tới khi hết.
 - Người biết chắc **có** tài khoản → ra `yes` không? Người biết chắc **không có** → ra `not_found` không? Cột `<app>_stale` có là `no` không? (Người ẩn khỏi tìm kiếm có thể ra `not_found` dù có tài khoản – ghi riêng. Đừng tính một con số "chính xác chung": tách nhóm tìm thấy được / ẩn khỏi tìm kiếm / `unknown`.)
 - Có dòng báo `DISABLED`, `cooling down`, `rate limit`, hoặc nhiều số `unknown` không? (`phone-app-checker accounts`.)
 - Bấm **Ctrl-C một lần** giữa chừng, **đợi** nó ghi báo cáo xong, rồi chạy lại: các số đã có kết quả không bị hỏi lại? (Đừng thử buộc thoát trên dữ liệu quan trọng.)
-- Telegram: danh bạ của tài khoản kiểm tra có trống sau khi chạy không? Viber: trên máy Android có còn danh bạ tên `phone-app-checker` không?
+- Telegram: danh bạ của tài khoản kiểm tra có giữ nguyên như trước khi chạy không? Viber: trên máy Android có còn danh bạ tên `phone-app-checker` không?
 - Thời gian chạy lô bao lâu; mức nghỉ có hợp lý không.
 
 **Bước D – Cập nhật/quay lại/gỡ** (mục 13) trên chính máy đó: không còn dấu vết sau khi gỡ? (Thử `--purge-data` chỉ sau khi đã chép đi những gì cần.)
@@ -570,15 +611,20 @@ Nếu có thể, nói rõ: chip máy (About This Mac), **phiên bản macOS** (�
 bash ~/Downloads/phone-app-checker-<phiên bản mới>-macos-arm64/install.sh
 ```
 
-Chương trình mới được chép vào thư mục riêng, `current` đổi sang bản mới. **Cấu hình, phiên đăng nhập và kết quả giữ nguyên.** Bản cũ được giữ lại; trình cài đặt in lệnh `rm -rf` để xóa nếu bạn muốn. Khi nâng cấp từ 0.1.0, cấu hình và cơ sở dữ liệu kết quả cũng được nâng cấp ngay lần đầu bản mới chạy (mục 10). **Hãy chép sẵn một bản `checker.db` nếu bạn có thể muốn quay lại.**
+Chương trình mới được chép vào thư mục riêng, `current` đổi sang bản mới. **Cấu hình, phiên đăng nhập và kết quả giữ nguyên.** Bản cũ được giữ lại; trình cài đặt in lệnh `rm -rf` để xóa nếu bạn muốn. Cơ sở dữ liệu kết quả được nâng cấp ngay lần đầu bản mới chạy; nếu nâng cấp từ 0.2.0 hoặc 0.1.0 thì cả file cấu hình cũng vậy. Chương trình giữ lại bản sao của các file cũ (mục 10).
 
-**Quay lại bản cũ** (ví dụ `0.1.0`):
+**Quay lại bản cũ** (ví dụ `0.3.0`). Bản cũ không đọc được cơ sở dữ liệu mà bản mới đã nâng cấp, nên trước hết hãy đặt lại bản sao, trong lúc không có lệnh `phone-app-checker` nào đang chạy (với 0.1.0, dùng `checker.db.v2.bak`):
 
 ```sh
-bash ~/Applications/phone-app-checker/0.1.0/install.sh
+cd ~/Library/Application\ Support/phone-app-checker/data
+cp checker.db.v3.bak restored.db && rm -f checker.db checker.db-wal checker.db-shm && mv restored.db checker.db
 ```
 
-Lệnh này chỉ đổi lại liên kết `current`. Nó **không** hoàn tác việc nâng cấp dữ liệu: bản cũ không đọc được cấu hình hay cơ sở dữ liệu mà bản mới đã nâng cấp. Muốn quay về 0.1.0 bạn còn cần các bản sao lưu: chép `checker.config.json.v1.bak` đè lên `checker.config.json`, và đặt lại bản sao `checker.db` đã chép trước khi nâng cấp (không có bản sao đó thì bản cũ không mở được kết quả; xem mục 10).
+Nếu không có bản sao, lệnh báo lỗi, dừng lại và không thay đổi gì. Các kết quả có được sau khi nâng cấp không nằm trong bản sao. Với 0.2.0, chép thêm `checker.config.json.v2.bak` đè lên `checker.config.json`; với 0.1.0 thì chép `checker.config.json.v1.bak`; riêng 0.3.0 không cần đổi cấu hình. Sau đó chuyển chương trình về bản cũ:
+
+```sh
+bash ~/Applications/phone-app-checker/0.3.0/install.sh
+```
 
 **Gỡ cài đặt** (xóa chương trình, lệnh, đoạn PATH; **giữ lại** cấu hình, phiên đăng nhập, kết quả):
 
@@ -586,7 +632,7 @@ Lệnh này chỉ đổi lại liên kết `current`. Nó **không** hoàn tác 
 bash ~/Applications/phone-app-checker/current/uninstall.sh
 ```
 
-**Gỡ và xóa luôn dữ liệu** (không thể khôi phục – mất toàn bộ phiên đăng nhập, kết quả đã lưu, cấu hình):
+**Gỡ và xóa luôn dữ liệu** (không thể khôi phục – mất toàn bộ phiên đăng nhập, kết quả đã lưu cùng các bản sao `checker.db.v….bak`, và cấu hình):
 
 ```sh
 bash ~/Applications/phone-app-checker/current/uninstall.sh --purge-data
@@ -654,8 +700,8 @@ Lần cài/gỡ trước bị ngắt khi đang giữ khóa bảo trì. Chắc ch
 **`… is your Documents folder (hoặc Desktop, …), which holds your own files; refusing to use it …` / `… is, or lies inside, the synced folder …` / `… overlaps the installation folder …`**
 `PHONE_APP_CHECKER_HOME` hoặc `dataDir` đang trỏ vào thư mục riêng của bạn, vào thư mục đồng bộ (iCloud Drive, `~/Library/CloudStorage/*`, Dropbox, Google Drive, OneDrive, Box) hoặc vào/bao lấy `~/Applications/phone-app-checker`. Đừng cố vượt qua: dữ liệu khách hàng và phiên đăng nhập không được nằm trong thư mục đồng bộ. Dùng một thư mục con riêng ngoài các nơi đó (thông báo gợi ý tên), hoặc bỏ cấu hình tùy chỉnh để dùng mặc định.
 
-**`Database was written by a newer version (schema 3, supported 2)`**
-Bạn đang chạy một bản dựng cũ hơn trên dữ liệu đã được bản mới nâng cấp (mục 10). Cài lại bản mới. Chỉ khi chấp nhận mất kết quả đã lưu mới đổi tên `checker.db` (và `-wal`/`-shm`) để bản cũ tạo lại.
+**`Database was written by a newer version (schema 4, supported 3)`**
+Bạn đang chạy một bản dựng cũ hơn trên dữ liệu đã được bản mới nâng cấp (mục 10). Hãy cài lại bản mới, hoặc đặt lại bản sao cơ sở dữ liệu (mục 13). Chỉ khi chấp nhận mất kết quả đã lưu mới đổi tên `checker.db` (và `-wal`/`-shm`) để bản cũ tạo lại.
 
 **`no valid phone numbers (N invalid)` / `Cannot find a phone column` / `Cannot tell how the columns are separated`**
 Chương trình dừng trước khi hỏi bất kỳ ứng dụng nào. Mở file CSV, kiểm tra cột số điện thoại, dùng `--column phone` hoặc `--column 2`, lưu lại *CSV UTF-8 (Comma delimited)* (mục 7) – chú ý Excel có thể đã đổi số thành dạng khoa học. Thông báo cố ý không in số điện thoại trong file.
@@ -664,13 +710,16 @@ Chương trình dừng trước khi hỏi bất kỳ ứng dụng nào. Mở fil
 Không phải lỗi mà là cảnh báo kết quả chưa đủ: xem "Khung INCOMPLETE" ở mục 9.
 
 **Bị giới hạn tốc độ (throttling) – `cooling down until …`, `rate limit`, `FLOOD_WAIT`, nhiều số `unknown`**
-Ứng dụng đã bảo chương trình chậm lại; tài khoản tạm nghỉ vài giờ đến 24 giờ (Telegram/WhatsApp 6 giờ, Zalo/LINE 24 giờ, Viber 12 giờ nếu ứng dụng không nói rõ). Đây là cơ chế bảo vệ, không phải lỗi. Xem trạng thái bằng `phone-app-checker accounts`. Cách xử lý: chờ rồi chạy lại `check` (số `unknown` được thử lại); dùng thêm tài khoản; giảm `batchSize`/`dailyCap`/tăng `minIntervalMs` trong file cấu hình; không dùng tài khoản mới tinh. Nếu thấy `DISABLED` (ví dụ `PEER_FLOOD`, WhatsApp bị gỡ liên kết): cần người xử lý – kiểm tra điện thoại/tài khoản, rồi `login <ứng dụng> --account <tên>` lại hoặc `phone-app-checker account-reset <ứng dụng> <tên>` sau khi đã xử lý nguyên nhân. Danh sách lớn có thể chạy nhiều ngày; xem `caffeinate` và `--no-wait` ở mục 8.
+Ứng dụng đã bảo chương trình chậm lại; tài khoản tạm nghỉ vài giờ đến 24 giờ (Telegram/WhatsApp/Matrix 6 giờ, Zalo/LINE 24 giờ, Viber 12 giờ, Threema 1 giờ nếu ứng dụng không nói rõ). Nếu ứng dụng chỉ yêu cầu chờ vài giây, tài khoản vẫn nghỉ ít nhất bằng quãng nghỉ bình thường, và nghỉ lâu hơn mỗi khi bị giới hạn lại. Đây là cơ chế bảo vệ, không phải lỗi. Xem trạng thái bằng `phone-app-checker accounts`. Cách xử lý: chờ rồi chạy lại `check` (số `unknown` được thử lại); dùng thêm tài khoản; giảm `batchSize`/`dailyCap`/tăng `minIntervalMs` trong file cấu hình; không dùng tài khoản mới tinh. Nếu thấy `DISABLED` (ví dụ `PEER_FLOOD`, WhatsApp bị gỡ liên kết): cần người xử lý – kiểm tra điện thoại/tài khoản, rồi `login <ứng dụng> --account <tên>` lại hoặc `phone-app-checker account-reset <ứng dụng> <tên>` sau khi đã xử lý nguyên nhân. Danh sách lớn có thể chạy nhiều ngày; xem `caffeinate` và `--no-wait` ở mục 8.
 
 **`adb not found` / "no Android device ready" (chỉ Viber)**
 Cài Android platform-tools (cung cấp `adb`), bảo đảm `adb version` chạy được; hoặc điền `apps.viber.options.adbPath`. Cắm máy Android/mở máy ảo, `adb devices` phải liệt kê máy ở trạng thái `device`. Chi tiết: `~/Applications/phone-app-checker/current/app/docs/viber-setup.md`. Nếu không dùng Viber, để `"enabled": false`.
 
 **`doctor` báo `FAIL config`**
 File `checker.config.json` sai cú pháp JSON hoặc có khóa lạ/giá trị không hợp lệ. Dòng lỗi nói rõ chỗ sai; sửa rồi chạy lại, hoặc đổi tên file để tạo lại bản mẫu (mục 5).
+
+**`Cannot open the results database … The disk is full` / `… cannot be read or written here` / `… Another program is using it`**
+Kết quả đã lưu vẫn còn nguyên, kể cả khi lỗi xảy ra lúc nâng cấp: chưa có gì bị thay đổi. Hãy giải phóng dung lượng ổ đĩa (việc nâng cấp cần chỗ cho thêm một bản sao cơ sở dữ liệu), kiểm tra quyền ghi vào thư mục, hoặc đóng các cửa sổ khác của chương trình, rồi chạy lại lệnh. Đừng xóa hay di chuyển `checker.db`.
 
 **`doctor` báo `FAIL data`**
 Thư mục dữ liệu bị lỗi quyền, bị thay bằng liên kết tắt (symlink) hoặc thuộc người dùng khác. Không đổi thủ công; gửi nội dung dòng lỗi cho người hỗ trợ (mục 12).

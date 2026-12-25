@@ -1,9 +1,9 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createProgram } from '../src/cli.ts';
-import { openRunHistory, readReportRows, RunHistory, type RunEntry } from '../src/history.ts';
+import { countsOf, openRunHistory, readReportRows, RunHistory, summaryOf, type RunEntry } from '../src/history.ts';
 import { formatReportCsv, summarize, type ReportRow } from '../src/report.ts';
 import { statusesFor } from './helpers/report-rows.ts';
 import { AccountBanned, type Adapter, type App, type CheckStatus } from '../src/types.ts';
@@ -75,6 +75,38 @@ describe('remembering check runs', () => {
   it('keeps a run whose log is empty (a check without the dashboard log)', () => {
     open().add(entry({ log: '' }));
     expect(open().list()[0]?.log).toBe('');
+  });
+});
+
+describe('the counts of a run', () => {
+  const totals = { yes: 3, not_found: 2, unknown: 1, skipped: 0, invalid: 1 };
+  const counts = { valid: 6, invalid: 1, apps: { telegram: totals, zalo: { ...totals, yes: 0, skipped: 3 } }, stale: { telegram: 1, zalo: 0 } };
+  const reportStamp = { size: 1234, mtimeMs: 1760266200123.5 };
+
+  it('come back as the summary they were taken from, for the apps of the run', () => {
+    open().add(entry({ counts, reportStamp }));
+    const run = open().list()[0] as RunEntry;
+    expect(run).toEqual(entry({ counts, reportStamp }));
+    const summary = summaryOf(run.counts ?? expect.fail('the counts are gone'));
+    expect(summary).toMatchObject({ rows: 7, valid: 6, invalid: 1, perApp: { telegram: totals }, stale: { telegram: 1 } });
+    expect(countsOf(summary, ['telegram', 'zalo'])).toEqual(counts);
+  });
+
+  it('are dropped when malformed, and a run without them (written by 0.2.0 or 0.3.0) still loads', () => {
+    mkdirSync(data, { recursive: true });
+    const { telegram } = counts.apps;
+    writeFileSync(
+      stored(),
+      JSON.stringify({
+        runs: [
+          entry(),
+          { ...entry(), counts: { ...counts, valid: 'six' } },
+          { ...entry(), counts: { ...counts, apps: { telegram } } },
+          { ...entry(), counts: null, reportStamp: { size: -1 } },
+        ],
+      }),
+    );
+    expect(open().list()).toEqual([entry(), entry(), entry(), entry()]);
   });
 });
 
@@ -166,6 +198,25 @@ describe('re-reading a report the tool wrote', () => {
     expect(summarize(rebuilt).perApp.telegram.yes).toBe(1);
   });
 
+  it('reads a 0.1.0 report by its own columns: five apps, the later ones were not checked', () => {
+    const report = join(dir, 'v010.csv');
+    const time = '2026-06-12T12:00:00.000Z';
+    writeFileSync(
+      report,
+      [
+        'input,e164,country,telegram,whatsapp,zalo,viber,line,last_checked_at,telegram_checked_at,whatsapp_checked_at,zalo_checked_at,viber_checked_at,line_checked_at,telegram_stale,whatsapp_stale,zalo_stale,viber_stale,line_stale',
+        `0901234567,+84901234567,VN,yes,skipped,not_found,skipped,skipped,${time},${time},,${time},,,no,,yes,,`,
+        'abc,,,invalid,invalid,invalid,invalid,invalid,,,,,,,,,,,',
+        '',
+      ].join('\n'),
+    );
+    const [first, second] = readReportRows(report);
+    expect(first?.statuses).toEqual(statusesFor({ telegram: 'yes', zalo: 'not_found' }, 'skipped'));
+    expect(first?.observations).toEqual({ telegram: { checkedAt: Date.parse(time), stale: false }, zalo: { checkedAt: Date.parse(time), stale: true } });
+    expect(first?.lastCheckedAt).toBe(Date.parse(time));
+    expect(second?.statuses).toEqual(statusesFor({}, 'invalid'));
+  });
+
   it('refuses a foreign CSV and an unknown status cell does not pretend to be a result', () => {
     const foreign = join(dir, 'foreign.csv');
     writeFileSync(foreign, 'name,phone\nAn,0901234567\n');
@@ -181,7 +232,7 @@ describe('re-reading a report the tool wrote', () => {
 
 describe('recording a real check', () => {
   const NOW = Date.UTC(2026, 9, 12, 5, 0, 0);
-  const CSV_TEXT = ['phone', '0901234567', '+6591234567', 'abc'].join('\n');
+  const CSV_TEXT = ['phone', '0901234567', '+6591234567', 'abc', '090 123 4567'].join('\n');
 
   function fakeAdapter(app: App): Adapter {
     return {
@@ -228,13 +279,24 @@ describe('recording a real check', () => {
     expect(statSync(stored()).mode & 0o777).toBe(0o600);
     const list = open().list();
     expect(list).toHaveLength(1);
+    const written = statSync(out);
     expect(list[0]).toEqual({
       at: NOW,
       csv,
       apps: ['telegram'],
-      rows: 3,
+      // Rows of the file; the counts below are per unique number.
+      rows: 4,
       report: out,
       log: '',
+      column: 1,
+      counts: {
+        valid: 2,
+        invalid: 1,
+        apps: { telegram: { yes: 2, not_found: 0, unknown: 0, skipped: 0, invalid: 1 } },
+        stale: { telegram: 0 },
+      },
+      reportStamp: { size: written.size, mtimeMs: written.mtimeMs },
     });
+    expect(readFileSync(stored(), 'utf8')).not.toMatch(/90123456|91234567|abc/);
   });
 });

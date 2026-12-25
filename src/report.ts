@@ -1,7 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import {
+  accessSync,
   closeSync,
   constants,
+  existsSync,
   fsyncSync,
   lstatSync,
   openSync,
@@ -13,15 +15,16 @@ import {
   unlinkSync,
   writeSync,
 } from 'node:fs';
-import { basename, dirname, join, resolve, sep } from 'node:path';
+import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { stringify } from 'csv-stringify/sync';
 import { stringify as createCsvStringifier } from 'csv-stringify';
 import { APP_SCOPE } from './adapters/index.ts';
 import type { InputEntry } from './csv.ts';
+import { safeStat } from './safe-stat.ts';
 import { isFresh } from './scheduler.ts';
 import type { Store, StoredResult } from './store.ts';
-import { APPS, type App, type Status } from './types.ts';
-import { PLAIN_UI, formatDuration, type Paint, type Ui } from './ui.ts';
+import { APPS, type App, type PhoneNumber, type Status } from './types.ts';
+import { displayWidth, PLAIN_UI, formatDuration, type Paint, type Ui } from './ui.ts';
 import { translator, type Translator } from './i18n/index.ts';
 
 export const STATUSES: readonly Status[] = ['yes', 'not_found', 'unknown', 'skipped', 'invalid'];
@@ -46,6 +49,8 @@ export interface Observation {
 export interface ReportFreshness {
   now: number;
   maxAgeMs: number;
+  /** Start of the check that writes the report: an answer it fetched itself is current, whatever the max age (`--max-age 0`). */
+  runStartedAt?: number;
 }
 
 export interface ReportRow {
@@ -71,6 +76,17 @@ export interface ReportSummary {
   stale: Record<App, number>;
   /** Number of `yes` per country (ISO2, '' = unknown) per app. */
   yesByCountry: Map<string, Record<App, number>>;
+}
+
+/** Apps with at least one stored result (an `unknown` attempt included) for these numbers, in `APPS` order. */
+export function appsWithResults(store: Store, numbers: readonly PhoneNumber[]): App[] {
+  return APPS.filter((app) => numbers.some((number) => store.getResult(number.e164, app) !== undefined));
+}
+
+/** Whether a stored yes/not_found counts as current: young enough, or fetched by the very run that writes the report. */
+function isCurrent(result: StoredResult, { now, maxAgeMs, runStartedAt }: ReportFreshness): boolean {
+  if (runStartedAt !== undefined && result.checkedAt >= runStartedAt && result.checkedAt <= now) return true;
+  return isFresh(result, now, maxAgeMs);
 }
 
 /**
@@ -114,7 +130,7 @@ export function buildReport(
       if (result && (lastCheckedAt === undefined || result.checkedAt > lastCheckedAt)) lastCheckedAt = result.checkedAt;
       // Only a yes/not_found is an observation about the number; an `unknown` row only records an attempt.
       if (result && result.status !== 'unknown') {
-        observations[app] = { checkedAt: result.checkedAt, stale: !isFresh(result, freshness.now, freshness.maxAgeMs) };
+        observations[app] = { checkedAt: result.checkedAt, stale: !isCurrent(result, freshness) };
       }
     }
     return { input: entry.input, e164: phone.e164, country: phone.country, statuses, observations, lastCheckedAt };
@@ -245,21 +261,91 @@ function protectedInodes(dir: string): Set<string> {
   return keys;
 }
 
-const HEADER_LINE = REPORT_COLUMNS.join(',');
-/** Reports written before the per-app `_checked_at` / `_stale` columns existed are still this tool's own files. */
-const PREVIOUS_HEADER_LINE = ['input', 'e164', 'country', ...APPS, 'last_checked_at'].join(',');
+/**
+ * The header line of every report layout this tool has written, spelled out: a header built from today's `APPS` stops
+ * recognising older reports as soon as an app or a column is added. Append the new line when a release changes the layout.
+ */
+export const RELEASED_HEADERS: readonly string[] = [
+  // 0.1.0: five apps.
+  'input,e164,country,telegram,whatsapp,zalo,viber,line,last_checked_at,' +
+    'telegram_checked_at,whatsapp_checked_at,zalo_checked_at,viber_checked_at,line_checked_at,' +
+    'telegram_stale,whatsapp_stale,zalo_stale,viber_stale,line_stale',
+  // 0.2.0 and 0.3.0: Threema and Matrix added.
+  'input,e164,country,telegram,whatsapp,zalo,viber,line,threema,matrix,last_checked_at,' +
+    'telegram_checked_at,whatsapp_checked_at,zalo_checked_at,viber_checked_at,line_checked_at,threema_checked_at,matrix_checked_at,' +
+    'telegram_stale,whatsapp_stale,zalo_stale,viber_stale,line_stale,threema_stale,matrix_stale',
+  // Layouts without the per-app `_checked_at` / `_stale` columns, which every release has accepted.
+  'input,e164,country,telegram,whatsapp,zalo,viber,line,last_checked_at',
+  'input,e164,country,telegram,whatsapp,zalo,viber,line,threema,matrix,last_checked_at',
+];
+const KNOWN_HEADERS: ReadonlySet<string> = new Set([REPORT_COLUMNS.join(','), ...RELEASED_HEADERS]);
+const LONGEST_HEADER = Math.max(...[...KNOWN_HEADERS].map((header) => header.length));
 
-/** True when the file is empty or starts with this tool's report header (current or previous layout). */
+/** True for the header line of a report written by this tool, in the current or any released layout. */
+export function isReportHeader(line: string): boolean {
+  return KNOWN_HEADERS.has(line);
+}
+
+/** True when the file is empty or starts with the header of a report by this tool. */
 function looksLikePriorReport(path: string): boolean {
   const fd = openSync(path, constants.O_RDONLY);
   try {
-    const buffer = Buffer.alloc(HEADER_LINE.length + 2);
+    // Room for the byte order mark a spreadsheet adds when it saves the report as UTF-8 again, and for the line break.
+    const buffer = Buffer.alloc(3 + LONGEST_HEADER + 2);
     const read = readSync(fd, buffer, 0, buffer.length, 0);
     if (read === 0) return true;
-    const first = buffer.toString('utf8', 0, read).split(/\r?\n/, 1)[0];
-    return first === HEADER_LINE || first === PREVIOUS_HEADER_LINE;
+    return isReportHeader(buffer.toString('utf8', 0, read).replace(/^\uFEFF/, '').split(/\r?\n/, 1)[0] ?? '');
   } finally {
     closeSync(fd);
+  }
+}
+
+/** True for a regular file (no link) with something in it that this tool wrote as a report; false when it cannot be read. */
+export function isPriorReport(path: string): boolean {
+  try {
+    const stat = lstatSync(path, { throwIfNoEntry: false });
+    return stat !== undefined && stat.isFile() && stat.size > 0 && looksLikePriorReport(path);
+  } catch {
+    return false;
+  }
+}
+
+/** Why a path cannot take the report. `foreign` and `symlink` give way to `force`; the others never do. */
+export type ReportTargetProblem = 'input' | 'data' | 'symlink' | 'not_a_file' | 'foreign' | 'no_folder' | 'read_only_folder';
+
+/** A refused report path: the message is for the command line, `problem` lets the menu say it in its own words. */
+export class ReportTargetError extends Error {
+  readonly problem: ReportTargetProblem;
+  constructor(problem: ReportTargetProblem, message: string) {
+    super(message);
+    this.name = 'ReportTargetError';
+    this.problem = problem;
+  }
+}
+
+/**
+ * Refuse a report path whose folder is missing or not writable. Asked before a check starts: the report is written at the
+ * very end, which can be days later.
+ */
+export function checkReportFolder(path: string): void {
+  const folder = dirname(resolve(path));
+  if (safeStat(folder)?.isDirectory() !== true) {
+    throw new ReportTargetError('no_folder', `--out ${path}: the folder ${folder} does not exist; create it first or choose another place`);
+  }
+  try {
+    accessSync(folder, constants.W_OK | constants.X_OK);
+  } catch {
+    throw new ReportTargetError('read_only_folder', `--out ${path}: the folder ${folder} is not writable; choose another place`);
+  }
+}
+
+/** The first of `report-2.csv`, `report-3.csv`, ... beside `path` that does not exist yet. */
+export function freeSibling(path: string): string {
+  const extension = extname(path);
+  const stem = path.slice(0, path.length - extension.length);
+  for (let n = 2; ; n += 1) {
+    const candidate = `${stem}-${n}${extension}`;
+    if (!existsSync(candidate)) return candidate;
   }
 }
 
@@ -276,29 +362,29 @@ export function checkReportTarget(path: string, target: ReportTarget = {}): stri
 
   for (const file of target.protectedFiles ?? []) {
     if (real === realpathLoose(file) || (existingKey !== undefined && existingKey === inodeKey(file))) {
-      throw new Error(`--out must differ from the input CSV (${path} is the same file, possibly via a link)`);
+      throw new ReportTargetError('input', `--out must differ from the input CSV (${path} is the same file, possibly via a link)`);
     }
   }
   for (const dir of target.protectedDirs ?? []) {
     const root = realpathLoose(dir);
     if (isInsideProtectedDir(real, root)) {
-      throw new Error(`--out ${path} is inside the data directory ${dir}; choose a report file outside it`);
+      throw new ReportTargetError('data', `--out ${path} is inside the data directory ${dir}; choose a report file outside it`);
     }
     if (existingKey !== undefined && protectedInodes(root).has(existingKey)) {
-      throw new Error(`--out ${path} is the same file as a data-directory file (hard link); choose another report file`);
+      throw new ReportTargetError('data', `--out ${path} is the same file as a data-directory file (hard link); choose another report file`);
     }
   }
 
   if (existing === undefined) return dest;
   if (existing.isSymbolicLink()) {
     if (target.force !== true) {
-      throw new Error(`--out ${path} is a symbolic link; refusing to replace it. Pass --force to replace the link itself.`);
+      throw new ReportTargetError('symlink', `--out ${path} is a symbolic link; refusing to replace it. Pass --force to replace the link itself.`);
     }
     return dest;
   }
-  if (!existing.isFile()) throw new Error(`--out ${path} exists and is not a regular file`);
+  if (!existing.isFile()) throw new ReportTargetError('not_a_file', `--out ${path} exists and is not a regular file`);
   if (target.force !== true && !looksLikePriorReport(dest)) {
-    throw new Error(`--out ${path} already exists and is not a report written by this tool; pass --force to overwrite it`);
+    throw new ReportTargetError('foreign', `--out ${path} already exists and is not a report written by this tool; pass --force to overwrite it`);
   }
   return dest;
 }
@@ -359,19 +445,15 @@ export function writeReport(path: string, rows: ReportRow[], target: ReportTarge
         };
       };
       let pending = '';
-      const push = (chunk: string) => {
-        pending += chunk;
-        if (pending.length >= WRITE_FLUSH_SIZE) {
-          const data = Buffer.from(pending, 'utf8');
-          pending = '';
-          writeSync(fd, data, 0, data.length);
-        }
-      };
       const flush = () => {
-        if (pending === '') return;
         const data = Buffer.from(pending, 'utf8');
         pending = '';
-        writeSync(fd, data, 0, data.length);
+        // A full disk or a file-size limit can take only part of a write without failing it; the next write then says why.
+        for (let written = 0; written < data.length; ) written += writeSync(fd, data, written, data.length - written);
+      };
+      const push = (chunk: string) => {
+        pending += chunk;
+        if (pending.length >= WRITE_FLUSH_SIZE) flush();
       };
       for (const row of rows) {
         const error = stringifier.api.__transform(reportCells(row), push);
@@ -426,10 +508,16 @@ export function summarize(rows: ReportRow[]): ReportSummary {
   return { rows: rows.length, valid: rows.length - invalid, invalid, perApp, stale, yesByCountry };
 }
 
+/** `text` padded with blanks to `width` terminal columns (a CJK character takes two). */
+export function padDisplay(text: string, width: number, align: 'left' | 'right' = 'left'): string {
+  const blanks = ' '.repeat(Math.max(0, width - displayWidth(text)));
+  return align === 'left' ? `${text}${blanks}` : `${blanks}${text}`;
+}
+
 /** Pads by the plain text width, then paints: colour codes never disturb the alignment. */
 function table(header: string[], body: string[][], paint?: (row: number, column: number, cell: string) => string): string {
-  const widths = header.map((h, i) => Math.max(h.length, ...body.map((row) => (row[i] ?? '').length)));
-  const pad = (cell: string, i: number): string => (i === 0 ? cell.padEnd(widths[i] ?? 0) : cell.padStart(widths[i] ?? 0));
+  const widths = header.map((h, i) => Math.max(displayWidth(h), ...body.map((row) => displayWidth(row[i] ?? ''))));
+  const pad = (cell: string, i: number): string => padDisplay(cell, widths[i] ?? 0, i === 0 ? 'left' : 'right');
   const line = (cells: string[], row: number): string => cells.map((c, i) => (paint === undefined ? pad(c, i) : paint(row, i, pad(c, i)))).join('  ');
   return [line(header, -1), ...body.map((cells, row) => line(cells, row))].join('\n');
 }

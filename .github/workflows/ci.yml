@@ -21,7 +21,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-14, node: "24" }
+          - { os: macos-15, node: "24" }
           - { os: ubuntu-24.04, node: "24" }
           - { os: ubuntu-24.04, node: "22.18.0" }
     steps:

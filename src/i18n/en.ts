@@ -38,7 +38,6 @@ export const en = {
   confirmRetry: 'Please type y (yes) or n (no).',
   answerYes: 'y, yes',
   answerNo: 'n, no',
-  cancelledNoOverwrite: 'Cancelled, no file was overwritten.',
 
   // Asking for the CSV and the report.
   askCsvIntro: 'Drag the CSV file from Finder into this window (or type its path), then press Enter.',
@@ -46,7 +45,7 @@ export const en = {
   askCsvHintBack: 'b = back',
   askCsvHintDefault: ({ path }: { path: string }) => `b = back · Enter = ${path}`,
   askReportPrompt: ({ path }: { path: string }) => `Report file (Enter = ${path}): `,
-  reportExists: ({ path }: { path: string }) => `File ${path} already exists. Overwrite`,
+  reportExists: ({ path }: { path: string }) => `File ${path} already exists and is not an earlier report of this phone list. Overwrite it and lose its contents`,
 
   // Choosing apps.
   appsLoggedInHeader: 'Logged-in apps:',
@@ -160,6 +159,96 @@ export const en = {
   telegramErrTooMany: 'Telegram blocked further login attempts for this number for now (too many attempts). Wait a few hours, then try again.',
   telegramErrGeneric: ({ code }: { code: string }) =>
     `Telegram refused the request (${code}). Try again in a few minutes; if it keeps happening, see docs/telegram-setup.md.`,
+  // Login failures of every app, and the reasons a run gives when an app stops an account.
+  telegramErrTimeout: ({ seconds }: { seconds: number }) =>
+    `Telegram did not answer within ${seconds} seconds. Check the internet connection (some networks block Telegram), then try again.`,
+  telegramErrDropped: 'The connection to Telegram dropped during a lookup. This is usually temporary; the numbers in this batch stay unchecked for now.',
+  telegramErrSession: ({ account, code }: { account: string; code: string }) =>
+    `Telegram ended this login (${code}). Log in again: login telegram --account ${account}`,
+  telegramErrLimited: ({ code }: { code: string }) =>
+    `Telegram has limited this account for looking up too many people (${code}). Let it rest for some days, or use another account`,
+  telegramErrThrottled: ({ reason }: { reason: string }) => `Telegram is limiting lookups on this account for now (${reason}).`,
+  telegramErrFrozen: ({ code }: { code: string }) =>
+    `Telegram has frozen this account (${code}). Resting does not help, and Telegram deletes a frozen account unless an appeal is accepted: open Telegram on this account and submit the appeal`,
+  telegramSpacingRaised: ({ set, seconds }: { set: number; seconds: number }) =>
+    `minIntervalMs is ${set} in the config. Telegram asks for at least ${seconds} seconds between two lookups, so the program waits that long.`,
+  whatsappErrLoggedOut: ({ account }: { account: string }) =>
+    `WhatsApp logged this linked device out: it was removed on the phone, or the account is banned. Check WhatsApp on the phone, then log in again: login whatsapp --account ${account}`,
+  whatsappErrForbidden: 'WhatsApp refused the connection (403): the account is banned or restricted. Check WhatsApp on the phone before using it again',
+  whatsappErrReplaced: ({ account }: { account: string }) =>
+    `Another program took over this WhatsApp login (440). Close it, then log in again: login whatsapp --account ${account}`,
+  whatsappErrThrottled: 'WhatsApp is limiting lookups on this account for now (rate-overlimit).',
+  whatsappErrNoAnswers: ({ count }: { count: number }) =>
+    `WhatsApp sent back an empty reply for all ${count} number(s) in this batch. That usually means it is limiting this account, so the account rests; the numbers stay unchecked.`,
+  whatsappErrConnect: 'The WhatsApp connection timed out. This is usually temporary; check the internet connection.',
+  whatsappErrSession: ({ account, code }: { account: string; code: string }) =>
+    `The saved WhatsApp login no longer works (${code}). Log in again: login whatsapp --account ${account}`,
+  whatsappErrServer: ({ code }: { code: string }) => `WhatsApp had a server error (${code}). This is usually temporary; the saved login is fine.`,
+  whatsappErrGeneric: ({ reason }: { reason: string }) =>
+    `The WhatsApp connection failed (${reason}). Check the internet connection and try again; if it keeps happening, see docs/whatsapp-setup.md.`,
+  whatsappErrNotLinked: ({ account }: { account: string }) =>
+    `WhatsApp is not logged in: this device is not linked to an account. Log in: login whatsapp --account ${account}`,
+  whatsappErrPasskey:
+    'WhatsApp asks this account for a passkey before it links a device, and this tool does not support passkeys. Trying again will not help: use another dedicated WhatsApp account.',
+  whatsappErrLoginTimeout:
+    'The WhatsApp login timed out before the device was linked. Run the login again and have the phone ready: WhatsApp > Settings > Linked devices > Link a device, then scan the code (or type the pairing code) right away.',
+  whatsappErrLoginRejected:
+    'WhatsApp rejected the login (401). With a pairing code, check that the phone number (--phone, or "pairingPhone" in the config file) is the number of the phone you are linking, then run the login again.',
+  whatsappErrPhoneFormat: 'The phone number for the WhatsApp pairing code must be in international format: "+", the country code, then the number.',
+  whatsappErrPhoneMissing: 'The WhatsApp pairing code needs the phone number of the account being linked: add --phone <number>.',
+  whatsappSavedCheck: 'This account already has a saved login; checking that it still works.',
+  whatsappSavedRejected: 'WhatsApp rejected the saved credentials (401): the linked device was removed. They were deleted; starting a new pairing.',
+  whatsappSavedReplaced: ({ dir }: { dir: string }) =>
+    `Another program is using this WhatsApp login (440). The saved login was kept. Close the other program (or a running check) and run the login again; to pair from scratch instead, delete that directory first: ${dir}`,
+  whatsappRestarting: 'WhatsApp asked to restart the connection to finish pairing; reconnecting.',
+  zaloErrLogin: ({ reason }: { reason: string }) =>
+    `The Zalo login did not finish (${reason}). Open Zalo on the phone, answer any security question it shows (for example, confirming the password), then run the login again.`,
+  zaloErrTimeout: ({ seconds }: { seconds: number }) => `Zalo did not answer within ${seconds} seconds. Check the internet connection, then try again.`,
+  zaloErrThrottled: ({ reason }: { reason: string }) =>
+    `Zalo says this account has searched too many phone numbers (${reason}). Let it rest until tomorrow, and check fewer numbers a day.`,
+  zaloErrSession: ({ account, reason }: { account: string; reason: string }) =>
+    `Zalo rejected the saved login (${reason}): the account is logged out or blocked. Open Zalo on the phone to check, then log in again: login zalo --account ${account}`,
+  lineEmailPrompt: 'E-mail of the LINE account: ',
+  linePasswordPrompt: 'LINE password (not shown while you type): ',
+  lineErrService:
+    "LINE's own service is failing right now (HTTP 404); your account and this computer are fine. Do not scan the code or log in again: that does not help and can end a login that still works. Try again in a few hours.",
+  lineErrNoScan: 'Nobody scanned the LINE code in time. Run the login again and scan it with the LINE app right away.',
+  lineErrPassword: 'LINE did not accept the e-mail or password. Check both in the LINE app (Settings > Account), then run the login again.',
+  lineErrThrottled: ({ reason }: { reason: string }) => `LINE is limiting this account for now (${reason}). Let it rest; do not try again today.`,
+  lineErrSession: ({ account, reason }: { account: string; reason: string }) =>
+    `LINE logged this account out or blocked it (${reason}). Check the LINE app on the phone, then log in again: login line --account ${account}`,
+  lineErrOutdated: ({ reason }: { reason: string }) =>
+    `LINE no longer accepts this version of phone-app-checker (${reason}). Install the newest version first; logging in again does not help before that`,
+  lineErrLogin: ({ reason }: { reason: string }) =>
+    `The LINE login did not finish (${reason}). An earlier login, if there was one, is kept. Wait a few minutes and try once more; if it fails again, see docs/line-setup.md.`,
+  lineSavedUnchecked: ({ reason }: { reason: string }) =>
+    `LINE accepted the login and it is saved, but a later step failed (${reason}). Do not scan again; run a small check to see whether it works.`,
+  threemaErrNetwork: ({ reason }: { reason: string }) =>
+    `Could not reach the Threema Gateway (${reason}). Check the internet connection, then try again.`,
+  threemaErrNoSecret: 'No secret entered; nothing was saved. Run the login again and paste the API secret from gateway.threema.ch.',
+  threemaErrRejected:
+    'Threema rejected the Gateway ID or secret; nothing was saved. Copy both again from gateway.threema.ch, then run the login again.',
+  threemaErrHttp: ({ status }: { status: string }) =>
+    `The Threema Gateway answered HTTP ${status} while checking the ID and secret; nothing was saved. Try again in a few minutes.`,
+  threemaErrSession: ({ account }: { account: string }) =>
+    `Threema no longer accepts the saved Gateway ID or secret. Log in again: login threema --account ${account}`,
+  threemaErrNoCredits: 'Threema says there are no credits left on this Gateway ID. Add credits at gateway.threema.ch',
+  threemaErrThrottled: 'Threema is limiting lookups on this Gateway ID for now (HTTP 429).',
+  matrixErrNetwork: ({ server, reason }: { server: string; reason: string }) =>
+    `Could not reach the Matrix server ${server} (${reason}). Check the address and the internet connection, then try again.`,
+  matrixErrNoInput: 'No username or password entered; nothing was saved. Run the login again.',
+  matrixErrCredentials:
+    'Matrix rejected the username or password; nothing was saved. Check both by logging in to Element, then run the login again. Accounts that only use single sign-on do not work here.',
+  matrixErrTooMany: 'The Matrix server is throttling logins (too many attempts); nothing was saved. Wait an hour, then try again.',
+  matrixErrLogin: ({ server, reason }: { server: string; reason: string }) =>
+    `The login on the Matrix server ${server} failed (${reason}); nothing was saved. Check the server address, then try again later.`,
+  matrixErrIdentity: ({ server, reason }: { server: string; reason: string }) =>
+    `The identity server ${server} did not complete the login (${reason}); nothing was saved. Try again later; to use another identity server, see docs/matrix-setup.md.`,
+  matrixErrTerms: ({ account }: { account: string }) =>
+    `The Matrix identity server has new terms to accept. Log in again to read and accept them: login matrix --account ${account}`,
+  matrixErrSession: ({ account }: { account: string }) =>
+    `The Matrix identity server no longer accepts the saved login. Log in again: login matrix --account ${account}`,
+  matrixErrLimited: ({ reason }: { reason: string }) => `The Matrix identity server is limiting lookups on this account for now (${reason}).`,
   spinConnecting: 'Connecting to Telegram...',
   spinWaitingScan: 'Waiting for you to scan the code...',
 
@@ -175,7 +264,7 @@ export const en = {
   finalNextOpen: 'Next: open the file with Excel or Numbers (double-click it).',
   finalNextFinder: ({ command }: { command: string }) => `To show it in Finder, type: ${command}`,
   finalIncomplete: ({ count }: { count: number }) =>
-    `INCOMPLETE: the report is NOT final. Numbers without a fresh answer: ${count}.`,
+    `INCOMPLETE: the report is NOT final. Lookups without a fresh answer: ${count}.`,
   finalIncompleteNext: 'Run the same check again with the same file to continue; finished numbers are not repeated.',
 
   // Shown while a login runs (QR codes, pairing codes, prompts).
@@ -397,8 +486,6 @@ export const en = {
     `${count} ${count === 1 ? 'number' : 'numbers'} failed ${failures} times in a run that otherwise works; ` +
     'leaving them unknown for this run (no account is put on cooldown for it)',
   schDropped: ({ account }: { account: string }) => `${account}: dropped for the rest of this run after repeated errors`,
-  schBatchTimeout: ({ account, count }: { account: string; count: number }) =>
-    `${account}: a batch of ${count} ${count === 1 ? 'number' : 'numbers'} did not return in time; its numbers stay unknown and count against today's cap`,
   schNoUsable: ({ count }: { count: number }) =>
     `no usable account left (disabled or failing), ${count} ${count === 1 ? 'number' : 'numbers'} unchecked`,
   schAllBlockedNowait: ({ count }: { count: number }) =>
@@ -446,4 +533,49 @@ export const en = {
   themeDark: 'Dark',
   themeLight: 'Light',
   themeHighContrast: 'High contrast',
+
+  // v0.4.0: report updates, column choice, history counts, account states.
+  homeRestingCount: ({ count }: { count: number }) => `${count} resting`,
+  homeDisabledCount: ({ count }: { count: number }) => `${count} disabled`,
+  homeConfigProblem: ({ reason }: { reason: string }) => `The configuration file cannot be used, so checks and logins will not work: ${reason}`,
+  previewColumns: ({ list }: { list: string }) => `Columns: ${list} (type a number to use another one)`,
+  previewPromptNone: 'No usable phone number in this column. Type the number of another column, or b = pick another file: ',
+  appsOff: 'turned off in the config',
+  appsChoosePromptOn: ({ apps }: { apps: string }) => `Check which apps? (Enter = ${apps}, or numbers separated by commas): `,
+  appsChooseNumbers: 'Check which apps? (numbers separated by commas): ',
+  reportPickAnother: 'Nothing was changed. Choose another name for the report.',
+  reportFolderMissing: ({ path }: { path: string }) => `The folder ${path} does not exist. Create it`,
+  reportFolderFailed: ({ path }: { path: string }) => `The folder ${path} could not be created. Choose another place for the report.`,
+  reportFolderReadOnly: ({ path }: { path: string }) => `The folder ${path} does not allow new files. Choose another place for the report.`,
+  reportIsInput: 'The report cannot replace the phone list itself. Choose another name.',
+  reportInDataFolder: 'The report cannot go in the data folder of this program. Choose another place.',
+  reportPathUnusable: ({ path }: { path: string }) => `This cannot be used as a report file: ${path}`,
+  historyReportChanged: 'The report file has changed since this run. The table above is the result of the run itself.',
+  historyFromFile: 'This run was recorded by an older version, so the table shows what its report file contains now.',
+  cliAccountNoSession: 'no session: log in again',
+  cliKeptApps: ({ apps }: { apps: string }) => `Not checked this time, but their saved answers stay in the report: ${apps}`,
+  cliReportMoved: ({ path, moved }: { path: string; moved: string }) =>
+    `${path} was changed while the check was running, so it was left alone. The report is in ${moved}`,
+  cliReportNotWritten: ({ reason }: { reason: string }) =>
+    `The report could not be written: ${reason}. The answers are saved: run the same check again, or rebuild the report.`,
+  finalResumeAt: ({ time }: { time: string }) => `More numbers can be checked from ${time}.`,
+  resetRestingWhy: ({ app, account, time, left }: { app: string; account: string; time: string; left: string }) =>
+    `${app} account "${account}" is resting until ${time} (${left} left): the app asked it to slow down, or its last lookups failed. Ending the rest early can get the account banned.`,
+  resetDisabledWhy: ({ app, account, reason }: { app: string; account: string; reason: string }) =>
+    `${app} account "${account}" is disabled: ${reason}. Clearing the flag here does not unlock it: check the app on the phone, then log in again.`,
+  resetLoginInstead: 'Log in again now?',
+  resetConfirm: 'Use this account again right away anyway?',
+  resetNothing: ({ app, account }: { app: string; account: string }) =>
+    `${app} account "${account}" is neither resting nor disabled; there is nothing to clear.`,
+  previewOtherPhones: ({ list }: { list: string }) =>
+    `This file has other phone columns: ${list}. Make sure this is the column of the people who agreed; type a number to switch.`,
+  cliOtherPhones: ({ list }: { list: string }) =>
+    `this file has other phone columns: ${list}; make sure this is the right one, or switch with --column <number>`,
+  reportDiffers: ({ path }: { path: string }) =>
+    `File ${path} is a report with other numbers, or made from another file or phone column. Overwrite it`,
+  csvSomeoneElse: ({ name }: { name: string }) =>
+    `The column "${name}" looks like somebody else's number, not the customer's. Continue only if these people agreed to be checked.`,
+  previewUndecided: ({ list }: { list: string }) =>
+    `Cannot tell which column holds the numbers of the people to check: ${list}. One is titled as somebody else's number, another holds phone numbers too.`,
+  previewPromptPick: 'Type the number of the column to check, or b = pick another file: ',
 };

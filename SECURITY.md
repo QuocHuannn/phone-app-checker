@@ -6,8 +6,8 @@ Security fixes are made for the latest released version and the `main` branch on
 
 | Version | Supported |
 | --- | --- |
-| latest release (0.2.x) | yes |
-| 0.1.x and older releases | no (upgrade; see the CHANGELOG "Upgrading from 0.1.0") |
+| latest release (0.3.x) | yes |
+| 0.2.x and older releases | no (upgrade; see the "Upgrading" sections of the CHANGELOG) |
 
 ## Reporting a vulnerability
 
@@ -31,10 +31,11 @@ Out of scope: vulnerabilities in third-party libraries that are already public a
 
 ## Handling session files and keys
 
-The data folder (`./data`, or `~/Library/Application Support/phone-app-checker` for the packaged app) contains **live login sessions** of your checking accounts: anyone who holds them can act as those accounts. The tool creates them with owner-only permissions (directories 700, files 600) and refuses cloud-synced folders. You should:
+The data folder (`./data`, or `~/Library/Application Support/phone-app-checker` for the packaged app) contains **live login sessions** of your checking accounts: anyone who holds them can act as those accounts. The tool creates them with owner-only permissions (directories 700, files 600) and refuses cloud-synced folders. After an upgrade it also contains a private copy of the older results database (`checker.db.v<N>.bak`, mode 600) with every checked number in it. You should:
 
 - never commit, upload, share or back up `data/` or `checker.config.json` to a synced or shared location;
 - treat `api_hash` like a password;
+- delete `checker.db.v<N>.bak` once you are sure you will not go back to the older version;
 - if a session or key may have leaked: log the device out in the app (WhatsApp *Linked devices*, Telegram *Devices*, Zalo and LINE *login devices*), delete the account folder under `data/sessions/`, and for Telegram regenerate the key at <https://my.telegram.org/apps>;
 - verify the SHA-256 of any release archive before installing it.
 

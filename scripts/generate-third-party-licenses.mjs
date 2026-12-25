@@ -14,9 +14,7 @@ const target = join(root, 'THIRD_PARTY_LICENSES.md');
 
 /** Licence of lock entries that declare none (verified against each package's own licence file / manifest). */
 const LICENSE_OVERRIDES = {
-  '@evex/linejs': ['MIT', 'licence declared in the JSR manifest (deno.json)'],
-  '@jsr/evex__linejs-types': ['MIT', 'licence declared in the JSR manifest (deno.json)'],
-  '@jsr/evex__loose-types': ['MIT', 'LICENSE file'],
+  '@evex/linejs': ['MIT', 'LICENSE file'],
   'node-bignumber': ['MIT-style (Tom Wu), permissive', 'LICENSE file: free use, copy, modify, distribute; notice must be retained'],
   'qrcode-terminal': ['Apache-2.0', 'package.json declares "Apache 2.0"'],
 };

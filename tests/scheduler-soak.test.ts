@@ -90,7 +90,10 @@ class Sim {
   readonly poison = new Map<App, Set<string>>();
   readonly violations: string[] = [];
   readonly sent = new Map<string, { status: 'yes' | 'not_found'; at: number }>();
-  readonly committed = new Map<string, number>();
+  /** Numbers handed to a platform per app, account and local day, whatever came of them. */
+  readonly attempted = new Map<string, number>();
+  /** When each account's last lookup started. */
+  readonly lastLookup = new Map<string, number>();
   private readonly hasher = createHash('sha256');
   private digestHex: string | undefined;
   readonly appRng = {} as Record<App, Prng>;
@@ -152,18 +155,17 @@ class Sim {
   }
 
   sleep = (ms: number, signal?: AbortSignal): Promise<void> => {
-    if (this.options.kill && this.killRng.chance(0.004)) this.abort.abort();
+    // A long wait is a sleep per minute, so the chance per sleep is small.
+    if (this.options.kill && this.killRng.chance(0.0005)) this.abort.abort();
     return this.clock.sleep(ms, signal);
   };
 
-  record(app: App, account: string, batch: PhoneNumber[], answers: ReadonlyMap<string, unknown>, counted: number): void {
+  record(app: App, batch: PhoneNumber[], answers: ReadonlyMap<string, unknown>): void {
     const now = this.clock.now();
     for (const n of batch) {
       const value = answers.get(n.e164);
       if (definitive(value)) this.sent.set(`${app}|${n.e164}`, { status: value, at: now });
     }
-    const key = `${app}|${account}|${localDay(now)}`;
-    this.committed.set(key, (this.committed.get(key) ?? 0) + counted);
   }
 
   adapter(app: App): Adapter {
@@ -181,13 +183,21 @@ class Sim {
             this.onCall();
             const now = this.clock.now();
             const state = this.store.getAccount(app, ctx.account);
-            const used = state.day === localDay(now) ? state.usedToday : 0;
+            const day = `${app}|${ctx.account}|${localDay(now)}`;
+            const attempted = (this.attempted.get(day) ?? 0) + batch.length;
+            this.attempted.set(day, attempted);
+            const last = this.lastLookup.get(`${app}|${ctx.account}`) ?? -Infinity;
+            this.lastLookup.set(`${app}|${ctx.account}`, now);
             if (batch.length === 0) this.violation(`${app}/${ctx.account}: empty batch`);
             if (batch.length > cfg.batchSize) this.violation(`${app}/${ctx.account}: batch of ${batch.length} > ${cfg.batchSize}`);
-            if (used + batch.length > cfg.dailyCap) this.violation(`${app}/${ctx.account}: cap ${used}+${batch.length} > ${cfg.dailyCap}`);
             if (state.disabledReason !== null) this.violation(`${app}/${ctx.account}: used while disabled`);
             if (state.cooldownUntil > now) this.violation(`${app}/${ctx.account}: used during cooldown`);
-            if (state.nextAllowedAt > now) this.violation(`${app}/${ctx.account}: used before its pacing interval ended`);
+            if (now - last < cfg.minIntervalMs) this.violation(`${app}/${ctx.account}: used ${now - last} ms after its last lookup`);
+            // The database already knows about this very lookup: a crash from here on loses neither charge nor pause.
+            if (state.day !== localDay(now) || state.usedToday !== attempted) {
+              this.violation(`${app}/${ctx.account}: ${state.usedToday} charged on ${state.day}, ${attempted} sent`);
+            }
+            if (state.nextAllowedAt < now + cfg.minIntervalMs) this.violation(`${app}/${ctx.account}: lookup sent without a stored pause`);
             const seen = new Set<string>();
             for (const n of batch) {
               if (seen.has(n.e164)) this.violation(`${app}: duplicate ${n.e164} inside one batch`);
@@ -208,14 +218,14 @@ class Sim {
             if (roll < 0.04) {
               const k = rng.int(batch.length + 1);
               for (const n of batch.slice(0, k)) answers.set(n.e164, truth(n));
-              this.record(app, ctx.account, batch, answers, k);
+              this.record(app, batch, answers);
               throw new RateLimited(`throttled ${k}`, rng.chance(0.5) ? rng.range(1000, 30 * 60_000) : undefined, answers);
             }
             if (roll < 0.07) throw new Error(`network down while checking ${batch[0]?.e164}`);
             if (roll < 0.073 && ctx.account === 'b') {
               const k = rng.int(batch.length + 1);
               for (const n of batch.slice(0, k)) answers.set(n.e164, truth(n));
-              this.record(app, ctx.account, batch, answers, k);
+              this.record(app, batch, answers);
               throw new AccountBanned('account banned', answers);
             }
             for (const n of batch) {
@@ -228,7 +238,7 @@ class Sim {
             if (rng.chance(0.03)) answers.set(`+999${rng.digits(9)}`, 'yes');
             const stranger = this.numbers[rng.int(this.numbers.length)]?.e164 ?? '';
             if (rng.chance(0.02) && !seen.has(stranger)) answers.set(stranger, 'yes');
-            this.record(app, ctx.account, batch, answers, batch.length);
+            this.record(app, batch, answers);
             return answers;
           },
           close: async () => {
@@ -366,9 +376,9 @@ class Sim {
   /** Invariants that must hold after any amount of chaos. */
   assertInvariants(): void {
     expect(this.violations, `seed ${this.options.seed}`).toEqual([]);
-    for (const [key, count] of this.committed) {
+    for (const [key, count] of this.attempted) {
       const app = key.split('|')[0] as App;
-      expect(count, `${key} answers committed in one local day`).toBeLessThanOrEqual(this.config.apps[app].dailyCap);
+      expect(count, `${key} numbers sent in one local day`).toBeLessThanOrEqual(this.config.apps[app].dailyCap);
     }
     const known = new Set(this.numbers.map((n) => n.e164));
     for (const app of APPS) {

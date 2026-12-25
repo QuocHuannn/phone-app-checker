@@ -8,7 +8,7 @@ What 0.2.0 changed in speed and memory, how it was measured, and how to measure 
 | --- | --- |
 | Machine | Apple M2 Max, arm64 |
 | OS | macOS 27.0 |
-| Node.js | v24.14.0 (source runs); the macOS archive runs its pinned Node 24.21.0 |
+| Node.js | v24.14.0 (source runs); the macOS archive ran its then pinned Node 24.21.0 (now 24.24.0, not measured again) |
 | Date | 2026-10-10 |
 | Baseline | the 0.1.0 code at commit `f8600ac` (the base of the 0.2.0 branch) |
 | Peak memory | `/usr/bin/time -l` per stage process (maximum resident set size) |
@@ -46,7 +46,7 @@ Five apps, 100 000 rows, seed 1, fake adapters with zero latency:
 
 300 000-row parse: 435 MB peak before, 352 MB after (-19 %), about 2.1 s both.
 
-Where the time went: the 0.1.0 scheduler re-compacted its whole pending list after every batch, which is quadratic in the list size. 0.2.0 compacts only the batch prefix. The CSV is now read in 256 KB chunks and fed record by record into the column detector, and the report is streamed to its temporary file through 256 KB buffered writes (atomic rename, mode 600 and fsync unchanged). The database keeps `PRAGMA synchronous` at its default (FULL) and one transaction per completed batch, so a crash still loses at most the batch in flight.
+Where the time went: the 0.1.0 scheduler re-compacted its whole pending list after every batch, which is quadratic in the list size. 0.2.0 compacts only the batch prefix. The CSV is now read in 256 KB chunks and fed record by record into the column detector, and the report is streamed to its temporary file through 256 KB buffered writes (atomic rename, mode 600 and fsync unchanged). The database keeps `PRAGMA synchronous` at its default (FULL) and one transaction per completed batch, so a crash still loses at most the batch in flight. Since then every batch is also written once before it is sent (its charge to the daily cap), so the transaction counts and times above are those of 0.2.0 and have not been measured again.
 
 The 20 000-row golden run (seed 1, 2 accounts, five apps, zero latency) produces the report hash `be17c53492b5ac2f2c0ada6b44ced2d5f790ea34d266be70d7a8379b117639ae` under 0.2.0. The report is identical to 0.1.0's except for the six new threema/matrix columns: stripping `threema`, `matrix`, `threema_checked_at`, `matrix_checked_at`, `threema_stale` and `matrix_stale` reproduces the 0.1.0 hash `4ddd117eaf8f1986c233c872333377ddb680ee9ec10e0a754b56f7aaab3b3453` byte-for-byte. That is the guard that the speed-up did not change any result.
 
@@ -79,7 +79,7 @@ Re-measure after `npm run build` with `npm run bench:startup`.
 - So parallelism pays only when the batch time is large compared with the pacing pause. The `accounts` command shows each account's average and last batch time (stored per account from 0.2.0 on): measure first, then raise `maxParallelAccounts` one step at a time.
 - More simultaneous sessions mean more ban exposure: see [responsible-use.md](responsible-use.md).
 
-Invariants proven by tests on a virtual clock: one batch in flight per account, per-account pacing, the daily cap reserved when a batch is dispatched (never exceeded with batches in flight), Viber forced to one, and Ctrl-C. With K = 1 Ctrl-C waits for the batch in flight however long it takes (as in 0.1.0); with K > 1 batches get 30 s to return and commit, and any that do not are abandoned, their numbers stay `unknown` and are charged to the cap, so a rerun repeats at most K batches.
+Invariants proven by tests on a virtual clock: one batch in flight per account, per-account pacing, every batch charged to the daily cap before it is sent (never exceeded with batches in flight), Viber forced to one, and Ctrl-C. Ctrl-C waits for every batch in flight up to its own time limit; the numbers of one that does not return stay `unknown` and are charged to the cap, so a rerun repeats at most K batches.
 
 ## Not measured
 

@@ -15,7 +15,7 @@ npm run cli -- login whatsapp --account wa1
 Two ways to link the device (the menu, **2 → WhatsApp**, asks which; no config edit is needed):
 
 1. **Pairing code (recommended; the menu's option 1 and its default).** `npm run cli -- login whatsapp --account wa1 --method code --phone +84901234567` (the menu asks for the number and checks it like a CSV number). The CLI prints an 8-character code such as `ABCD-1234`. On the phone: *Linked devices > Link a device > Link with phone number instead*, then enter the code. `--method qr` forces the QR even when `pairingPhone` is configured; with no `--method`, a configured `pairingPhone` still selects the pairing code (below).
-2. **QR code.** Drawn in the terminal with explicit black-on-white colours; a window smaller than about 72 x 39 gets an "enlarge the window / Cmd+minus" message. On the phone: *WhatsApp > Settings > Linked devices > Link a device*, then scan. The first code lasts about 60 s, later ones about 20 s; each new one replaces the last. **Known upstream problem:** since 2026-07-28 WhatsApp sends a `companion_reg_refresh` notification right after a scan and expects a new secret and a redrawn code; Baileys 7.0.0-rc14 ignores it (WhiskeySockets/Baileys#2737, fix proposed in #2765), so the phone showed "check your connection and try again". The adapter now answers it itself (new secret, same code redrawn, "WhatsApp asked for a fresh code after your scan"). This is verified with test doubles and by pty runs up to the QR stage only; it has **not** been confirmed with a phone. If it still fails, use the pairing code.
+2. **QR code.** Drawn in the terminal with explicit black-on-white colours; a window smaller than about 72 x 39 gets an "enlarge the window / Cmd+minus" message. On the phone: *WhatsApp > Settings > Linked devices > Link a device*, then scan. The first code lasts about 60 s, later ones about 20 s; each new one replaces the last. **Known upstream problem:** since 2026-07-28 WhatsApp sends a `companion_reg_refresh` notification right after a scan and expects a new secret and a redrawn code; Baileys 7.0.0-rc14 ignores it (WhiskeySockets/Baileys#2737, fixed upstream in 7.2.0 by #3020), so the phone showed "check your connection and try again". The adapter now answers it itself (new secret, same code redrawn, "WhatsApp asked for a fresh code after your scan"). This is verified with test doubles and by pty runs up to the QR stage only; it has **not** been confirmed with a phone. If it still fails, use the pairing code.
 
 ```json
 {
@@ -43,13 +43,16 @@ Credentials live in the account's session directory under `data/` (`creds.json` 
 
 ## What the checker does
 
-Each batch makes one contact-discovery request (`onWhatsApp`) for all numbers in the batch:
+Each batch makes one contact-discovery request (the one behind Baileys' `onWhatsApp`) for all numbers in the batch:
 
 | WhatsApp answer | Status |
 | --- | --- |
 | number registered | `yes` |
-| number not registered | `not_found` |
-| answer cannot be attributed to a queried number | `unknown` |
+| WhatsApp says the number is not registered | `not_found` |
+| number missing from the reply, refused, or the answer cannot be attributed to a queried number | `unknown` |
+| reply without a single answer | the account is rested like after a throttle; every number stays `unknown` |
+
+The adapter reads WhatsApp's reply itself instead of using the list `onWhatsApp` returns. That list contains only registered numbers, so "not registered" and "WhatsApp did not answer" look the same in it. Versions up to 0.3.0 took both for `not_found`: a `not_found` stored by them may be wrong if the account was being throttled at the time. The database upgrade therefore marks every WhatsApp `not_found` from those versions: the next run asks about it again, whatever its age, and until then the report shows it as stale.
 
 WhatsApp has no setting that hides an account from contact discovery, so `not_found` is reasonably reliable, but it is still a statement about what WhatsApp returned, not proof the person has no account.
 
@@ -60,9 +63,12 @@ Logs never contain full phone numbers or the linked account's own number.
 | Condition | Result |
 | --- | --- |
 | Logged out (401), forbidden (403), session replaced (440) | `AccountBanned`: the account is disabled until you act. Check the phone; if the device was unlinked or revoked, `login` again re-pairs it (see above). |
-| `rate-overlimit` (429) | `RateLimited`: the account cools down for `rateLimitCooldownMs`. |
-| Timeouts, dropped connection, empty reply | Temporary error: retried after `errorCooldownMs`. |
-| Saved session missing / bad | Error asking you to run `login` again. |
+| `rate-overlimit` (429), for the whole request or inside the reply; a reply without any answer | `RateLimited`: the account cools down for `rateLimitCooldownMs`. |
+| Timeouts, dropped connection, WhatsApp server error (5xx) in the answer to a lookup | Temporary error: retried after `errorCooldownMs`. The saved login is fine. |
+| Saved session missing, or WhatsApp ends the connection with 500 / 411 | Error asking you to run `login` again. |
+| WhatsApp asks for a passkey while linking | `login` stops at once. See below. |
+
+**Accounts that need a passkey.** WhatsApp asks some accounts to confirm a new linked device with a passkey ([Baileys #2672](https://github.com/WhiskeySockets/Baileys/issues/2672)). Neither Baileys nor this tool can answer that, with the QR code or with the pairing code, so trying again does not help. Use another dedicated account. The detection was written from Baileys' own handling of the notification and has not been seen with a live account here.
 
 If `login` is interrupted before pairing finishes, the next `login` discards the half-finished state in that account's directory and starts clean. A new account whose first login fails or is interrupted (Ctrl-C, SIGTERM) has its directory removed, so it never shows up as an account.
 
@@ -71,5 +77,5 @@ If `login` is interrupted before pairing finishes, the next `login` discards the
 ## Maintenance
 
 - WhatsApp changes its protocol often. The adapter asks Baileys for the current WhatsApp Web version at connect time and falls back to the version bundled with the library.
-- When lookups start failing after a WhatsApp change, update Baileys: `npm install baileys@latest`, then re-run a small check. Baileys v7 is still a release candidate; pin the version you validated.
+- When lookups start failing after a WhatsApp change, update Baileys: `npm install baileys@latest`, then re-run a small check. This tool is locked to the release candidate 7.0.0-rc14; Baileys 7 has been stable since 2026-12-01, but the newer versions have not been tested here with a real phone. Pin the version you validated.
 - To unlink an account, remove the device on the phone (*Linked devices*) and delete its directory under `data/sessions/whatsapp/`.

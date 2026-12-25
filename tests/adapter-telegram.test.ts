@@ -6,17 +6,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { tl } from '@mtcute/node';
 import type * as Mtcute from '@mtcute/node';
 import { telegramAdapter } from '../src/adapters/telegram.ts';
-import { AccountBanned, RateLimited, type AdapterContext, type PhoneNumber } from '../src/types.ts';
+import { LANGS } from '../src/i18n/index.ts';
+import { AccountBanned, LookupFailed, RateLimited, type AdapterContext, type PhoneNumber } from '../src/types.ts';
 
-// Test double for the mtcute client only; the adapter, mtcute's tl/RpcError and Long are real.
+// Test double for the mtcute client only; the adapter and mtcute's tl/RpcError are real. The lookup itself is
+// tested on the real client in adapter-telegram-lookup.test.ts.
 const fake = vi.hoisted(() => ({
   instances: [] as Array<{
-    calls: Array<{ method: string; params: Record<string, unknown> }>;
+    calls: Array<{ method: string; params: Record<string, unknown>; timeout?: number }>;
     destroyed: boolean;
     options: Record<string, unknown>;
   }>,
   onCall: undefined as undefined | ((method: string, params: Record<string, unknown>) => unknown),
   getMe: undefined as undefined | (() => Promise<unknown>),
+  connect: undefined as undefined | (() => Promise<void>),
+  /** Telegram goes silent: at the first request of a login, or once the login code was typed. */
+  silentAt: undefined as undefined | 'start' | 'code',
+  /** How long the person takes to type the phone number. */
+  typingMs: 0,
   startAnswers: [] as string[],
   startError: undefined as unknown,
   qrUrls: [] as string[],
@@ -27,21 +34,27 @@ const fake = vi.hoisted(() => ({
 }));
 
 vi.mock('../src/prompt.ts', () => ({
-  askVisible: async (question: string) => `visible:${question}`,
+  askVisible: async (question: string) => {
+    if (fake.typingMs > 0) await new Promise((resolve) => setTimeout(resolve, fake.typingMs));
+    return `visible:${question}`;
+  },
   askHidden: async (question: string) => `hidden:${question}`,
 }));
 
 vi.mock('@mtcute/node', async (importOriginal) => {
   const real = await importOriginal<typeof Mtcute>();
   class FakeTelegramClient {
-    calls: Array<{ method: string; params: Record<string, unknown> }> = [];
+    calls: Array<{ method: string; params: Record<string, unknown>; timeout?: number }> = [];
     destroyed = false;
+    onConnectionState = { add: () => undefined, remove: () => undefined };
     options: Record<string, unknown>;
     constructor(options: Record<string, unknown>) {
       this.options = options;
       fake.instances.push(this);
     }
-    async connect() {}
+    async connect() {
+      await fake.connect?.();
+    }
     async start(params: {
       phone: () => Promise<string>;
       code: () => Promise<string>;
@@ -50,6 +63,7 @@ vi.mock('@mtcute/node', async (importOriginal) => {
       abortSignal?: AbortSignal;
     }) {
       if (fake.startError) throw fake.startError;
+      if (fake.silentAt === 'start') await new Promise(() => {});
       fake.lastStart = params;
       if (params.qrCodeHandler) {
         for (const url of fake.qrUrls) params.qrCodeHandler(url, new Date(Date.now() + 30_000));
@@ -63,14 +77,15 @@ vi.mock('@mtcute/node', async (importOriginal) => {
       }
       fake.startAnswers.push(`phone:${await params.phone()}`);
       fake.startAnswers.push(`code:${await params.code()}`);
+      if (fake.silentAt === 'code') await new Promise(() => {});
       fake.startAnswers.push(`password:${await params.password()}`);
       return fake.startUser as never;
     }
     async getMe() {
       return fake.getMe ? fake.getMe() : { id: 1 };
     }
-    async call(params: { _: string } & Record<string, unknown>) {
-      this.calls.push({ method: params._, params });
+    async call(params: { _: string } & Record<string, unknown>, options?: { timeout?: number }) {
+      this.calls.push({ method: params._, params, timeout: options?.timeout });
       if (!fake.onCall) throw new Error('unexpected call');
       return fake.onCall(params._, params);
     }
@@ -81,13 +96,7 @@ vi.mock('@mtcute/node', async (importOriginal) => {
   return { ...real, TelegramClient: FakeTelegramClient };
 });
 
-interface ClientId {
-  toString(): string;
-}
-
 const A: PhoneNumber = { e164: '+84901234567', country: 'VN' };
-const B: PhoneNumber = { e164: '+84912345678', country: 'VN' };
-const C: PhoneNumber = { e164: '+6591234567', country: 'SG' };
 
 let dir: string;
 let logs: string[];
@@ -123,6 +132,9 @@ beforeEach(() => {
   fake.instances.length = 0;
   fake.onCall = undefined;
   fake.getMe = undefined;
+  fake.connect = undefined;
+  fake.silentAt = undefined;
+  fake.typingMs = 0;
   delete process.env.TELEGRAM_API_ID;
   delete process.env.TELEGRAM_API_HASH;
 });
@@ -130,18 +142,6 @@ beforeEach(() => {
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
-
-/** importContacts answer: `found` numbers are imported, `retry` numbers are deferred. */
-function importAnswer(found: string[], retry: string[] = []) {
-  return (method: string, params: Record<string, unknown>) => {
-    if (method === 'contacts.deleteByPhones') return true;
-    const contacts = params.contacts as Array<{ clientId: ClientId; phone: string }>;
-    return {
-      imported: contacts.filter((c) => found.includes(c.phone)).map((c) => ({ clientId: c.clientId })),
-      retryContacts: contacts.filter((c) => retry.includes(c.phone)).map((c) => c.clientId),
-    };
-  };
-}
 
 describe('telegram credentials', () => {
   it('fails with setup instructions when api credentials are missing', async () => {
@@ -288,6 +288,7 @@ describe('telegram login()', () => {
       ['API_ID_INVALID', 400, 'rejected the api_id / api_hash'],
       ['PHONE_NUMBER_BANNED', 400, 'does not let this phone number log in'],
       ['PHONE_NUMBER_FLOOD', 400, 'blocked further login attempts'],
+      ['FROZEN_METHOD_INVALID', 420, 'has frozen this account'],
       ['SOMETHING_NEW', 400, 'refused the request (SOMETHING_NEW)'],
     ])('%s', async (text, code, wanted) => {
       const error = new tl.RpcError(code, text);
@@ -321,6 +322,15 @@ describe('telegram open()', () => {
     expect(fake.instances[0]?.destroyed).toBe(true);
   });
 
+  it('knows a frozen account when Telegram says so before the first lookup', async () => {
+    fake.getMe = async () => {
+      throw new tl.RpcError(420, 'FROZEN_METHOD_INVALID');
+    };
+    const error = await telegramAdapter.open(ctx()).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(AccountBanned);
+    expect((error as Error).message).toContain('appeal');
+  });
+
   it('passes unrelated connection errors through unchanged', async () => {
     fake.getMe = async () => {
       throw new Error('ECONNRESET');
@@ -329,110 +339,99 @@ describe('telegram open()', () => {
   });
 });
 
+describe('telegram time limits', () => {
+  const never = (): Promise<never> => new Promise(() => {});
+  /** What mtcute makes of a call that outlives its `timeout`. */
+  const timedOut = () => new tl.RpcError(400, 'TIMEOUT');
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each(['connect', 'getMe'] as const)('gives up on opening a session when %s never ends, and discards the client', async (step) => {
+    fake[step] = never;
+    const pending = telegramAdapter.open(ctx()).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(30_001);
+    const error = await pending;
+    expect((error as Error).message).toContain('Telegram did not answer within 30 seconds');
+    expect(error).not.toBeInstanceOf(AccountBanned);
+    expect(fake.instances[0]?.destroyed).toBe(true);
+  });
+
+  it.each(['start', 'code'] as const)('ends a login during which Telegram goes silent (%s)', async (at) => {
+    fake.silentAt = at;
+    const pending = telegramAdapter.login({ ...ctx(), lang: 'vi' }).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(30_001);
+    expect(((await pending) as Error).message).toContain('Telegram không trả lời trong 30 giây');
+    expect(fake.instances[0]?.destroyed).toBe(true);
+  });
+
+  it('does not count the time the person takes to type', async () => {
+    fake.typingMs = 120_000;
+    const pending = telegramAdapter.login(ctx());
+    await vi.advanceTimersByTimeAsync(120_001);
+    await expect(pending).resolves.toBeUndefined();
+  });
+
+  it('limits a lookup and says that Telegram did not answer', async () => {
+    fake.onCall = () => {
+      throw timedOut();
+    };
+    const session = await telegramAdapter.open(ctx());
+    const outcome = session.check([A]).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(3_000);
+    const error = await outcome;
+    expect((error as Error).message).toContain('Telegram did not answer within 30 seconds');
+    expect(error).toBeInstanceOf(LookupFailed);
+    expect(fake.instances[0]!.calls.map((c) => [c.method, c.timeout])).toEqual([['contacts.resolvePhone', 30_000]]);
+  });
+});
+
 describe('telegram check()', () => {
-  it('reports yes/not_found per number and deletes only the imported contacts it found', async () => {
-    fake.onCall = importAnswer([A.e164]);
-    const session = await telegramAdapter.open(ctx());
-    const result = await session.check([A, B]);
-    expect(result).toEqual(
-      new Map([
-        [A.e164, 'yes'],
-        [B.e164, 'not_found'],
-      ]),
-    );
-    const calls = fake.instances[0]!.calls;
-    expect(calls.map((c) => c.method)).toEqual(['contacts.importContacts', 'contacts.deleteByPhones']);
-    expect(calls[1]?.params.phones).toEqual([A.e164]);
-    // The temporary contact carries no real name, only a placeholder.
-    const imported = calls[0]?.params.contacts as Array<{ firstName: string; lastName: string }>;
-    expect(imported.every((c) => /^chk\d+$/.test(c.firstName) && c.lastName === '')).toBe(true);
+  // The first lookup of a session waits 3 s.
+  beforeEach(() => {
+    vi.useFakeTimers();
   });
-
-  it('ignores malformed numbers and duplicates, and skips the call when nothing is left', async () => {
-    fake.onCall = importAnswer([]);
-    const session = await telegramAdapter.open(ctx());
-    expect(await session.check([{ e164: 'abc', country: '' }])).toEqual(new Map());
-    expect(fake.instances[0]!.calls).toEqual([]);
-    await session.check([A, A]);
-    const contacts = fake.instances[0]!.calls[0]?.params.contacts as unknown[];
-    expect(contacts).toHaveLength(1);
+  afterEach(() => {
+    vi.useRealTimers();
   });
+  const failureOf = async (ctx: AdapterContext): Promise<Error> => {
+    const session = await telegramAdapter.open(ctx);
+    const outcome = session.check([A]).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(3_000);
+    return (await outcome) as Error;
+  };
 
-  it('turns retry_contacts into RateLimited keeping the answered numbers', async () => {
-    fake.onCall = importAnswer([A.e164], [C.e164]);
-    const session = await telegramAdapter.open(ctx());
-    const error = await session.check([A, B, C]).catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(RateLimited);
-    const partial = (error as RateLimited).partial;
-    expect(partial.get(A.e164)).toBe('yes');
-    expect(partial.get(B.e164)).toBe('not_found');
-    expect(partial.get(C.e164)).toBe('unknown');
-  });
-
-  it('turns FLOOD_WAIT into RateLimited with the server-provided wait', async () => {
-    fake.onCall = (method) => {
-      if (method === 'contacts.importContacts') throw tl.RpcError.fromTl({ errorCode: 420, errorMessage: 'FLOOD_WAIT_45' });
-      return true;
+  it('gives the reasons in the language of the run when it has one', async () => {
+    fake.onCall = () => {
+      throw new tl.RpcError(400, 'PEER_FLOOD');
     };
-    const session = await telegramAdapter.open(ctx());
-    const error = await session.check([A]).catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(RateLimited);
-    expect((error as RateLimited).retryAfterMs).toBe(45_000);
+    expect((await failureOf({ ...ctx(), lang: 'vi' })).message).toContain('Telegram đã hạn chế tài khoản này vì tra cứu quá nhiều người (PEER_FLOOD)');
   });
 
-  it('treats PEER_FLOOD as an account problem', async () => {
-    fake.onCall = (method) => {
-      if (method === 'contacts.importContacts') throw new tl.RpcError(400, 'PEER_FLOOD');
-      return true;
+  it('says that the account is frozen and has to appeal, in every language', async () => {
+    fake.onCall = () => {
+      throw new tl.RpcError(420, 'FROZEN_METHOD_INVALID');
     };
-    const session = await telegramAdapter.open(ctx());
-    await expect(session.check([A])).rejects.toBeInstanceOf(AccountBanned);
+    const appeal = { en: 'submit the appeal', vi: 'gửi khiếu nại', id: 'ajukan banding', ms: 'hantar rayuan', ko: '이의를 제기하세요', zh: '提交申诉' };
+    for (const lang of LANGS) {
+      const error = await failureOf({ ...ctx(), lang });
+      expect(error).toBeInstanceOf(AccountBanned);
+      expect(error.message).toContain('FROZEN_METHOD_INVALID');
+      expect(error.message).toContain(appeal[lang]);
+    }
   });
 
   it('treats other flood-class errors as RateLimited without a wait hint', async () => {
-    fake.onCall = (method) => {
-      if (method === 'contacts.importContacts') throw new tl.RpcError(420, 'SOMETHING_FLOOD');
-      return true;
+    fake.onCall = () => {
+      throw new tl.RpcError(420, 'SOMETHING_FLOOD');
     };
-    const session = await telegramAdapter.open(ctx());
-    const error = await session.check([A]).catch((e: unknown) => e);
+    const error = await failureOf(ctx());
     expect(error).toBeInstanceOf(RateLimited);
     expect((error as RateLimited).retryAfterMs).toBeUndefined();
-  });
-
-  it('lets unknown errors through and still tries to remove contacts that may have been imported', async () => {
-    fake.onCall = (method) => {
-      if (method === 'contacts.importContacts') throw new Error('socket closed');
-      return true;
-    };
-    const session = await telegramAdapter.open(ctx());
-    await expect(session.check([A])).rejects.toThrow('socket closed');
-    expect(fake.instances[0]!.calls.map((c) => c.method)).toEqual(['contacts.importContacts', 'contacts.deleteByPhones']);
-  });
-
-  it('keeps results when deleting contacts fails and logs only masked numbers', async () => {
-    fake.onCall = (method, params) => {
-      if (method === 'contacts.deleteByPhones') throw new Error('network down');
-      return importAnswer([A.e164])(method, params);
-    };
-    const session = await telegramAdapter.open(ctx());
-    expect((await session.check([A])).get(A.e164)).toBe('yes');
-    const log = logs.join('\n');
-    expect(log).toContain('could not delete 1 imported contact');
-    expect(log).not.toContain(A.e164);
-  });
-
-  it('uses fresh client ids across batches', async () => {
-    fake.onCall = importAnswer([]);
-    const session = await telegramAdapter.open(ctx());
-    await session.check([A]);
-    await session.check([B]);
-    const ids = fake.instances[0]!.calls.flatMap((c) =>
-      c.method === 'contacts.importContacts'
-        ? (c.params.contacts as Array<{ clientId: ClientId }>).map((x) => x.clientId.toString())
-        : [],
-    );
-    expect(new Set(ids).size).toBe(2);
   });
 
   it('close() is idempotent', async () => {

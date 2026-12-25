@@ -73,7 +73,7 @@ Rules the adapter enforces (fail closed):
 - Queries must be one `SELECT`/`WITH` statement; they run on a throwaway copy of the DB opened `query_only`.
 - `registeredQuery` / `syncedQuery` must return exactly one column named `number`. Digits are compared after stripping everything else, and must be the **full international form** (e.g. `84901234567`); transform in SQL if Viber stores national/partial forms. If they do not match, results simply stay `unknown`, never a wrong `yes`.
 - The queries must compile in exactly one database in the directory. Zero matches or several matches is an error; set `dbPath` to disambiguate.
-- A number is `yes` only if listed by `registeredQuery`; `not_found` only if Viber ingested it (`syncedQuery`) and the registered set was stable for `stablePolls` polls; otherwise it stays `unknown`.
+- A number is `yes` only if listed by `registeredQuery`; `not_found` only if Viber ingested it (`syncedQuery`) and the registered set was stable for `stablePolls` polls and at least `minWaitMs` has passed since the contacts were added; otherwise it stays `unknown`.
 
 **Spike before trusting it:** inject ~10 numbers you know are on Viber and ~10 you know are not, run `check`, and compare. Re-do this after any Viber update.
 

@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { localDay, nextLocalMidnight, Store, type AccountState } from '../src/store.ts';
+import { carryUsage, localDay, nextLocalMidnight, refreshDay, roomResetAt, roomToday, Store, type AccountState } from '../src/store.ts';
 import type { CheckStatus } from '../src/types.ts';
 
 const dirs: string[] = [];
@@ -124,5 +124,91 @@ describe('local calendar helpers', () => {
     expect(localDay(ms)).toBe('2026-10-08');
     expect(nextLocalMidnight(ms)).toBe(new Date(2026, 9, 9, 0, 0, 0).getTime());
     expect(localDay(nextLocalMidnight(ms))).toBe('2026-10-09');
+  });
+});
+
+describe('a batch that is out', () => {
+  it.each([null, 0, 1, 2500])('is marked without losing the last batch time (%s)', (lastBatchMs) => {
+    const store = new Store(':memory:');
+    store.saveAccount(account({ lastBatchMs, batchOut: true }));
+    expect(store.getAccount('telegram', 'a')).toEqual(account({ lastBatchMs, batchOut: true }));
+    store.saveAccount(account({ lastBatchMs, batchOut: false }));
+    expect(store.getAccount('telegram', 'a')).toEqual(account({ lastBatchMs }));
+    store.close();
+  });
+});
+
+describe('daily usage', () => {
+  const noon = (day: number) => new Date(2026, 9, day, 12, 0, 0).getTime();
+  const midnight = (day: number) => new Date(2026, 9, day, 0, 0, 0).getTime();
+
+  it('starts over when the local day moves forward, across months and years too', () => {
+    expect(refreshDay(account({ usedToday: 7 }), noon(9))).toEqual(account({ day: '2026-10-09', usedToday: 0 }));
+    expect(refreshDay(account({ day: '2026-09-30', usedToday: 7 }), noon(1))).toMatchObject({ day: '2026-10-01', usedToday: 0 });
+    expect(refreshDay(account({ day: '2025-12-31', usedToday: 7 }), noon(1))).toMatchObject({ usedToday: 0 });
+    // An account that was never used has no day yet.
+    expect(refreshDay(account({ day: '' }), noon(8))).toEqual(account());
+  });
+
+  it('is kept, on its own day, while the day is the same or looks up to two days earlier (a time zone change)', () => {
+    const used = account({ usedToday: 7 });
+    for (const day of [8, 7, 6]) expect(refreshDay(used, noon(day))).toEqual(used);
+    expect(refreshDay(used, noon(9)).usedToday).toBe(0);
+  });
+
+  it('counts for today when it was stored on a day no time zone explains, so a wrong clock cannot block an account for months', () => {
+    expect(refreshDay(account({ day: '2027-03-01', usedToday: 7 }), noon(8))).toEqual(account({ usedToday: 7 }));
+  });
+
+  it('leaves room up to the cap on its own day, and none while the clock shows an earlier one', () => {
+    const used = account({ usedToday: 7 });
+    expect(roomToday(used, noon(8), 10)).toBe(3);
+    expect(roomToday(used, noon(9), 10)).toBe(10);
+    for (const day of [7, 6]) expect(roomToday(used, noon(day), 10)).toBe(0);
+    expect(roomToday(account({ day: '2027-03-01', usedToday: 7 }), noon(8), 10)).toBe(3);
+  });
+
+  it('leaves room again at the first midnight after its own day, or at the one that starts it', () => {
+    const full = account({ usedToday: 10 });
+    expect(roomResetAt(full, noon(8), 10)).toBe(midnight(9));
+    expect(roomResetAt(full, noon(6), 10)).toBe(midnight(9));
+    expect(roomResetAt(account({ usedToday: 7 }), noon(6), 10)).toBe(midnight(8));
+    expect(roomResetAt(account({ day: '2026-10-01', usedToday: 10 }), noon(8), 10)).toBe(midnight(9));
+    expect(roomResetAt(account({ day: '2027-03-01', usedToday: 10 }), noon(8), 10)).toBe(midnight(9));
+  });
+
+  it('counts a batch for the new day too when midnight passed while it was out', () => {
+    const charged = account({ usedToday: 7 });
+    expect(carryUsage(charged, 3, noon(8))).toEqual(charged);
+    expect(carryUsage(charged, 3, noon(9))).toEqual(account({ day: '2026-10-09', usedToday: 3 }));
+    // The clock went back: the day it was charged to goes on counting.
+    expect(carryUsage(charged, 3, noon(7))).toEqual(charged);
+    expect(carryUsage(account({ day: '2027-03-01', usedToday: 7 }), 3, noon(8))).toEqual(charged);
+  });
+});
+
+describe('answers that could not be refreshed', () => {
+  it('remember the last attempt until a real answer arrives, without changing the kept answer', () => {
+    const store = memory();
+    store.saveResults('telegram', results([['+1', 'yes'], ['+2', 'unknown']]), 10);
+    expect(store.unansweredSince('telegram').size).toBe(0);
+    store.saveResults('telegram', results([['+1', 'unknown'], ['+2', 'unknown']]), 20);
+    // A stored `unknown` is an answer of its own and carries its time.
+    expect([...store.unansweredSince('telegram')]).toEqual([['+1', 20]]);
+    expect(store.getResult('+1', 'telegram')).toEqual({ status: 'yes', checkedAt: 10 });
+    expect(store.getResult('+2', 'telegram')).toEqual({ status: 'unknown', checkedAt: 20 });
+    expect(store.unansweredSince('zalo').size).toBe(0);
+    store.saveResults('telegram', results([['+1', 'not_found']]), 30);
+    expect(store.unansweredSince('telegram').size).toBe(0);
+  });
+
+  it('are noted when they are sent, without becoming a result', () => {
+    const store = memory();
+    store.recordSent('telegram', ['+1', '+2'], 10);
+    store.recordSent('telegram', ['+1'], 20);
+    expect([...store.unansweredSince('telegram')].sort()).toEqual([['+1', 20], ['+2', 10]]);
+    expect(store.allResults('telegram').size).toBe(0);
+    store.saveResults('telegram', results([['+1', 'unknown']]), 30);
+    expect([...store.unansweredSince('telegram').keys()]).toEqual(['+2']);
   });
 });

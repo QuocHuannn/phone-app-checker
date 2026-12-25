@@ -114,6 +114,24 @@ describe('files that disappear', () => {
   });
 });
 
+describe('a remembered file that cannot be looked at', () => {
+  it.skipIf(process.getuid?.() === 0)('counts as missing when its folder may no longer be entered', () => {
+    const folder = join(dir, 'locked');
+    mkdirSync(folder);
+    const file = join(folder, 'a.csv');
+    writeFileSync(file, 'phone\n0901234567\n');
+    const recent = open();
+    recent.add(file);
+    chmodSync(folder, 0o000);
+    try {
+      expect(recent.listWithMissing().map((entry) => [entry.path, entry.exists])).toEqual([[file, false]]);
+      expect(recent.list()).toEqual([]);
+    } finally {
+      chmodSync(folder, 0o700);
+    }
+  });
+});
+
 describe('opting out', () => {
   it('clear forgets the files but keeps remembering new ones', () => {
     const [a, b] = [csv('a.csv'), csv('b.csv')] as [string, string];

@@ -29,14 +29,13 @@ export const ko = {
   confirmRetry: 'y (예) 또는 n (아니요)를 입력하세요.',
   answerYes: 'y, yes, 예, 네',
   answerNo: 'n, no, 아니오, 아니요',
-  cancelledNoOverwrite: '취소했습니다. 덮어쓴 파일은 없습니다.',
 
   askCsvIntro: 'Finder에서 CSV 파일을 이 창으로 끌어다 놓거나 경로를 입력한 다음 Enter를 누르세요.',
   askCsvPrompt: ({ hint }) => `CSV 파일 (${hint}): `,
   askCsvHintBack: 'b = 돌아가기',
   askCsvHintDefault: ({ path }) => `b = 돌아가기 · Enter = ${path}`,
   askReportPrompt: ({ path }) => `보고서 파일 (Enter = ${path}): `,
-  reportExists: ({ path }) => `${path} 파일이 이미 있습니다. 덮어쓸까요`,
+  reportExists: ({ path }) => `${path} 파일이 이미 있으며 이 목록의 이전 보고서가 아닙니다. 기존 내용을 버리고 덮어쓸까요`,
 
   appsLoggedInHeader: '로그인된 앱:',
   appsChoosePrompt: '어떤 앱으로 확인할까요? (Enter = 전체, 또는 쉼표로 구분한 번호): ',
@@ -128,6 +127,77 @@ export const ko = {
   telegramErrBanned: 'Telegram이 이 전화번호로 로그인하지 못하게 합니다 (금지되었거나 Telegram에 의해 차단됨).',
   telegramErrTooMany: '시도 횟수가 너무 많아 Telegram이 이 번호의 로그인 시도를 당분간 차단했습니다. 몇 시간 뒤에 다시 시도하세요.',
   telegramErrGeneric: ({ code }) => `Telegram이 요청을 거부했습니다 (${code}). 몇 분 후 다시 시도하세요. 계속 발생하면 docs/telegram-setup.md를 보세요.`,
+  telegramErrTimeout: ({ seconds }) => `Telegram이 ${seconds}초 안에 응답하지 않았습니다. 인터넷 연결을 확인하고 (일부 네트워크는 Telegram을 차단합니다) 다시 시도하세요.`,
+  telegramErrDropped: '조회 중에 Telegram 연결이 끊어졌습니다. 보통 일시적인 문제이며, 이 묶음의 번호는 아직 확인되지 않은 상태로 남습니다.',
+  telegramErrSession: ({ account, code }) => `Telegram이 이 로그인을 종료했습니다 (${code}). 다시 로그인하세요: login telegram --account ${account}`,
+  telegramErrLimited: ({ code }) => `너무 많은 사람을 조회하여 Telegram이 이 계정을 제한했습니다 (${code}). 며칠 동안 쉬게 하거나 다른 계정을 사용하세요`,
+  telegramErrThrottled: ({ reason }) => `Telegram이 현재 이 계정의 조회를 제한하고 있습니다 (${reason}).`,
+  telegramErrFrozen: ({ code }) => `Telegram이 이 계정을 동결했습니다 (${code}). 쉬게 해도 풀리지 않으며, 이의 제기가 받아들여지지 않으면 Telegram이 동결된 계정을 삭제합니다. 이 계정으로 Telegram을 열고 이의를 제기하세요`,
+  telegramSpacingRaised: ({ set, seconds }) => `설정 파일의 minIntervalMs 값이 ${set}입니다. Telegram은 조회 사이에 최소 ${seconds}초 간격을 요구하므로 프로그램은 그만큼 기다립니다.`,
+  whatsappErrLoggedOut: ({ account }) =>
+    `WhatsApp이 이 연결된 기기를 로그아웃시켰습니다. 휴대폰에서 기기가 제거되었거나 계정이 차단되었습니다. 휴대폰의 WhatsApp을 확인한 다음 다시 로그인하세요: login whatsapp --account ${account}`,
+  whatsappErrForbidden: 'WhatsApp이 연결을 거부했습니다 (403): 계정이 차단되었거나 제한되었습니다. 다시 사용하기 전에 휴대폰의 WhatsApp을 확인하세요',
+  whatsappErrReplaced: ({ account }) => `다른 프로그램이 이 WhatsApp 로그인을 가져갔습니다 (440). 그 프로그램을 닫은 다음 다시 로그인하세요: login whatsapp --account ${account}`,
+  whatsappErrThrottled: 'WhatsApp이 현재 이 계정의 조회를 제한하고 있습니다 (rate-overlimit).',
+  whatsappErrNoAnswers: ({ count }) =>
+    `WhatsApp이 이번 묶음의 번호 ${count}개 모두에 대해 빈 응답을 보냈습니다. 보통 계정이 제한되고 있다는 뜻이므로 계정을 쉬게 합니다. 이 번호들은 아직 확인되지 않았습니다.`,
+  whatsappErrConnect: 'WhatsApp 연결 시간이 초과되었습니다. 보통 일시적인 문제입니다. 인터넷 연결을 확인하세요.',
+  whatsappErrSession: ({ account, code }) => `저장된 WhatsApp 로그인이 더 이상 작동하지 않습니다 (${code}). 다시 로그인하세요: login whatsapp --account ${account}`,
+  whatsappErrServer: ({ code }) => `WhatsApp 서버에 오류가 발생했습니다 (${code}). 보통 일시적인 문제이며 저장된 로그인은 문제없습니다.`,
+  whatsappErrGeneric: ({ reason }) => `WhatsApp 연결에 실패했습니다 (${reason}). 인터넷 연결을 확인하고 다시 시도하세요. 계속 발생하면 docs/whatsapp-setup.md를 보세요.`,
+  whatsappErrNotLinked: ({ account }) => `WhatsApp에 로그인되어 있지 않습니다. 이 기기는 계정에 연결되어 있지 않습니다. 로그인하세요: login whatsapp --account ${account}`,
+  whatsappErrPasskey:
+    'WhatsApp이 기기를 연결하기 전에 이 계정에 패스키를 요구하지만, 이 도구는 패스키를 지원하지 않습니다. 다시 시도해도 소용없으니 다른 전용 WhatsApp 계정을 사용하세요.',
+  whatsappErrLoginTimeout:
+    '기기가 연결되기 전에 WhatsApp 로그인 시간이 초과되었습니다. 휴대폰을 준비하고 로그인을 다시 실행하세요: WhatsApp > 설정 > 연결된 기기 > 기기 연결을 열고 바로 코드를 스캔하세요 (또는 페어링 코드를 입력하세요).',
+  whatsappErrLoginRejected:
+    'WhatsApp이 로그인을 거부했습니다 (401). 페어링 코드를 사용한다면 전화번호 (--phone 또는 설정 파일의 "pairingPhone")가 연결하려는 휴대폰의 번호인지 확인한 다음 로그인을 다시 실행하세요.',
+  whatsappErrPhoneFormat: 'WhatsApp 페어링 코드용 전화번호는 국제 형식이어야 합니다: "+", 국가 번호, 그다음 번호.',
+  whatsappErrPhoneMissing: 'WhatsApp 페어링 코드에는 연결할 계정의 전화번호가 필요합니다: --phone <번호>를 추가하세요.',
+  whatsappSavedCheck: '이 계정에는 이미 저장된 로그인이 있습니다. 아직 작동하는지 확인합니다.',
+  whatsappSavedRejected: 'WhatsApp이 저장된 로그인을 거부했습니다 (401): 연결된 기기가 제거되었습니다. 이전 로그인을 삭제하고 새로 페어링을 시작합니다.',
+  whatsappSavedReplaced: ({ dir }) =>
+    `다른 프로그램이 이 WhatsApp 로그인을 사용하고 있습니다 (440). 저장된 로그인은 유지되었습니다. 다른 프로그램(또는 실행 중인 확인)을 닫고 로그인을 다시 실행하세요. 처음부터 페어링하려면 먼저 이 폴더를 삭제하세요: ${dir}`,
+  whatsappRestarting: 'WhatsApp이 페어링을 마치기 위해 연결을 다시 시작하라고 요청했습니다. 다시 연결합니다.',
+  zaloErrLogin: ({ reason }) =>
+    `Zalo 로그인이 완료되지 않았습니다 (${reason}). 휴대폰에서 Zalo를 열고 보안 요청(예: 비밀번호 확인)이 있으면 처리한 다음 로그인을 다시 실행하세요.`,
+  zaloErrTimeout: ({ seconds }) => `Zalo가 ${seconds}초 안에 응답하지 않았습니다. 인터넷 연결을 확인한 다음 다시 시도하세요.`,
+  zaloErrThrottled: ({ reason }) => `Zalo에 따르면 이 계정은 전화번호를 너무 많이 검색했습니다 (${reason}). 내일까지 쉬게 하고 하루에 확인하는 번호 수를 줄이세요.`,
+  zaloErrSession: ({ account, reason }) =>
+    `Zalo가 저장된 로그인을 거부했습니다 (${reason}): 계정이 로그아웃되었거나 차단되었습니다. 휴대폰에서 Zalo를 열어 확인한 다음 다시 로그인하세요: login zalo --account ${account}`,
+  lineEmailPrompt: 'LINE 계정의 이메일: ',
+  linePasswordPrompt: 'LINE 비밀번호 (입력할 때 표시되지 않음): ',
+  lineErrService:
+    '현재 LINE 서비스 자체에 문제가 있습니다 (HTTP 404). 계정과 컴퓨터에는 문제가 없습니다. 코드를 스캔하거나 다시 로그인하지 마세요. 도움이 되지 않으며 아직 작동하는 로그인이 끊길 수 있습니다. 몇 시간 뒤에 다시 시도하세요.',
+  lineErrNoScan: '제시간에 LINE 코드를 스캔하지 않았습니다. 로그인을 다시 실행하고 바로 LINE 앱으로 스캔하세요.',
+  lineErrPassword: 'LINE이 이메일 또는 비밀번호를 받아들이지 않았습니다. LINE 앱(설정 > 계정)에서 둘 다 확인한 다음 로그인을 다시 실행하세요.',
+  lineErrThrottled: ({ reason }) => `LINE이 현재 이 계정을 제한하고 있습니다 (${reason}). 계정을 쉬게 하고 오늘은 다시 시도하지 마세요.`,
+  lineErrSession: ({ account, reason }) =>
+    `LINE이 이 계정을 로그아웃시켰거나 차단했습니다 (${reason}). 휴대폰의 LINE 앱을 확인한 다음 다시 로그인하세요: login line --account ${account}`,
+  lineErrOutdated: ({ reason }) =>
+    `LINE이 이 버전의 phone-app-checker를 더 이상 허용하지 않습니다 (${reason}). 먼저 최신 버전을 설치하세요. 그 전에는 다시 로그인해도 소용없습니다`,
+  lineErrLogin: ({ reason }) =>
+    `LINE 로그인이 완료되지 않았습니다 (${reason}). 이전 로그인이 있으면 그대로 유지됩니다. 몇 분 뒤에 한 번 더 시도하고, 또 실패하면 docs/line-setup.md를 보세요.`,
+  lineSavedUnchecked: ({ reason }) =>
+    `LINE이 로그인을 승인했고 저장되었지만 이후 단계가 실패했습니다 (${reason}). 다시 스캔하지 말고, 번호 몇 개만 확인해 작동하는지 보세요.`,
+  threemaErrNetwork: ({ reason }) => `Threema Gateway에 연결할 수 없습니다 (${reason}). 인터넷 연결을 확인한 다음 다시 시도하세요.`,
+  threemaErrNoSecret: '비밀 키를 입력하지 않아 아무것도 저장되지 않았습니다. 로그인을 다시 실행하고 gateway.threema.ch의 API 비밀 키를 붙여 넣으세요.',
+  threemaErrRejected: 'Threema가 Gateway ID 또는 비밀 키를 거부하여 아무것도 저장되지 않았습니다. gateway.threema.ch에서 둘 다 다시 복사한 다음 로그인을 다시 실행하세요.',
+  threemaErrHttp: ({ status }) => `ID와 비밀 키를 확인하는 중 Threema Gateway가 HTTP ${status}로 응답하여 아무것도 저장되지 않았습니다. 몇 분 후 다시 시도하세요.`,
+  threemaErrSession: ({ account }) => `Threema가 저장된 Gateway ID 또는 비밀 키를 더 이상 받아들이지 않습니다. 다시 로그인하세요: login threema --account ${account}`,
+  threemaErrNoCredits: 'Threema에 따르면 이 Gateway ID의 크레딧이 모두 소진되었습니다. gateway.threema.ch에서 크레딧을 추가하세요',
+  threemaErrThrottled: 'Threema가 현재 이 Gateway ID의 조회를 제한하고 있습니다 (HTTP 429).',
+  matrixErrNetwork: ({ server, reason }) => `Matrix 서버 ${server}에 연결할 수 없습니다 (${reason}). 주소와 인터넷 연결을 확인한 다음 다시 시도하세요.`,
+  matrixErrNoInput: '사용자 이름 또는 비밀번호를 입력하지 않아 아무것도 저장되지 않았습니다. 로그인을 다시 실행하세요.',
+  matrixErrCredentials:
+    'Matrix가 사용자 이름 또는 비밀번호를 거부하여 아무것도 저장되지 않았습니다. Element에 로그인해 둘 다 확인한 다음 로그인을 다시 실행하세요. 통합 로그인(SSO)만 사용하는 계정은 여기서 사용할 수 없습니다.',
+  matrixErrTooMany: '시도 횟수가 너무 많아 Matrix 서버가 로그인을 제한하고 있습니다. 아무것도 저장되지 않았습니다. 한 시간 뒤에 다시 시도하세요.',
+  matrixErrLogin: ({ server, reason }) => `Matrix 서버 ${server} 로그인에 실패하여 아무것도 저장되지 않았습니다 (${reason}). 서버 주소를 확인한 다음 나중에 다시 시도하세요.`,
+  matrixErrIdentity: ({ server, reason }) =>
+    `ID 서버 ${server}가 로그인을 완료하지 않아 아무것도 저장되지 않았습니다 (${reason}). 나중에 다시 시도하세요. 다른 ID 서버를 사용하려면 docs/matrix-setup.md를 보세요.`,
+  matrixErrTerms: ({ account }) => `Matrix ID 서버에 동의해야 할 새 약관이 있습니다. 다시 로그인하여 읽고 동의하세요: login matrix --account ${account}`,
+  matrixErrSession: ({ account }) => `Matrix ID 서버가 저장된 로그인을 더 이상 받아들이지 않습니다. 다시 로그인하세요: login matrix --account ${account}`,
+  matrixErrLimited: ({ reason }) => `Matrix ID 서버가 현재 이 계정의 조회를 제한하고 있습니다 (${reason}).`,
   spinConnecting: 'Telegram에 연결하는 중...',
   spinWaitingScan: '코드를 스캔할 때까지 기다리는 중...',
   keyHintNavigate: '↑↓ 이동',
@@ -140,7 +210,7 @@ export const ko = {
   reportSavedTo: ({ path }) => `보고서를 ${path}에 저장했습니다`,
   finalNextOpen: '다음: 파일을 Excel 또는 Numbers로 여세요 (더블클릭).',
   finalNextFinder: ({ command }) => `Finder에서 보려면 입력하세요: ${command}`,
-  finalIncomplete: ({ count }) => `INCOMPLETE: 보고서는 최종본이 아닙니다. 새 답변이 없는 번호: ${count}개.`,
+  finalIncomplete: ({ count }) => `INCOMPLETE: 보고서는 최종본이 아닙니다. 새 답변이 없는 확인: ${count}건.`,
   finalIncompleteNext: '같은 파일로 같은 확인을 다시 실행하면 이어서 진행합니다. 완료된 번호는 다시 확인하지 않습니다.',
 
   qrPlainNote: '일반 텍스트 QR 코드(색상 없음)입니다. 스캔되지 않으면 밝은 터미널 테마나 일반 컬러 터미널(NO_COLOR 없이)을 사용하세요.',
@@ -355,8 +425,6 @@ export const ko = {
     `정상적으로 작동하는 실행에서 ${count === 1 ? '번호' : '번호'} ${count}개가 ${failures}번 실패했습니다. ` +
     '이번 실행에서는 unknown으로 둡니다 (이로 인해 계정이 쿨다운되지 않습니다)',
   schDropped: ({ account }) => `${account}: 반복된 오류로 이번 실행의 나머지에서 제외되었습니다`,
-  schBatchTimeout: ({ account, count }) =>
-    `${account}: ${count === 1 ? '번호' : '번호'} ${count}개 배치가 제시간에 응답하지 않았습니다. 해당 번호는 unknown으로 유지되며 오늘의 한도에 계산됩니다`,
   schNoUsable: ({ count }) =>
     `사용 가능한 계정이 없습니다 (비활성화되었거나 실패함). ${count === 1 ? '번호' : '번호'} ${count}개가 미확인 상태입니다`,
   schAllBlockedNowait: ({ count }) =>
@@ -404,4 +472,46 @@ export const ko = {
   themeDark: '다크',
   themeLight: '라이트',
   themeHighContrast: '고대비',
+
+  // v0.4.0: report updates, column choice, history counts, account states.
+  homeRestingCount: ({ count }) => `휴식 중 ${count}개`,
+  homeDisabledCount: ({ count }) => `비활성화 ${count}개`,
+  homeConfigProblem: ({ reason }) => `설정 파일을 사용할 수 없어 확인과 로그인을 할 수 없습니다: ${reason}`,
+  previewColumns: ({ list }) => `열: ${list} (다른 열을 쓰려면 번호 입력)`,
+  previewPromptNone: '이 열에는 사용할 수 있는 전화번호가 없습니다. 다른 열의 번호를 입력하거나 b = 다른 파일 선택: ',
+  appsOff: '설정에서 꺼져 있음',
+  appsChoosePromptOn: ({ apps }) => `어떤 앱으로 확인할까요? (Enter = ${apps}, 또는 쉼표로 구분한 번호): `,
+  appsChooseNumbers: '어떤 앱으로 확인할까요? (쉼표로 구분한 번호): ',
+  reportPickAnother: '변경된 것은 없습니다. 보고서의 다른 이름을 선택하세요.',
+  reportFolderMissing: ({ path }) => `${path} 폴더가 없습니다. 새로 만들까요`,
+  reportFolderFailed: ({ path }) => `${path} 폴더를 만들 수 없습니다. 보고서를 저장할 다른 위치를 선택하세요.`,
+  reportFolderReadOnly: ({ path }) => `${path} 폴더에 쓸 수 없습니다. 보고서를 저장할 다른 위치를 선택하세요.`,
+  reportIsInput: '보고서로 전화번호 목록 자체를 덮어쓸 수 없습니다. 다른 이름을 선택하세요.',
+  reportInDataFolder: '이 프로그램의 데이터 폴더에는 보고서를 저장할 수 없습니다. 다른 위치를 선택하세요.',
+  reportPathUnusable: ({ path }) => `보고서 파일로 사용할 수 없습니다: ${path}`,
+  historyReportChanged: '이 실행 이후 보고서 파일이 변경되었습니다. 위 표는 그 실행 자체의 결과입니다.',
+  historyFromFile: '이전 버전이 기록한 실행이므로 표는 보고서 파일의 현재 내용을 보여 줍니다.',
+  cliAccountNoSession: '세션 없음: 다시 로그인하세요',
+  cliKeptApps: ({ apps }) => `이번에는 확인하지 않았지만 저장된 답변은 보고서에 남아 있습니다: ${apps}`,
+  cliReportMoved: ({ path, moved }) => `확인하는 동안 ${path} 파일이 변경되어 그대로 두었습니다. 보고서 위치: ${moved}`,
+  cliReportNotWritten: ({ reason }) => `보고서를 쓸 수 없습니다: ${reason}. 답변은 저장되어 있습니다. 같은 확인을 다시 실행하거나 보고서를 다시 만드세요.`,
+  finalResumeAt: ({ time }) => `${time}부터 번호를 더 확인할 수 있습니다.`,
+  resetRestingWhy: ({ app, account, time, left }) =>
+    `${app} 계정 "${account}"은(는) ${time}까지 휴식 중입니다 (${left} 남음). 앱이 속도를 늦추라고 했거나 최근 확인이 실패했습니다. 휴식을 일찍 끝내면 계정이 차단될 수 있습니다.`,
+  resetDisabledWhy: ({ app, account, reason }) =>
+    `${app} 계정 "${account}"이(가) 비활성화되었습니다: ${reason}. 여기서 표시를 지워도 계정 차단은 풀리지 않습니다. 휴대폰에서 앱을 확인한 다음 다시 로그인하세요.`,
+  resetLoginInstead: '지금 다시 로그인할까요?',
+  resetConfirm: '그래도 이 계정을 바로 다시 사용할까요?',
+  resetNothing: ({ app, account }) => `${app} 계정 "${account}"은(는) 휴식 중도 비활성화 상태도 아니어서 지울 것이 없습니다.`,
+  previewOtherPhones: ({ list }) =>
+    `이 파일에는 다른 전화번호 열이 있습니다: ${list}. 동의한 사람들의 열이 맞는지 확인하세요. 바꾸려면 번호를 입력하세요.`,
+  cliOtherPhones: ({ list }) =>
+    `이 파일에는 다른 전화번호 열이 있습니다: ${list}. 올바른 열인지 확인하거나 --column <번호>로 바꾸세요`,
+  reportDiffers: ({ path }) =>
+    `${path} 파일은 다른 번호가 있거나 다른 파일 또는 전화번호 열로 만든 보고서입니다. 덮어쓸까요`,
+  csvSomeoneElse: ({ name }) =>
+    `"${name}" 열은 고객이 아닌 다른 사람의 번호로 보입니다. 이 사람들이 확인에 동의한 경우에만 계속하세요.`,
+  previewUndecided: ({ list }) =>
+    `확인할 사람들의 번호가 어느 열에 있는지 알 수 없습니다: ${list}. 한 열은 다른 사람의 번호라는 제목이고, 다른 열에도 전화번호가 있습니다.`,
+  previewPromptPick: '확인할 열의 번호를 입력하거나 b = 다른 파일 선택: ',
 } satisfies Catalog;

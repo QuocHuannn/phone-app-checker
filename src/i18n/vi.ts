@@ -5,7 +5,7 @@ export const vi = {
   menuCheck: 'Kiểm tra file CSV',
   menuLogin: 'Đăng nhập tài khoản app',
   menuAccounts: 'Xem tài khoản đã đăng nhập',
-  menuReport: 'Xem lại báo cáo gần nhất',
+  menuReport: 'Dựng lại báo cáo từ kết quả đã lưu',
   menuHistory: 'Xem lịch sử kiểm tra',
   menuGuide: 'Hướng dẫn / cảnh báo',
   menuSettings: 'Cài đặt',
@@ -29,14 +29,13 @@ export const vi = {
   confirmRetry: 'Hãy gõ c (có) hoặc k (không).',
   answerYes: 'c, co, có, y, yes',
   answerNo: 'k, khong, không, n, no',
-  cancelledNoOverwrite: 'Đã hủy, không ghi đè file nào.',
 
   askCsvIntro: 'Kéo file CSV từ Finder thả vào cửa sổ này (hoặc gõ đường dẫn), rồi nhấn Enter.',
   askCsvPrompt: ({ hint }) => `File CSV (${hint}): `,
   askCsvHintBack: 'b = quay lại',
   askCsvHintDefault: ({ path }) => `b = quay lại · Enter = ${path}`,
   askReportPrompt: ({ path }) => `File báo cáo (Enter = ${path}): `,
-  reportExists: ({ path }) => `File ${path} đã có. Ghi đè`,
+  reportExists: ({ path }) => `File ${path} đã có và không phải báo cáo trước đây của danh sách này. Ghi đè và mất nội dung cũ`,
 
   appsLoggedInHeader: 'Các app đã đăng nhập:',
   appsChoosePrompt: 'Kiểm tra app nào? (Enter = tất cả, hoặc gõ số cách nhau bằng dấu phẩy): ',
@@ -128,6 +127,80 @@ export const vi = {
   telegramErrBanned: 'Telegram không cho số điện thoại này đăng nhập (bị khóa hoặc chặn bởi Telegram).',
   telegramErrTooMany: 'Telegram tạm chặn các lần đăng nhập tiếp theo cho số này (quá nhiều lần thử). Hãy đợi vài giờ rồi thử lại.',
   telegramErrGeneric: ({ code }) => `Telegram từ chối yêu cầu (${code}). Hãy thử lại sau vài phút; nếu vẫn lặp lại, xem docs/telegram-setup.md.`,
+  telegramErrTimeout: ({ seconds }) => `Telegram không trả lời trong ${seconds} giây. Hãy kiểm tra kết nối mạng (một số mạng chặn Telegram) rồi thử lại.`,
+  telegramErrDropped: 'Mất kết nối tới Telegram khi đang tra cứu. Lỗi này thường chỉ tạm thời; các số trong lô này tạm thời chưa được kiểm tra.',
+  telegramErrSession: ({ account, code }) => `Telegram đã kết thúc phiên đăng nhập này (${code}). Hãy đăng nhập lại: login telegram --account ${account}`,
+  telegramErrLimited: ({ code }) => `Telegram đã hạn chế tài khoản này vì tra cứu quá nhiều người (${code}). Hãy để tài khoản nghỉ vài ngày hoặc dùng tài khoản khác`,
+  telegramErrThrottled: ({ reason }) => `Telegram đang tạm giới hạn việc tra cứu của tài khoản này (${reason}).`,
+  telegramErrFrozen: ({ code }) => `Telegram đã đóng băng tài khoản này (${code}). Để tài khoản nghỉ không có tác dụng, và Telegram sẽ xóa tài khoản bị đóng băng nếu khiếu nại không được chấp nhận: hãy mở Telegram bằng tài khoản này và gửi khiếu nại`,
+  telegramSpacingRaised: ({ set, seconds }) => `minIntervalMs trong file cấu hình là ${set}. Telegram yêu cầu ít nhất ${seconds} giây giữa hai lần tra cứu, nên chương trình vẫn đợi đủ chừng đó.`,
+  whatsappErrLoggedOut: ({ account }) =>
+    `WhatsApp đã đăng xuất thiết bị liên kết này: thiết bị bị gỡ trên điện thoại, hoặc tài khoản bị cấm. Hãy kiểm tra WhatsApp trên điện thoại rồi đăng nhập lại: login whatsapp --account ${account}`,
+  whatsappErrForbidden: 'WhatsApp từ chối kết nối (403): tài khoản bị cấm hoặc bị hạn chế. Hãy kiểm tra WhatsApp trên điện thoại trước khi dùng lại',
+  whatsappErrReplaced: ({ account }) =>
+    `Một chương trình khác đã chiếm phiên đăng nhập WhatsApp này (440). Hãy tắt chương trình đó rồi đăng nhập lại: login whatsapp --account ${account}`,
+  whatsappErrThrottled: 'WhatsApp đang tạm giới hạn việc tra cứu của tài khoản này (rate-overlimit).',
+  whatsappErrNoAnswers: ({ count }) =>
+    `WhatsApp trả về kết quả trống cho cả ${count} số trong lượt này. Thường là do WhatsApp đang giới hạn tài khoản, nên tài khoản sẽ tạm nghỉ; các số này vẫn chưa được kiểm tra.`,
+  whatsappErrConnect: 'Kết nối WhatsApp quá thời gian chờ. Lỗi này thường chỉ tạm thời; hãy kiểm tra kết nối mạng.',
+  whatsappErrSession: ({ account, code }) => `Phiên đăng nhập WhatsApp đã lưu không dùng được nữa (${code}). Hãy đăng nhập lại: login whatsapp --account ${account}`,
+  whatsappErrServer: ({ code }) => `Máy chủ WhatsApp gặp lỗi (${code}). Lỗi này thường chỉ tạm thời; phiên đăng nhập đã lưu vẫn dùng được.`,
+  whatsappErrGeneric: ({ reason }) =>
+    `Kết nối WhatsApp bị lỗi (${reason}). Hãy kiểm tra kết nối mạng rồi thử lại; nếu vẫn lặp lại, xem docs/whatsapp-setup.md.`,
+  whatsappErrNotLinked: ({ account }) => `Chưa đăng nhập WhatsApp: thiết bị này chưa được liên kết với tài khoản nào. Hãy đăng nhập: login whatsapp --account ${account}`,
+  whatsappErrPasskey:
+    'WhatsApp yêu cầu tài khoản này dùng khóa truy cập (passkey) khi liên kết thiết bị, mà công cụ này chưa hỗ trợ passkey. Thử lại cũng không được: hãy dùng một tài khoản WhatsApp riêng khác.',
+  whatsappErrLoginTimeout:
+    'Hết thời gian đăng nhập WhatsApp mà thiết bị vẫn chưa được liên kết. Hãy chạy đăng nhập lại và chuẩn bị sẵn điện thoại: WhatsApp > Cài đặt > Thiết bị đã liên kết > Liên kết thiết bị, rồi quét mã (hoặc nhập mã ghép đôi) ngay.',
+  whatsappErrLoginRejected:
+    'WhatsApp từ chối đăng nhập (401). Nếu dùng mã ghép đôi, hãy kiểm tra số điện thoại (--phone, hoặc "pairingPhone" trong file cấu hình) đúng là số của điện thoại đang liên kết, rồi chạy đăng nhập lại.',
+  whatsappErrPhoneFormat: 'Số điện thoại để lấy mã ghép đôi WhatsApp phải ở dạng quốc tế: dấu "+", mã quốc gia, rồi đến số.',
+  whatsappErrPhoneMissing: 'Mã ghép đôi WhatsApp cần số điện thoại của tài khoản đang liên kết: hãy thêm --phone <số>.',
+  whatsappSavedCheck: 'Tài khoản này đã có phiên đăng nhập được lưu; đang kiểm tra xem còn dùng được không.',
+  whatsappSavedRejected: 'WhatsApp từ chối phiên đăng nhập đã lưu (401): thiết bị liên kết đã bị gỡ. Đã xóa phiên cũ; bắt đầu ghép đôi lại.',
+  whatsappSavedReplaced: ({ dir }) =>
+    `Một chương trình khác đang dùng phiên đăng nhập WhatsApp này (440). Phiên đã lưu vẫn được giữ. Hãy tắt chương trình kia (hoặc lượt kiểm tra đang chạy) rồi đăng nhập lại; nếu muốn ghép đôi từ đầu, hãy xóa thư mục này trước: ${dir}`,
+  whatsappRestarting: 'WhatsApp yêu cầu kết nối lại để hoàn tất ghép đôi; đang kết nối lại.',
+  zaloErrLogin: ({ reason }) =>
+    `Đăng nhập Zalo chưa hoàn tất (${reason}). Hãy mở Zalo trên điện thoại, xử lý yêu cầu bảo mật nếu có (ví dụ xác nhận mật khẩu), rồi chạy đăng nhập lại.`,
+  zaloErrTimeout: ({ seconds }) => `Zalo không trả lời trong ${seconds} giây. Hãy kiểm tra kết nối mạng rồi thử lại.`,
+  zaloErrThrottled: ({ reason }) =>
+    `Zalo báo tài khoản này đã tìm quá nhiều số điện thoại (${reason}). Hãy để tài khoản nghỉ đến ngày mai và kiểm tra ít số hơn mỗi ngày.`,
+  zaloErrSession: ({ account, reason }) =>
+    `Zalo từ chối phiên đăng nhập đã lưu (${reason}): tài khoản đã bị đăng xuất hoặc bị khóa. Hãy mở Zalo trên điện thoại để kiểm tra, rồi đăng nhập lại: login zalo --account ${account}`,
+  lineEmailPrompt: 'E-mail của tài khoản LINE: ',
+  linePasswordPrompt: 'Mật khẩu LINE (không hiện khi gõ): ',
+  lineErrService:
+    'Dịch vụ của LINE đang gặp sự cố (HTTP 404); tài khoản và máy tính của bạn không có vấn đề gì. Đừng quét mã hay đăng nhập lại: việc đó không giúp ích và có thể làm mất phiên đăng nhập còn dùng được. Hãy thử lại sau vài giờ.',
+  lineErrNoScan: 'Không có ai quét mã LINE kịp thời. Hãy chạy đăng nhập lại và quét mã bằng app LINE ngay.',
+  lineErrPassword: 'LINE không chấp nhận e-mail hoặc mật khẩu. Hãy kiểm tra cả hai trong app LINE (Cài đặt > Tài khoản) rồi chạy đăng nhập lại.',
+  lineErrThrottled: ({ reason }) => `LINE đang tạm giới hạn tài khoản này (${reason}). Hãy để tài khoản nghỉ; hôm nay đừng thử lại.`,
+  lineErrSession: ({ account, reason }) =>
+    `LINE đã đăng xuất hoặc khóa tài khoản này (${reason}). Hãy kiểm tra app LINE trên điện thoại rồi đăng nhập lại: login line --account ${account}`,
+  lineErrOutdated: ({ reason }) =>
+    `LINE không còn chấp nhận phiên bản phone-app-checker này (${reason}). Hãy cài phiên bản mới nhất trước; đăng nhập lại khi chưa cập nhật sẽ không có tác dụng`,
+  lineErrLogin: ({ reason }) =>
+    `Đăng nhập LINE chưa hoàn tất (${reason}). Phiên đăng nhập cũ, nếu có, vẫn được giữ. Hãy đợi vài phút rồi thử thêm một lần; nếu vẫn lỗi, xem docs/line-setup.md.`,
+  lineSavedUnchecked: ({ reason }) =>
+    `LINE đã chấp nhận đăng nhập và phiên đã được lưu, nhưng một bước sau đó bị lỗi (${reason}). Đừng quét lại; hãy kiểm tra thử vài số để xem có dùng được không.`,
+  threemaErrNetwork: ({ reason }) => `Không kết nối được tới Threema Gateway (${reason}). Hãy kiểm tra kết nối mạng rồi thử lại.`,
+  threemaErrNoSecret: 'Chưa nhập mã bí mật; chưa lưu gì. Hãy chạy đăng nhập lại và dán mã bí mật API lấy từ gateway.threema.ch.',
+  threemaErrRejected: 'Threema từ chối Gateway ID hoặc mã bí mật; chưa lưu gì. Hãy chép lại cả hai từ gateway.threema.ch rồi chạy đăng nhập lại.',
+  threemaErrHttp: ({ status }) => `Threema Gateway trả về HTTP ${status} khi kiểm tra ID và mã bí mật; chưa lưu gì. Hãy thử lại sau vài phút.`,
+  threemaErrSession: ({ account }) => `Threema không còn chấp nhận Gateway ID hoặc mã bí mật đã lưu. Hãy đăng nhập lại: login threema --account ${account}`,
+  threemaErrNoCredits: 'Threema báo Gateway ID này đã hết credit. Hãy nạp thêm tại gateway.threema.ch',
+  threemaErrThrottled: 'Threema đang tạm giới hạn việc tra cứu của Gateway ID này (HTTP 429).',
+  matrixErrNetwork: ({ server, reason }) => `Không kết nối được tới máy chủ Matrix ${server} (${reason}). Hãy kiểm tra địa chỉ và kết nối mạng rồi thử lại.`,
+  matrixErrNoInput: 'Chưa nhập tên đăng nhập hoặc mật khẩu; chưa lưu gì. Hãy chạy đăng nhập lại.',
+  matrixErrCredentials:
+    'Matrix từ chối tên đăng nhập hoặc mật khẩu; chưa lưu gì. Hãy thử đăng nhập vào Element để kiểm tra, rồi chạy đăng nhập lại. Tài khoản chỉ dùng đăng nhập một lần (SSO) không dùng được ở đây.',
+  matrixErrTooMany: 'Máy chủ Matrix đang chặn bớt lượt đăng nhập (quá nhiều lần thử); chưa lưu gì. Hãy đợi một giờ rồi thử lại.',
+  matrixErrLogin: ({ server, reason }) => `Đăng nhập vào máy chủ Matrix ${server} bị lỗi (${reason}); chưa lưu gì. Hãy kiểm tra địa chỉ máy chủ rồi thử lại sau.`,
+  matrixErrIdentity: ({ server, reason }) =>
+    `Máy chủ định danh ${server} chưa hoàn tất đăng nhập (${reason}); chưa lưu gì. Hãy thử lại sau; để dùng máy chủ định danh khác, xem docs/matrix-setup.md.`,
+  matrixErrTerms: ({ account }) => `Máy chủ định danh Matrix có điều khoản mới cần chấp nhận. Hãy đăng nhập lại để đọc và chấp nhận: login matrix --account ${account}`,
+  matrixErrSession: ({ account }) => `Máy chủ định danh Matrix không còn chấp nhận phiên đăng nhập đã lưu. Hãy đăng nhập lại: login matrix --account ${account}`,
+  matrixErrLimited: ({ reason }) => `Máy chủ định danh Matrix đang tạm giới hạn việc tra cứu của tài khoản này (${reason}).`,
   spinConnecting: 'Đang kết nối tới Telegram...',
   spinWaitingScan: 'Đang chờ bạn quét mã...',
   keyHintNavigate: '↑↓ di chuyển',
@@ -140,7 +213,7 @@ export const vi = {
   reportSavedTo: ({ path }) => `Đã lưu báo cáo vào ${path}`,
   finalNextOpen: 'Tiếp theo: mở file bằng Excel hoặc Numbers (nhấp đúp vào file).',
   finalNextFinder: ({ command }) => `Để hiện file trong Finder, gõ: ${command}`,
-  finalIncomplete: ({ count }) => `INCOMPLETE: báo cáo này KHÔNG phải bản cuối. Số chưa có câu trả lời mới: ${count}.`,
+  finalIncomplete: ({ count }) => `INCOMPLETE: báo cáo này KHÔNG phải bản cuối. Lượt kiểm chưa có câu trả lời mới: ${count}.`,
   finalIncompleteNext: 'Chạy lại kiểm tra này với cùng file để tiếp tục; các số đã xong sẽ không được kiểm tra lại.',
 
   qrPlainNote: 'Mã QR dạng chữ (không có màu). Nếu không quét được, hãy dùng giao diện Terminal nền sáng hoặc Terminal có màu bình thường (không đặt NO_COLOR).',
@@ -352,8 +425,6 @@ export const vi = {
     `${count} ${count === 1 ? 'số' : 'số'} thất bại ${failures} lần trong một lần chạy vốn bình thường; ` +
     'để chúng ở trạng thái unknown trong lần chạy này (không tài khoản nào bị cooldown vì việc này)',
   schDropped: ({ account }) => `${account}: bị loại khỏi phần còn lại của lần chạy này sau nhiều lỗi lặp lại`,
-  schBatchTimeout: ({ account, count }) =>
-    `${account}: một đợt ${count} ${count === 1 ? 'số' : 'số'} không phản hồi kịp thời; các số đó vẫn ở trạng thái unknown và tính vào hạn mức hôm nay`,
   schNoUsable: ({ count }) =>
     `không còn tài khoản dùng được (bị disabled hoặc lỗi), ${count} ${count === 1 ? 'số' : 'số'} chưa kiểm tra`,
   schAllBlockedNowait: ({ count }) =>
@@ -401,4 +472,47 @@ export const vi = {
   themeDark: 'Tối',
   themeLight: 'Sáng',
   themeHighContrast: 'Tương phản cao',
+
+  // v0.4.0: report updates, column choice, history counts, account states.
+  homeRestingCount: ({ count }) => `${count} đang nghỉ`,
+  homeDisabledCount: ({ count }) => `${count} bị vô hiệu`,
+  homeConfigProblem: ({ reason }) => `Không dùng được file cấu hình nên chưa thể kiểm tra hay đăng nhập: ${reason}`,
+  previewColumns: ({ list }) => `Các cột: ${list} (gõ số để dùng cột khác)`,
+  previewPromptNone: 'Cột này không có số điện thoại nào dùng được. Gõ số của cột khác, hoặc b = chọn file khác: ',
+  appsOff: 'đang tắt trong cấu hình',
+  appsChoosePromptOn: ({ apps }) => `Kiểm tra app nào? (Enter = ${apps}, hoặc gõ số cách nhau bằng dấu phẩy): `,
+  appsChooseNumbers: 'Kiểm tra app nào? (gõ số cách nhau bằng dấu phẩy): ',
+  reportPickAnother: 'Chưa có gì thay đổi. Hãy chọn tên khác cho báo cáo.',
+  reportFolderMissing: ({ path }) => `Chưa có thư mục ${path}. Tạo thư mục này`,
+  reportFolderFailed: ({ path }) => `Không tạo được thư mục ${path}. Hãy chọn chỗ khác để lưu báo cáo.`,
+  reportFolderReadOnly: ({ path }) => `Không ghi được vào thư mục ${path}. Hãy chọn chỗ khác để lưu báo cáo.`,
+  reportIsInput: 'Báo cáo không được ghi đè lên chính danh sách số điện thoại. Hãy chọn tên khác.',
+  reportInDataFolder: 'Không lưu báo cáo trong thư mục dữ liệu của chương trình được. Hãy chọn chỗ khác.',
+  reportPathUnusable: ({ path }) => `Không dùng được đường dẫn này làm file báo cáo: ${path}`,
+  historyReportChanged: 'File báo cáo đã thay đổi sau lần chạy này. Bảng ở trên là kết quả của chính lần chạy đó.',
+  historyFromFile: 'Lần chạy này do phiên bản cũ ghi lại, nên bảng cho thấy nội dung hiện tại của file báo cáo.',
+  cliAccountNoSession: 'mất phiên đăng nhập: hãy đăng nhập lại',
+  cliKeptApps: ({ apps }) => `Lần này không kiểm tra, nhưng kết quả đã lưu vẫn được giữ trong báo cáo: ${apps}`,
+  cliReportMoved: ({ path, moved }) => `${path} đã bị thay đổi trong lúc kiểm tra nên được giữ nguyên. Báo cáo nằm ở ${moved}`,
+  cliReportNotWritten: ({ reason }) =>
+    `Không ghi được báo cáo: ${reason}. Kết quả đã được lưu: hãy chạy lại đúng lần kiểm tra này, hoặc dựng lại báo cáo.`,
+  finalResumeAt: ({ time }) => `Có thể kiểm tra tiếp từ ${time}.`,
+  resetRestingWhy: ({ app, account, time, left }) =>
+    `Tài khoản "${account}" của ${app} đang nghỉ đến ${time} (còn ${left}): app đã yêu cầu chậm lại, hoặc các lượt kiểm gần nhất bị lỗi. Bỏ qua thời gian nghỉ có thể khiến tài khoản bị khóa.`,
+  resetDisabledWhy: ({ app, account, reason }) =>
+    `Tài khoản "${account}" của ${app} đang bị vô hiệu: ${reason}. Xóa dấu này ở đây không mở khóa được tài khoản: hãy mở app trên điện thoại để xem, rồi đăng nhập lại.`,
+  resetLoginInstead: 'Đăng nhập lại ngay bây giờ?',
+  resetConfirm: 'Vẫn dùng lại tài khoản này ngay?',
+  resetNothing: ({ app, account }) => `Tài khoản "${account}" của ${app} không nghỉ và cũng không bị vô hiệu; không có gì để xóa.`,
+  previewOtherPhones: ({ list }) =>
+    `File này còn có cột số điện thoại khác: ${list}. Hãy chắc chắn đây là cột của những người đã đồng ý; gõ số để đổi cột.`,
+  cliOtherPhones: ({ list }) =>
+    `file này còn có cột số điện thoại khác: ${list}; hãy chắc chắn đã đúng cột, hoặc đổi bằng --column <số>`,
+  reportDiffers: ({ path }) =>
+    `File ${path} là báo cáo có số khác, hoặc được tạo từ file hay cột số điện thoại khác. Ghi đè`,
+  csvSomeoneElse: ({ name }) =>
+    `Cột "${name}" có vẻ là số của người khác, không phải của khách hàng. Chỉ tiếp tục nếu những người này đã đồng ý cho kiểm tra.`,
+  previewUndecided: ({ list }) =>
+    `Không rõ cột nào chứa số của những người cần kiểm tra: ${list}. Một cột có tên là số của người khác, cột còn lại cũng có số điện thoại.`,
+  previewPromptPick: 'Gõ số của cột cần kiểm tra, hoặc b = chọn file khác: ',
 } satisfies Catalog;

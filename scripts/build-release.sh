@@ -5,9 +5,9 @@
 set -euo pipefail
 
 # --- pinned runtime (the only place to bump Node) ----------------------------
-NODE_VERSION=24.21.0
+NODE_VERSION=24.24.0
 NODE_DIST="node-v${NODE_VERSION}-darwin-arm64"
-NODE_SHA256=bed7eea5325e1108f32ce5228ddd6a5f0f08a499ee42aa7442aea583702f6057 # verified 2026-10-08 vs https://nodejs.org/dist/v24.21.0/SHASUMS256.txt
+NODE_SHA256=a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14 # verified 2026-12-24 vs https://nodejs.org/en/blog/release/v24.24.0
 NODE_TEAM_ID=HX7739G8FX # Node.js Foundation Developer ID
 NODE_URL="https://nodejs.org/dist/v${NODE_VERSION}/${NODE_DIST}.tar.gz"
 SYSTEM_PATH=/usr/bin:/bin:/usr/sbin:/sbin

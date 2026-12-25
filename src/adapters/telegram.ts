@@ -1,6 +1,6 @@
 import { chmod, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { Long, TelegramClient, tl, type User } from '@mtcute/node';
+import { MtTimeoutError, NodePlatform, TelegramClient, tl, type ConnectionState, type User } from '@mtcute/node';
 import {
   AccountBanned,
   RateLimited,
@@ -16,18 +16,27 @@ import { askHidden, askVisible } from '../prompt.ts';
 import { translator, type Translator } from '../i18n/index.ts';
 import { QrScreen } from '../qr.ts';
 import { createUi, formatDuration, Spinner } from '../ui.ts';
+import { askOneByOne } from './one-by-one.ts';
 import { readTelegramCredentials } from './telegram-credentials.ts';
 import { createSessionStorage, scrubPeerCache } from './telegram-storage.ts';
 
 /** How long a QR login waits for the scan before giving up (the code itself is renewed about every 30 s). */
 const QR_LOGIN_TIMEOUT_MS = 300_000;
 
+/** mtcute has no time limits of its own: with Telegram unreachable it keeps reconnecting and the call never ends. */
+const ANSWER_TIMEOUT_MS = 30_000;
+/** Shorter: whatever closing a client that is being discarded brings, nobody needs to wait for it. */
+const CLEANUP_TIMEOUT_MS = 10_000;
+/** Telegram asks for at most one `contacts.resolvePhone` in 3 seconds. No setting makes the wait shorter. */
+const LOOKUP_SPACING_MS = 3_000;
+
 /**
  * Telegram adapter (MTProto user account via mtcute).
  *
- * A number is looked up by importing it as a temporary contact (`contacts.importContacts`).
- * Only the clientId -> E.164 mapping is used from the response; names, usernames, user ids
- * and avatars are never read or stored. Imported contacts are removed after every batch. The
+ * A number is looked up with `contacts.resolvePhone`, which changes nothing in the account. Never import
+ * numbers as contacts instead: for a number that is already a contact, that renames the user's own contact,
+ * and the clean-up afterwards deletes it. From the response only the answer is used; names, usernames and
+ * avatars are never read or stored, and the user id only ties the answer to its user record. The
  * session database keeps credentials only: mtcute's peer cache is replaced by a non-persistent
  * one, and sessions from earlier versions are scrubbed of cached profiles when opened.
  */
@@ -35,17 +44,99 @@ const QR_LOGIN_TIMEOUT_MS = 300_000;
 const SESSION_FILE = 'session.sqlite';
 const E164 = /^\+\d{6,15}$/;
 
-/** RPC errors after which the account cannot be used without human intervention. */
-const BANNED_ERRORS: Record<string, true> = {
-  PEER_FLOOD: true,
-  AUTH_KEY_UNREGISTERED: true,
-  AUTH_KEY_INVALID: true,
-  AUTH_KEY_DUPLICATED: true,
-  SESSION_REVOKED: true,
-  SESSION_EXPIRED: true,
-  USER_DEACTIVATED: true,
-  USER_DEACTIVATED_BAN: true,
+/**
+ * RPC errors after which the account cannot be used without human intervention: Telegram limited it for
+ * looking up strangers, ended the login, or closed the account.
+ */
+const BANNED_ERRORS: Record<string, 'limited' | 'session' | 'closed' | undefined> = {
+  PEER_FLOOD: 'limited',
+  AUTH_KEY_UNREGISTERED: 'session',
+  AUTH_KEY_INVALID: 'session',
+  AUTH_KEY_DUPLICATED: 'session',
+  SESSION_REVOKED: 'session',
+  SESSION_EXPIRED: 'session',
+  USER_DEACTIVATED: 'closed',
+  USER_DEACTIVATED_BAN: 'closed',
 };
+
+/**
+ * Telegram froze the account for breaking its rules: it can only read, and it is deleted unless an appeal is accepted.
+ * Documented are FROZEN_METHOD_INVALID and FROZEN_PARTICIPANT_MISSING (https://core.telegram.org/api/auth#frozen-accounts).
+ */
+const FROZEN_ERROR = /^FROZEN_/;
+
+/** The connection to Telegram went away while a lookup was waiting for its answer. */
+class ConnectionDropped extends Error {
+  constructor() {
+    super('The connection to Telegram dropped');
+    this.name = 'ConnectionDropped';
+  }
+}
+
+/**
+ * One call, one request. Left alone, mtcute repeats a call by itself: after a short FLOOD_WAIT, and once a
+ * second for as long as Telegram has a server error. Only the scheduler, which paces and counts, may try again.
+ */
+const SEND_ONCE = { floodSleepThreshold: 0, maxRetryCount: 0 } as const;
+
+/**
+ * mtcute's exit hook answers the first Ctrl-C by closing the session database and sending the signal once
+ * more, which this app takes for the second Ctrl-C ("stop now"): the batch in progress would be lost.
+ * Whoever opens a session here also closes it, so the hook is not needed.
+ */
+class SessionPlatform extends NodePlatform {
+  override beforeExit = () => () => undefined;
+}
+
+/** `work`, or an MtTimeoutError when it takes longer than `ms`. The work itself is not stopped: destroy the client for that. */
+async function withinLimit<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new MtTimeoutError(ms)), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Our own limit, or mtcute's: a call that outlives its `timeout` ends as a made-up RPC error "TIMEOUT". */
+function isTimeout(err: unknown): boolean {
+  return err instanceof MtTimeoutError || (tl.RpcError.is(err) && err.text === 'TIMEOUT');
+}
+
+/** Best effort: the client is being discarded, and nothing about closing it may hide the real outcome or hang. */
+async function destroyClient(client: TelegramClient): Promise<void> {
+  await withinLimit(client.destroy(), CLEANUP_TIMEOUT_MS).catch(() => undefined);
+}
+
+/** Ends a login during which Telegram stays silent. The time a person needs to type or scan does not count. */
+class SilenceGuard {
+  private readonly silence = Promise.withResolvers<never>();
+  private timer: NodeJS.Timeout | undefined;
+
+  /** The next answer has to come from Telegram. */
+  expectAnswer(): void {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.silence.reject(new MtTimeoutError(ANSWER_TIMEOUT_MS)), ANSWER_TIMEOUT_MS);
+  }
+
+  pause(): void {
+    clearTimeout(this.timer);
+  }
+
+  async watch<T>(work: () => Promise<T>): Promise<T> {
+    this.expectAnswer();
+    try {
+      return await Promise.race([work(), this.silence.promise]);
+    } finally {
+      this.pause();
+    }
+  }
+}
 
 function createClient(ctx: AdapterContext): TelegramClient {
   const { apiId, apiHash } = readTelegramCredentials(ctx.options);
@@ -64,6 +155,7 @@ function createClient(ctx: AdapterContext): TelegramClient {
     apiId,
     apiHash,
     storage: createSessionStorage(file),
+    platform: new SessionPlatform(),
     // No update loop: nothing should stream user objects into the session.
     disableUpdates: true,
   });
@@ -81,31 +173,43 @@ async function restrictSessionFiles(dir: string): Promise<void> {
 }
 
 /** Translate an mtcute error into the adapter contract; unknown errors pass through. */
-function translateError(err: unknown, partial: Map<string, CheckStatus>): unknown {
+function translateError(err: unknown, ctx: AdapterContext, partial?: Map<string, CheckStatus>): unknown {
+  const say = translator(ctx.lang);
+  if (isTimeout(err)) return new Error(say('telegramErrTimeout', { seconds: ANSWER_TIMEOUT_MS / 1000 }), { cause: err });
+  if (err instanceof ConnectionDropped) return new Error(say('telegramErrDropped'), { cause: err });
   if (!tl.RpcError.is(err)) return err;
   if (err.is('FLOOD_WAIT_%d') || err.is('FLOOD_PREMIUM_WAIT_%d')) {
-    return new RateLimited(`Telegram FLOOD_WAIT ${err.seconds}s`, err.seconds * 1000, partial);
+    const wait = err.seconds * 1000;
+    return new RateLimited(say('telegramErrFlood', { wait: formatDuration(wait) }), wait, partial);
   }
   const text: string = err.text;
-  if (Object.hasOwn(BANNED_ERRORS, text) || err.code === tl.RpcError.UNAUTHORIZED) {
-    return new AccountBanned(`Telegram account unusable: ${text}`, partial);
+  const code = terminalSafe(text, 60);
+  // Before the flood errors: FROZEN_METHOD_INVALID has their number (420), and no rest ends it.
+  if (FROZEN_ERROR.test(text)) return new AccountBanned(say('telegramErrFrozen', { code }), partial);
+  const banned = Object.hasOwn(BANNED_ERRORS, text) ? BANNED_ERRORS[text] : undefined;
+  if (banned === 'limited') return new AccountBanned(say('telegramErrLimited', { code }), partial);
+  if (banned === 'closed') return new AccountBanned(say('telegramErrBanned'), partial);
+  if (banned === 'session' || err.code === tl.RpcError.UNAUTHORIZED) {
+    return new AccountBanned(say('telegramErrSession', { account: ctx.account, code }), partial);
   }
-  if (err.code === tl.RpcError.FLOOD) {
-    return new RateLimited(`Telegram throttled: ${text}`, undefined, partial);
-  }
+  if (err.code === tl.RpcError.FLOOD) return new RateLimited(say('telegramErrThrottled', { reason: code }), undefined, partial);
+  // Telegram's own trouble (500, -503): temporary, and nothing about the account.
+  if (err.code >= 500 || err.code < 0) return new Error(say('telegramErrGeneric', { code }), { cause: err });
   return err;
 }
 
 /**
  * Telegram's login refusals in plain words (what happened, what to do next); the raw error is kept as `cause`.
- * Errors that are not Telegram RPC errors (a timeout, a network failure) are returned unchanged.
+ * Other errors (a cancelled prompt, a network failure) are returned unchanged.
  */
 export function friendlyLoginError(err: unknown, say: Translator): unknown {
+  if (isTimeout(err)) return new Error(say('telegramErrTimeout', { seconds: ANSWER_TIMEOUT_MS / 1000 }), { cause: err });
   if (!tl.RpcError.is(err)) return err;
   const fail = (message: string): Error => new Error(message, { cause: err });
   const text: string = err.text;
   if (err.is('FLOOD_WAIT_%d') || err.is('FLOOD_PREMIUM_WAIT_%d')) return fail(say('telegramErrFlood', { wait: formatDuration(err.seconds * 1000) }));
   if (/^(PHONE|NETWORK|USER)_MIGRATE_\d+$/.test(text)) return fail(say('telegramErrMigrate'));
+  if (FROZEN_ERROR.test(text)) return fail(say('telegramErrFrozen', { code: terminalSafe(text, 60) }));
   switch (text) {
     case 'SESSION_PASSWORD_NEEDED':
       return fail(say('telegramErrPasswordNeeded'));
@@ -141,98 +245,86 @@ export function describeLinkedUser(user: { displayName?: string; phoneNumber?: s
   return phone === '' ? name : `${name} (${phone})`;
 }
 
+/** `yes` only for a user record that belongs to the answer and is not a deleted account. */
+function statusOf({ peer, users }: tl.contacts.RawResolvedPeer): CheckStatus {
+  if (peer._ !== 'peerUser') return 'unknown';
+  const user = users.find((u) => u.id === peer.userId);
+  return user?._ === 'user' && !user.deleted ? 'yes' : 'unknown';
+}
+
 class TelegramSession implements Session {
   private readonly client: TelegramClient;
   private readonly ctx: AdapterContext;
-  private seq = 0;
-  private closed = false;
+  /** Aborted by `close()`: ends a wait or a request at once. */
+  private readonly closing = new AbortController();
+  /** Earliest time (monotonic clock) of the next lookup; it outlives a batch, so the spacing holds between batches too. */
+  private nextLookupAt: number;
 
-  constructor(client: TelegramClient, ctx: AdapterContext) {
+  /** `openedAt`: when opening the session began. The account's last request, in whichever session or process, was before that. */
+  constructor(client: TelegramClient, ctx: AdapterContext, openedAt: number) {
     this.client = client;
     this.ctx = ctx;
+    this.nextLookupAt = openedAt + LOOKUP_SPACING_MS;
   }
 
   async check(numbers: PhoneNumber[]): Promise<Map<string, CheckStatus>> {
-    const results = new Map<string, CheckStatus>();
-    const byClientId = new Map<string, string>();
-    const contacts: tl.RawInputPhoneContact[] = [];
-    const queued = new Set<string>();
-
-    for (const { e164 } of numbers) {
-      if (!E164.test(e164) || queued.has(e164)) continue;
-      queued.add(e164);
-      const clientId = Long.fromNumber(++this.seq);
-      byClientId.set(clientId.toString(), e164);
-      contacts.push({
-        _: 'inputPhoneContact',
-        clientId,
-        phone: e164,
-        // Neutral placeholder; Telegram rejects nameless contacts.
-        firstName: `chk${this.seq}`,
-        lastName: '',
-      });
-    }
-    if (contacts.length === 0) return results;
-
-    let imported: tl.contacts.RawImportedContacts;
-    try {
-      imported = await this.client.call(
-        { _: 'contacts.importContacts', contacts },
-        { floodSleepThreshold: 0 },
-      );
-    } catch (err) {
-      // The request may have reached the server even though no response arrived.
-      await this.removeContacts(contacts.map((c) => c.phone));
-      throw translateError(err, results);
-    }
-
-    const found: string[] = [];
-    for (const item of imported.imported) {
-      const e164 = byClientId.get(item.clientId.toString());
-      if (e164 !== undefined) {
-        results.set(e164, 'yes');
-        found.push(e164);
-      }
-    }
-
-    const retry = new Set(imported.retryContacts.map((id) => id.toString()));
-    for (const [clientId, e164] of byClientId) {
-      if (results.has(e164)) continue;
-      results.set(e164, retry.has(clientId) ? 'unknown' : 'not_found');
-    }
-
-    await this.removeContacts(found);
-
-    if (retry.size > 0) {
-      throw new RateLimited(
-        `Telegram deferred ${retry.size}/${contacts.length} contacts (retry_contacts)`,
-        undefined,
-        results,
-      );
-    }
-    return results;
+    return askOneByOne(numbers, {
+      valid: E164,
+      turn: () => this.waitForTurn(),
+      ask: (e164) => this.lookUp(e164),
+      explain: (error, _e164, answers) => translateError(error, this.ctx, answers),
+    });
   }
 
-  /** Best-effort removal of imported contacts so the account's address book stays empty. */
-  private async removeContacts(phones: string[]): Promise<void> {
-    if (phones.length === 0) return;
+  private async waitForTurn(): Promise<void> {
+    const { signal } = this.closing;
+    signal.throwIfAborted();
+    const ms = this.nextLookupAt - performance.now();
+    if (ms <= 0) return;
+    const { promise, resolve, reject } = Promise.withResolvers<void>();
+    const timer = setTimeout(resolve, Math.ceil(ms));
+    const onClose = (): void => reject(signal.reason);
+    signal.addEventListener('abort', onClose, { once: true });
     try {
-      await this.client.call(
-        { _: 'contacts.deleteByPhones', phones },
-        { floodSleepThreshold: 0 },
+      await promise;
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', onClose);
+    }
+  }
+
+  /**
+   * Ask for one number with exactly one request. mtcute sends whatever is unanswered again each time it
+   * reconnects (every 6 s on a dead connection) and has no setting against it, so the call ends with the
+   * connection: Telegram may have handled the first request, and a second one would be a lookup nobody counted.
+   */
+  private async lookUp(e164: string): Promise<CheckStatus> {
+    const dropped = new AbortController();
+    const onState = (state: ConnectionState): void => {
+      if (state === 'connecting' || state === 'offline') dropped.abort(new ConnectionDropped());
+    };
+    this.client.onConnectionState.add(onState);
+    try {
+      return statusOf(
+        await this.client.call(
+          { _: 'contacts.resolvePhone', phone: e164.slice(1) },
+          { ...SEND_ONCE, timeout: ANSWER_TIMEOUT_MS, abortSignal: AbortSignal.any([this.closing.signal, dropped.signal]) },
+        ),
       );
     } catch (err) {
-      const why = err instanceof Error ? err.message : String(err);
-      this.ctx.log(
-        `telegram/${this.ctx.account}: could not delete ${phones.length} imported contact(s) ` +
-          `(${phones.map(maskPhone).join(', ')}): ${why}`,
-      );
+      // The one negative answer. It also covers people who do not let others find them by their number.
+      if (tl.RpcError.is(err) && err.text === 'PHONE_NOT_OCCUPIED') return 'not_found';
+      throw err;
+    } finally {
+      this.client.onConnectionState.remove(onState);
+      // Counted from the answer, so that requests are this far apart even when they travel at different speeds.
+      this.nextLookupAt = performance.now() + LOOKUP_SPACING_MS;
     }
   }
 
   async close(): Promise<void> {
-    if (this.closed) return;
-    this.closed = true;
+    if (this.closing.signal.aborted) return;
+    this.closing.abort(new ConnectionDropped());
     await this.client.destroy();
   }
 }
@@ -248,7 +340,7 @@ async function loginWithQr(
   screen: QrScreen,
   password: () => Promise<string>,
   invalidCodeCallback: (type: 'code' | 'password') => void,
-  connecting: Spinner,
+  onAnswer: () => void,
 ): Promise<User> {
   const say = translator(ctx.lang);
   const abort = new AbortController();
@@ -257,7 +349,7 @@ async function loginWithQr(
   try {
     return await client.start({
       qrCodeHandler: (url) => {
-        connecting.stop();
+        onAnswer();
         count += 1;
         if (count === 1) ctx.log(`${say('telegramQrTitle')}\n  ${say('telegramQrSteps')}`);
         screen.show(url, count > 1 ? say('qrRefreshed', { count }) : undefined);
@@ -283,13 +375,25 @@ export const telegramAdapter: Adapter = {
     const screen = new QrScreen({ lang: ctx.lang, write: ctx.log, waiting: say('spinWaitingScan') });
     // "Connecting..." until Telegram answers with the first QR code or asks for something; never written to a pipe or a log.
     const connecting = new Spinner(process.stderr, createUi(process.stderr, process.env), say('spinConnecting')).start();
+    const guard = new SilenceGuard();
+    /** Telegram answered and it is the person's turn. */
+    const onAnswer = (): void => {
+      connecting.stop();
+      guard.pause();
+    };
+    const ask = async (prompt: () => Promise<string>): Promise<string> => {
+      onAnswer();
+      const answer = await prompt();
+      guard.expectAnswer();
+      return answer;
+    };
     try {
       // The login code and the two-step password are secrets: never echoed to the terminal.
-      const password = () => {
-        connecting.stop();
-        screen.clear();
-        return askHidden(say('telegramPasswordPrompt'));
-      };
+      const password = () =>
+        ask(() => {
+          screen.clear();
+          return askHidden(say('telegramPasswordPrompt'));
+        });
       const invalidCodeCallback = (type: 'code' | 'password'): void => {
         connecting.stop();
         ctx.log(type === 'code' ? say('telegramInvalidCode') : say('telegramInvalidPassword'));
@@ -297,20 +401,16 @@ export const telegramAdapter: Adapter = {
       let user: User | undefined;
       try {
         if (ctx.loginChoice?.method === 'qr') {
-          user = await loginWithQr(client, ctx, screen, password, invalidCodeCallback, connecting);
+          user = await guard.watch(() => loginWithQr(client, ctx, screen, password, invalidCodeCallback, onAnswer));
         } else {
-          user = await client.start({
-            phone: () => {
-              connecting.stop();
-              return askVisible(say('telegramPhonePrompt'));
-            },
-            code: () => {
-              connecting.stop();
-              return askHidden(say('telegramCodePrompt'));
-            },
-            password,
-            invalidCodeCallback,
-          });
+          user = await guard.watch(() =>
+            client.start({
+              phone: () => ask(() => askVisible(say('telegramPhonePrompt'))),
+              code: () => ask(() => askHidden(say('telegramCodePrompt'))),
+              password,
+              invalidCodeCallback,
+            }),
+          );
         }
       } catch (error) {
         connecting.stop();
@@ -323,29 +423,28 @@ export const telegramAdapter: Adapter = {
     } finally {
       connecting.stop();
       screen.clear();
-      await client.destroy();
+      await destroyClient(client);
       await restrictSessionFiles(ctx.accountDir);
     }
   },
 
   async open(ctx) {
+    const { minIntervalMs } = ctx.pacing;
+    if (minIntervalMs < LOOKUP_SPACING_MS) {
+      ctx.log(translator(ctx.lang)('telegramSpacingRaised', { set: minIntervalMs, seconds: LOOKUP_SPACING_MS / 1000 }));
+    }
+    const openedAt = performance.now();
     const client = createClient(ctx);
     try {
-      await client.connect();
+      await withinLimit(client.connect(), ANSWER_TIMEOUT_MS);
       // Cheapest authenticated call; fails with AUTH_KEY_UNREGISTERED when the session is dead
       // or was never created. Nothing from the profile is kept.
-      await client.getMe();
+      await withinLimit(client.getMe(), ANSWER_TIMEOUT_MS);
     } catch (err) {
-      await client.destroy().catch(() => undefined);
-      const translated = translateError(err, new Map());
-      if (translated instanceof AccountBanned) {
-        throw new AccountBanned(
-          `${translated.message}. Run "login telegram --account ${ctx.account}" again.`,
-        );
-      }
-      throw translated;
+      await destroyClient(client);
+      throw translateError(err, ctx);
     }
     await restrictSessionFiles(ctx.accountDir);
-    return new TelegramSession(client, ctx);
+    return new TelegramSession(client, ctx, openedAt);
   },
 };
